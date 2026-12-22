@@ -67,3 +67,6 @@ The whole app is `index.html`: CSS in one `<style>`, then several `<script>` blo
 (core → data → feature modules → boot). Each feature module is an isolated IIFE that registers
 routes with `Router.register(...)` and actions with `Act.on(...)`. State lives in the global `S`
 (saved under the `gymlog.v2` localStorage key; the in-progress workout under `gymlog.v2.active`).
+
+`index.html` is generated. Its source pieces, the build script and the tests are in [`dev/`](dev/)
+(see `dev/README.md`). The app itself never needs that folder.

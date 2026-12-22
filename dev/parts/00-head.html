@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-accent="ember">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Gym Log</title>
+<meta name="description" content="Gym Log — offline workout tracker: routines, sets, rest timer, PRs, progress charts and body tracking in one file.">
+<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Gym Log">
+<meta name="format-detection" content="telephone=no">
+<!--ICONS-->
+<script>
+/* Apply theme + accent before first paint (no flash of the wrong theme). */
+(function(){
+  var d = document.documentElement, theme = 'system', accent = 'ember';
+  try{
+    var raw = localStorage.getItem('gymlog.v2');
+    if(raw){ var s = JSON.parse(raw).settings || {}; theme = s.theme || theme; accent = s.accent || accent; }
+    else { var old = localStorage.getItem('gymlog_theme'); if(old) theme = old; }
+  }catch(e){}
+  if(theme === 'system'){
+    theme = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  }
+  d.setAttribute('data-theme', theme);
+  d.setAttribute('data-accent', accent);
+})();
+</script>

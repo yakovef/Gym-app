@@ -1,0 +1,13 @@
+import { open } from './harness.mjs';
+const t = await open({ seed: 'demo', file: 'dist/index.html' }); const p = t.page; await p.waitForTimeout(600);
+await t.eval(() => Router.go('routine', { id: 'tpl_monday' })); await p.waitForTimeout(500);
+const sid = await t.eval(() => Calc.sessionsDesc()[0].id);
+await t.eval((sid) => Router.go('summary', { id: sid, edited: true }), sid); await p.waitForTimeout(600);
+console.log('before', await t.eval(() => Router.routes().map(r => r.name).join('>')));
+await p.click('[data-act="su:done"]'); await p.waitForTimeout(600);
+console.log('after done (from routine)', await t.eval(() => Router.routes().map(r => r.name).join('>')));
+await t.eval((sid) => { Router.tab('history'); Router.go('session', { id: sid }); }, sid); await p.waitForTimeout(500);
+await t.eval((sid) => Router.go('summary', { id: sid, edited: true }), sid); await p.waitForTimeout(600);
+await p.click('[data-act="su:done"]'); await p.waitForTimeout(600);
+console.log('after done (from session)', await t.eval(() => Router.routes().map(r => r.name).join('>')), t.errors);
+await t.close();

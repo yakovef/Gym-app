@@ -1,0 +1,915 @@
+/* =====================================================================
+   HOME (hm) — the dashboard people open in the gym.
+   Fast, clear, motivating: what to do now, how the week is going,
+   what improved lately. Everything is derived from S on every render.
+   ===================================================================== */
+(() => {
+  'use strict';
+
+  const SNOOZE_MS = 7 * 864e5;
+  const K = { file:'hm.file', install:'hm.install', backup:'hm.backup', start:'hm.start' };
+  /* S.meta.tips keys for the install step: guide opened / user confirmed it's on the Home Screen */
+  const TIP = { installSeen:'hm.install', installed:'hm.installed' };
+  const PR_KIND = { e1rm:'Est. 1RM', weight:'Heaviest', reps:'Most reps', time:'Longest', distance:'Farthest' };
+  const PR_PRIORITY = { weight:0, e1rm:1, reps:2, time:3, distance:4 };
+
+  let animated = false;        /* staggered entrance only on the first render of the session */
+  let tickFn = null;           /* live clock for the in-progress card */
+  let refreshTimer = null;
+  let lastDay = null, lastGreeting = null;
+
+  /* ------------------------------------------------------------------
+     small helpers
+     ------------------------------------------------------------------ */
+  const today = () => D.today();
+  const weekday = (key) => D.fmt(key, {weekday:'long'});
+  const meta = () => { if(!S.meta.dismissed || typeof S.meta.dismissed !== 'object') S.meta.dismissed = {}; if(!S.meta.tips || typeof S.meta.tips !== 'object') S.meta.tips = {}; return S.meta; };
+  /* dismissed? snooze=true → only for 7 days */
+  function isDismissed(key, snooze){
+    const t = S.meta.dismissed && S.meta.dismissed[key];
+    if(!t) return false;
+    return snooze ? (Date.now() - t) < SNOOZE_MS : true;
+  }
+  /* "yesterday", "Monday", "Mar 3" — for use mid-sentence */
+  function relLower(key){ const r = D.rel(key); return /^(Today|Yesterday|Tomorrow)$/.test(r) ? r.toLowerCase() : r; }
+  function firstName(){ return String(S.profile.name || '').trim().split(/\s+/)[0] || ''; }
+  function initials(){
+    const w = String(S.profile.name || '').trim().split(/\s+/).filter(Boolean);
+    if(!w.length) return '';
+    const f = (s) => Array.from(s)[0] || '';
+    return (f(w[0]) + (w.length > 1 ? f(w[w.length - 1]) : '')).toUpperCase();
+  }
+  /* "4 × 6–8", "3 × 10", "3 sets" */
+  function target(e){
+    const n = e.sets || 3;
+    const type = Ex.type(e.exId);
+    if(type === 't' || type === 'cd' || !isNum(e.lo)) return plural(n, 'set');
+    const hi = isNum(e.hi) ? e.hi : e.lo;
+    return n + ' × ' + (hi !== e.lo ? e.lo + '–' + hi : e.lo);
+  }
+  function mainSessionsOn(key){ return Calc.onDate(key).filter(s => !s.bonus); }
+  function latest(arr){ let b = null; for(const s of arr) if(!b || (s.start || 0) > (b.start || 0)) b = s; return b; }
+  /* percent change, or null when there is nothing to compare against */
+  const num0 = (x) => isNum(x) ? x : 0;   /* corrupt/legacy numbers never leak NaN into the UI */
+  function pctChange(cur, prev){ return (isNum(prev) && prev > 0 && isNum(cur)) ? (cur - prev) / prev : null; }
+  /* deltas share one visual language with Progress: ▲ green (more), ▼ neutral (less — information, not failure) */
+  function deltaHtml(p){
+    if(p == null) return '';
+    if(Math.abs(p) < 0.005) return '<span class="hm-dl hm-dl-flat">Same as last wk</span>';
+    const up = p > 0;
+    const v = Math.min(999, Math.round(Math.abs(p) * 100));
+    return `<span class="hm-dl ${up ? 'hm-dl-up' : 'hm-dl-down'}">${up ? '▲' : '▼'} ${v}%</span> <span class="hm-vs">vs last wk</span>`;
+  }
+  /* F.vol ("10,215 kg", "318 t", "701k lb") split into number + unit for big-number tiles */
+  function volParts(kg){
+    const s = F.vol(isNum(kg) && kg > 0 ? kg : 0);
+    const i = s.lastIndexOf(' ');
+    return i > 0 ? {n: s.slice(0, i), u: s.slice(i + 1)} : {n: s, u: ''};
+  }
+
+  /* ------------------------------------------------------------------
+     the user's start + this week's goal
+     Days/weeks before the user started (first session or profile.createdAt,
+     whichever is earlier) are never "missed"; the signup week is pro-rated.
+     ------------------------------------------------------------------ */
+  let skMemo = {rev: null, day: '', v: ''};
+  function startKey(){
+    const t = today();
+    if(skMemo.rev === Store.rev && skMemo.day === t) return skMemo.v;
+    let k = null;
+    for(const s of Calc.sessions()) if(s && typeof s.date === 'string' && s.date.length >= 10 && (!k || s.date < k)) k = s.date;
+    const c = [S.profile && S.profile.createdAt, S.meta && S.meta.created].find(x => isNum(x) && x > 0);
+    if(c){ const ck = D.fromTs(c); if(!k || ck < k) k = ck; }
+    const v = !k || k > t ? t : k;
+    skMemo = {rev: Store.rev, day: t, v};
+    return v;
+  }
+  function weekGoal(){
+    const st = Calc.streak();
+    const ws = D.weekStart(today()), we = D.add(ws, 6);
+    const sk = startKey();
+    const first = sk > ws;                  /* started part-way through this week */
+    let goal = st.target;
+    if(first){
+      const planned = Plan.mode() === 'week' ? Plan.week().filter(d => d.key >= sk && d.tpl && !d.tpl.light).length : 0;
+      const prorated = Math.max(1, Math.round(st.target * (D.diff(we, sk) + 1) / 7));
+      goal = clamp(planned || prorated, 1, st.target);
+    }
+    const n = st.thisWeek;
+    return {st, target: st.target, goal, first, n, left: Math.max(0, goal - n), hit: n >= goal, start: sk, nextWeek: D.add(ws, 7)};
+  }
+  /* Plan.upNext(), minus "missed" days from before the user started */
+  function upNext(){
+    const up = Object.assign({}, Plan.upNext());
+    const sk = startKey();
+    if(up.reason === 'missed' && up.day && up.day.key < sk){
+      const done = Plan.doneThisWeek();
+      const first = Plan.week().find(d => d.key >= sk && d.tpl && !d.tpl.light && !done.has(d.tpl.id));
+      if(first) Object.assign(up, {tpl: first.tpl, day: first, reason: first.isToday ? 'today' : first.isPast ? 'missed' : 'next'});
+      else Object.assign(up, {tpl: null, day: null, reason: 'weekDone'});
+    }
+    return up;
+  }
+  /* rotation plan that hasn't been started yet → "Day 1" */
+  function planUnstarted(){
+    const ids = new Set((S.plan.order || []).filter(id => Tpl.get(id)));
+    return ids.size > 0 && !Calc.sessions().some(s => ids.has(s.tplId));
+  }
+  /* a routine for "one more to hit your goal" once every planned one is done */
+  function extraPick(){
+    const all = Tpl.all().filter(t => !t.light && t.ex.length);
+    if(!all.length) return null;
+    const done = Plan.doneThisWeek();
+    const lastAt = (t) => { const s = Tpl.lastDone(t.id); return s ? (s.start || 0) : 0; };
+    const fresh = all.filter(t => !done.has(t.id));
+    if(fresh.length){
+      const used = fresh.filter(t => lastAt(t) > 0).sort((a, b) => lastAt(b) - lastAt(a));
+      return used[0] || fresh[0];
+    }
+    return all.slice().sort((a, b) => lastAt(a) - lastAt(b))[0];   /* everything done this week → the most rested one */
+  }
+  function stars(n){
+    n = clamp(Math.round(n || 0), 0, 5);
+    if(!n) return '';
+    let h = '';
+    for(let i = 1; i <= 5; i++) h += ic(i <= n ? 'star' : 'star-o', 13, i <= n ? 'hm-on' : '');
+    return `<span class="hm-stars" aria-label="Rated ${n} of 5">${h}</span>`;
+  }
+
+  /* ------------------------------------------------------------------
+     1 · title
+     ------------------------------------------------------------------ */
+  function titleBlock(){
+    const name = firstName();
+    const st = Calc.streak();
+    const ini = initials();
+    const chip = st.current > 0
+      ? `<button class="hm-streak" data-act="hm:streak" aria-label="${esc(st.current + '-week streak')}">${ic('flame')}<span class="num">${st.current}</span></button>`
+      : '';
+    const avatar = `<button class="hm-avatar${ini ? '' : ' hm-noname'}" data-act="nav:tab" data-tab="profile" aria-label="Profile">${ini ? esc(ini) : ic('user')}</button>`;
+    return UI.largeTitle(D.greeting() + (name ? ', ' + name : ''), D.long(today()), chip + avatar);
+  }
+
+  /* ------------------------------------------------------------------
+     2 · one safety banner (file → iOS install → backup)
+     ------------------------------------------------------------------ */
+  /* compact strips (≈56px) so the Start button stays above the fold on small phones;
+     tapping the text opens the details, the link does the fix, × snoozes for a week */
+  function installConfirmed(){ return Install.standalone() || !!(S.meta.tips && S.meta.tips[TIP.installed]); }
+  function pickBanner(){
+    if(Install.isFile() && !isDismissed(K.file, true)){
+      return {key:K.file, tone:'warn', icon:'warn', title:'Opened as a file', text:'Saved in this file only', more:'hm:fileInfo',
+        cta: S.sessions.length ? {label:'Back up', act:'hm:backup'} : {label:'Details', act:'hm:fileInfo'}};
+    }
+    if(IS_IOS && !installConfirmed() && !isDismissed(K.install, true)){
+      return {key:K.install, tone:'accent', icon:'phone', title:'Install Gym Log', text:'Keeps your log safe on iPhone', more:'hm:install',
+        cta:{label:'How', act:'hm:install'}};
+    }
+    if(Backup.due() && !isDismissed(K.backup, true)){
+      const d = Backup.daysSince();
+      return {key:K.backup, tone:'info', icon:'shield', title:'Back up your log', more:'hm:backup',
+        text: d == null ? `${plural(S.sessions.length, 'workout')} on this device only` : `Last backup ${plural(d, 'day')} ago`,
+        cta:{label:'Back up', act:'hm:backup'}};
+    }
+    return null;
+  }
+  function bannerBlock(){
+    const b = pickBanner();
+    if(!b) return '';
+    return `<div class="hm-banner hm-tone-${b.tone}" role="note">
+      <button class="hm-banner-main" data-act="${b.more}" aria-label="${esc(b.title + ' — ' + b.text)}">
+        <span class="hm-banner-ic">${ic(b.icon)}</span>
+        <span class="hm-banner-txt"><span class="hm-banner-t">${esc(b.title)}</span><span class="hm-banner-x">${esc(b.text)}</span></span>
+      </button>
+      ${b.cta ? `<button class="link-btn hm-banner-cta" data-act="${b.cta.act}">${esc(b.cta.label)}</button>` : ''}
+      <button class="hm-x" data-act="hm:dismiss"${attrs({key: b.key})} aria-label="Hide for a week">${ic('x')}</button>
+    </div>`;
+  }
+  let fileOv = null;
+  function closeFileInfo(){ if(fileOv){ const o = fileOv; fileOv = null; o.close(); } }
+  function fileInfoSheet(){
+    const has = S.sessions.length > 0;
+    const sh = fileOv = UI.sheet({title:'Opened as a file', onClose: () => { if(fileOv === sh) fileOv = null; }, body: `
+      <div class="hm-fi">
+        <span class="hm-fi-ic">${ic('warn')}</span>
+        <p>Your log is saved inside this browser, tied to this exact file. If the file is moved, renamed or opened in another app, Gym Log starts empty.</p>
+      </div>
+      <div class="list mt-3">
+        ${UI.row({icon:'download', iconCls:'accent', title:'Back up regularly', sub:'Save a copy to Files or Drive'})}
+        ${UI.row({icon:'link', iconCls:'accent', title:'Use the web link', sub:'Open it from its web address'})}
+      </div>`,
+      footer: `<button class="btn ${has ? 'outline' : 'tinted'}" data-act="hm:fileHide">Hide for a week</button>
+        ${has ? `<button class="btn primary" data-act="hm:fileBackup">${ic('download')}Back up now</button>` : ''}`});
+    return sh;
+  }
+
+  /* ------------------------------------------------------------------
+     3 · workout in progress
+     ------------------------------------------------------------------ */
+  function liveNumbers(){
+    const a = S.active;
+    const ex = Array.isArray(a.ex) ? a.ex : [];
+    const done = sum(ex, e => (e.sets || []).filter(s => s && s.done).length);
+    const total = sum(ex, e => (e.sets || []).length);
+    const restLeft = isNum(a.restEnd) ? Math.round((a.restEnd - Date.now()) / 1000) : null;
+    return {done, total, exN: ex.length, restLeft};
+  }
+  function liveBlock(){
+    const a = S.active;
+    const editing = !!a.editingId;
+    const n = liveNumbers();
+    const clock = editing ? esc(D.short(a.date || today())) : F.clock(Workout.elapsed());
+    return `<section class="hero-card hm-live" aria-label="Workout in progress">
+      <div class="hm-live-top">
+        <span class="hm-live-dot"></span>
+        <span class="hm-eyebrow">${editing ? 'Editing a workout' : 'Workout in progress'}</span>
+        <span class="hm-live-rest${n.restLeft > 0 ? '' : ' hidden'}" id="hm-rest">${ic('timer', 14)}<span class="num">${n.restLeft > 0 ? F.clock(n.restLeft) : ''}</span></span>
+      </div>
+      <h2 class="hm-live-name">${esc(a.name || 'Workout')}</h2>
+      <div class="hm-live-grid">
+        <div><div class="hm-live-v num" id="hm-clock"${editing ? ' data-static="1"' : ''}>${clock}</div><div class="hm-live-l">${editing ? 'Workout date' : 'Elapsed'}</div></div>
+        <div><div class="hm-live-v num">${n.done}<small>/${n.total}</small></div><div class="hm-live-l">Sets done</div></div>
+        <div><div class="hm-live-v num">${n.exN}</div><div class="hm-live-l">${n.exN === 1 ? 'Exercise' : 'Exercises'}</div></div>
+      </div>
+      ${UI.bar(n.total ? n.done / n.total : 0, 'hm-live-bar')}
+      <button class="btn primary lg block hm-go" data-act="hm:resume">${ic('play')}Continue</button>
+    </section>`;
+  }
+  function tickLive(){
+    if(!S.active){ scheduleRefresh(); return; }
+    const c = document.getElementById('hm-clock');
+    if(!c) return;
+    if(!c.dataset.static) c.textContent = F.clock(Workout.elapsed());
+    const r = document.getElementById('hm-rest');
+    if(r){
+      const n = liveNumbers();
+      const show = n.restLeft > 0;
+      r.classList.toggle('hidden', !show);
+      if(show){ const sp = r.querySelector('span'); if(sp) sp.textContent = F.clock(n.restLeft); }
+    }
+  }
+
+  /* ------------------------------------------------------------------
+     4 · what's next (hero) + done today + week complete + no plan
+     ------------------------------------------------------------------ */
+  function nextLabel(up){
+    if(up.reason === 'start' || (up.reason === 'rotation' && planUnstarted())) return 'Day 1 · Start your plan';
+    if(up.reason === 'today') return up.doneToday ? 'Up next · planned today' : 'Today’s workout';
+    if(up.reason === 'next' && up.day){ const dd = D.diff(up.day.key, today()); return 'Up next · ' + (dd === 1 ? 'Tomorrow' : weekday(up.day.key)); }
+    if(up.reason === 'missed' && up.day) return 'Catch up · planned ' + weekday(up.day.key);
+    if(up.reason === 'extra') return (up.left === 1 ? 'One more' : up.left + ' more') + ' to hit your goal';
+    return 'Up next';
+  }
+  function doneTodayBlock(){
+    const s = latest(mainSessionsOn(today()));
+    if(!s) return '';
+    const st = Calc.sstats(s);
+    const bits = [esc(s.name || 'Workout')];
+    if(st.prs) bits.push(`<span class="hm-gold">${ic('star', 12)}${esc(plural(st.prs, 'PR'))}</span>`);
+    else if(st.dur) bits.push(esc(F.dur(st.dur)));
+    else if(st.sets) bits.push(esc(plural(st.sets, 'set')));
+    return `<button class="hm-done" data-act="nav:go" data-to="session"${attrs({id: s.id})}>
+      <span class="hm-done-ic">${ic('check')}</span>
+      <span class="grow"><span class="hm-done-t">Done today — nice work</span><span class="hm-done-s">${bits.join(' · ')}</span></span>
+      <span class="hm-done-v">View${ic('chev-r', 16)}</span>
+    </button>`;
+  }
+  function nextHero(up, compact){
+    const t = up.tpl;
+    const color = Tpl.color(t);
+    const last = Tpl.lastDone(t.id);
+    const muscles = t.ex.length ? Tpl.muscles(t, 3) : [];
+    let pos = '';
+    if(up.reason === 'rotation'){
+      const order = S.plan.order.map(id => Tpl.get(id)).filter(Boolean);
+      const i = order.findIndex(x => x.id === t.id);
+      if(i >= 0 && order.length > 1) pos = `<span class="hm-next-pos num">${i + 1} of ${order.length}</span>`;
+    }
+    /* small phones: 2 preview rows so Start stays above the fold */
+    const shown = compact ? [] : t.ex.slice(0, (window.innerHeight || 800) < 760 ? 2 : 3);
+    const more = t.ex.length - shown.length;
+    const preview = shown.length ? `<div class="hm-prev">
+        ${shown.map(e => `<div class="hm-prev-row"><span class="ellipsis">${esc(Ex.name(e.exId))}</span><span class="hm-prev-tg num">${esc(target(e))}</span></div>`).join('')}
+        ${more > 0 ? `<div class="hm-prev-more">+ ${esc(plural(more, 'more exercise'))}</div>` : ''}
+      </div>` : '';
+    const meta = t.ex.length
+      ? `<span>${ic('clock', 15)}${esc(Tpl.summary(t))}</span><span>${ic('history', 15)}${last ? 'Last time: ' + esc(D.rel(last.date)) : 'Not done yet'}</span>`
+      : `<span>${ic('info', 15)}No exercises yet — add some as you go</span>`;
+    return `<section class="hero-card hm-next${compact ? ' hm-compact' : ''}" style="--hm-c:${esc(color)}">
+      <div class="hm-next-top"><span class="hm-eyebrow">${esc(nextLabel(up))}</span>${pos}</div>
+      <h2 class="hm-next-name">${esc(t.name)}</h2>
+      ${muscles.length ? `<div class="hm-mtags">${muscles.map(m => `<span class="hm-mtag">${esc(m)}</span>`).join('')}</div>` : ''}
+      <div class="hm-next-meta">${meta}</div>
+      ${preview}
+      <button class="btn ${compact ? 'tinted' : 'primary'} lg block hm-go" data-act="hm:start"${attrs({id: t.id})}>${ic('play')}Start workout</button>
+      <button class="hm-alt" data-act="hm:other"${attrs({id: t.id})}>Do a different one</button>
+    </section>`;
+  }
+  /* every planned routine is done this week. wg.hit → celebrate; otherwise (and no routine to suggest) nudge to the goal */
+  function weekDoneHero(up, wg){
+    const st = wg.st;
+    const lights = Tpl.all().filter(t => t.light);
+    const light = up.light || lights[0] || null;
+    /* first scheduled routine next week */
+    let nextUp = null;
+    if(Plan.mode() === 'week'){
+      const nw = Plan.week(wg.nextWeek);
+      const d = nw.find(x => x.tpl && !x.tpl.light);
+      if(d) nextUp = d;
+    }
+    const count = Math.max(wg.n, 0);
+    if(!wg.hit){
+      return `<section class="hero-card hm-wd hm-wd-open">
+        <div class="hm-next-top"><span class="hm-eyebrow">${esc((wg.left === 1 ? 'One more' : wg.left + ' more') + ' to hit your goal')}</span></div>
+        <h2 class="hm-wd-t">Planned workouts done</h2>
+        <p class="hm-wd-p">${count} of ${wg.goal} this week — any workout counts toward your goal.</p>
+        <button class="btn primary block hm-go" data-act="hm:other">${ic('plus')}Extra workout</button>
+      </section>`;
+    }
+    return `<section class="hero-card hm-wd">
+      <div class="hm-wd-row">
+        <span class="hm-wd-badge" aria-hidden="true">${ic('trophy')}</span>
+        <div class="grow">
+          <div class="hm-eyebrow hm-ok">${wg.first ? 'First week complete' : 'Week complete'}</div>
+          <h2 class="hm-wd-t">Every planned workout done</h2>
+          <div class="hm-wd-s">${count} of ${wg.goal} this week${st.current > 0 ? ` · ${st.current}-week streak` : ''}</div>
+        </div>
+      </div>
+      <p class="hm-wd-p">Recovery is where you grow. ${nextUp ? `Next up: <b>${esc(nextUp.tpl.name)}</b> on ${esc(weekday(nextUp.key))}.` : 'Enjoy the rest.'}</p>
+      ${light
+        ? `<button class="btn tinted block hm-go" data-act="hm:light"${attrs({id: light.id})}>${ic('heart')}Keep it light · ${esc(light.name.replace(/^Rest day\s*·\s*/i, '') || light.name)}</button>`
+        : `<button class="btn outline block hm-go" data-act="hm:other">${ic('plus')}Extra workout</button>`}
+    </section>`;
+  }
+  function noPlanHero(){
+    const own = Tpl.all().filter(t => !t.light);
+    if(!own.length){
+      const fresh = !S.sessions.length;
+      return `<section class="hero-card hm-hello">
+        <div class="hm-hello-art" aria-hidden="true">${ic('dumbbell')}<i class="hm-spark a">${ic('sparkle')}</i></div>
+        <h2 class="hm-hello-t">${fresh ? 'Let’s get you lifting' : 'Plan your training'}</h2>
+        <p class="hm-hello-p">Pick a proven program and Gym Log plans your week, suggests your next weights and celebrates every PR.</p>
+        <div class="hm-feats">
+          <span>${ic('calendar-check')}Weekly plan</span>
+          <span>${ic('trend-up')}Smart weights</span>
+          <span>${ic('trophy')}PR tracking</span>
+        </div>
+        <button class="btn primary lg block hm-go" data-act="hm:programs">${ic('layers')}Pick a program</button>
+        <button class="btn outline block mt-2" data-act="hm:quick">${ic('bolt')}Quick start</button>
+        <p class="hm-hello-ft">Quick start opens an empty workout — add exercises as you go.</p>
+      </section>`;
+    }
+    return `<section class="hero-card hm-hello hm-compact">
+      <div class="hm-next-top"><span class="hm-eyebrow">No plan yet</span></div>
+      <h2 class="hm-hello-t">Ready when you are</h2>
+      <p class="hm-hello-p">Start one of your routines, or set up a weekly plan so Gym Log always knows what’s next.</p>
+      <button class="btn primary lg block hm-go" data-act="hm:other">${ic('play')}Start a routine</button>
+      <div class="btn-row mt-2">
+        <button class="btn outline" data-act="hm:plan">${ic('calendar')}Plan week</button>
+        <button class="btn outline" data-act="hm:quick">${ic('bolt')}Quick start</button>
+      </div>
+    </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     5 · rest day — keep it light
+     ------------------------------------------------------------------ */
+  function restBlock(up){
+    const L = up.light;
+    if(!L || up.reason === 'today' || up.reason === 'weekDone' || up.doneToday) return '';
+    const logged = latest(Calc.onDate(today()).filter(s => s.bonus || s.tplId === L.id));
+    const counts = !!S.settings.bonusCounts;
+    const pills = L.ex.map(e => `<span class="hm-pill">${esc(Ex.name(e.exId))}<b class="num">${esc(String(e.sets || 1))}×</b></span>`).join('');
+    return `<section class="card hm-rest${logged ? ' hm-is-logged' : ''}">
+      <div class="hm-rest-hd">
+        <span class="hm-rest-ic">${ic(logged ? 'check' : 'zzz')}</span>
+        <div class="grow">
+          <div class="hm-rest-t">${logged ? 'Rest-day session logged' : 'Rest day · keep it light'}</div>
+          <div class="hm-rest-s">${logged ? 'Nice — movement helps recovery.' : esc(counts ? 'Optional · counts toward your week' : 'Optional · doesn’t count toward your target')}</div>
+        </div>
+      </div>
+      ${pills ? `<div class="hm-pills">${pills}</div>` : ''}
+      <div class="hm-rest-ft">
+        ${logged
+          ? `<button class="btn sm ghost" data-act="nav:go" data-to="session"${attrs({id: logged.id})}>View</button>`
+          : `<span class="hm-rest-est">${ic('clock', 14)}~${Tpl.estMin(L)} min</span><button class="btn sm tinted" data-act="hm:light"${attrs({id: L.id})}>${ic('plus')}Log it</button>`}
+      </div>
+    </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     6 · week strip + target ring + streak
+     ------------------------------------------------------------------ */
+  function weekBlock(){
+    const wg = weekGoal();
+    const st = wg.st;
+    const days = Plan.week();
+    const doneIds = Plan.doneThisWeek();
+    const n = wg.n, goal = wg.goal, hit = wg.hit;
+    const ringLabel = hit
+      ? `<span class="hm-ring-ok">${ic('check', 22)}</span>`
+      : `<span class="hm-ring-n num">${n}<small>/${goal}</small></span>`;
+    const lastDay = days[days.length - 1].key;
+    const daysLeft = Math.max(0, D.diff(lastDay, today()) + 1);
+    const nextWeekDay = weekday(wg.nextWeek);
+    let title, sub;
+    if(wg.first){
+      /* signup week: pro-rated, never framed as a failure */
+      title = hit ? 'First week done' : 'Your first week';
+      sub = hit ? (n > goal ? `${n} workouts — great start` : 'Great start') : (daysLeft ? `${wg.left} to go · ${plural(daysLeft, 'day')} left` : `${wg.left} to go`);
+    } else {
+      title = hit ? 'Weekly target hit' : `${n} of ${plural(goal, 'workout')}`;
+      if(hit) sub = n > goal ? `${n} workouts — above target` : 'Nice work this week';
+      else sub = daysLeft ? `${wg.left} to go · ${plural(daysLeft, 'day')} left` : `${wg.left} to go`;
+    }
+    let streak;
+    if(st.current > 0) streak = `<span class="hm-flame">${ic('flame', 14)}</span><b>${st.current}-week streak</b><span class="hm-dotsep">·</span>Best ${st.best}`;
+    else if(st.best > 0) streak = `Best streak: ${plural(st.best, 'week')} — hit your target to start a new one`;
+    else if(wg.first) streak = `Full plan starts ${nextWeekDay}`;
+    else streak = `Hit ${st.target} a week to start a streak`;
+
+    const cols = days.map(d => {
+      const main = d.sessions.filter(s => !s.bonus);
+      const bonus = d.sessions.filter(s => s.bonus);
+      const sched = d.tpl && !d.tpl.light ? d.tpl : null;
+      const pre = d.key < wg.start;      /* before the user started → never "missed" */
+      let state = 'rest';
+      if(main.length) state = 'done';
+      else if(bonus.length) state = 'bonus';
+      else if(pre) state = 'pre';
+      else if(sched && doneIds.has(sched.id)) state = 'moved';
+      else if(sched) state = d.isPast ? 'missed' : 'plan';
+      const dateN = D.parse(d.key).getDate();
+      const cls = `hm-day hm-d-${state}${d.isToday ? ' hm-d-today' : ''}`;
+      const color = sched ? Tpl.color(sched) : '';
+      const dot = (state === 'plan' || state === 'missed' || state === 'moved') ? `<i class="hm-day-dot" style="background:${esc(color)}"></i>` : '<i class="hm-day-dot"></i>';
+      const what = state === 'done' ? main.map(s => s.name).join(', ') : state === 'bonus' ? 'Rest-day session' : state === 'pre' ? 'Before you started' : sched ? sched.name + (state === 'missed' ? ' (missed)' : state === 'moved' ? ' (done another day)' : '') : 'Rest';
+      const label = `${D.fmt(d.key, {weekday:'long', month:'short', day:'numeric'})}: ${what}`;
+      const inner = `<span class="hm-day-n">${esc(D.dayName(d.dow, 'narrow'))}</span><span class="hm-day-c num">${state === 'done' || state === 'bonus' ? ic('check', 16) : dateN}</span>${dot}`;
+      if(state === 'done' || state === 'bonus') return `<button class="${cls}" data-act="hm:day"${attrs({date: d.key})} aria-label="${esc(label)}">${inner}</button>`;
+      if(state === 'missed') return `<button class="${cls}" data-act="hm:missed"${attrs({date: d.key, id: sched.id})} aria-label="${esc(label + ' — tap to log it')}">${inner}</button>`;
+      return `<div class="${cls}" aria-label="${esc(label)}" role="img">${inner}</div>`;
+    }).join('');
+
+    return `<section class="card hm-week">
+      <div class="hm-week-hd">
+        ${UI.ring(Math.min(1, n / goal), {size:58, stroke:6, color: hit ? 'var(--success)' : null, label: ringLabel})}
+        <div class="grow">
+          <div class="hm-week-t">${esc(title)}</div>
+          <div class="hm-week-s">${esc(sub)}</div>
+          <div class="hm-week-k">${streak}</div>
+        </div>
+        <button class="hm-plan-btn" data-act="hm:plan" aria-label="Edit weekly plan">${ic('calendar', 18)}</button>
+      </div>
+      <div class="hm-strip">${cols}</div>
+    </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     7 · getting started checklist
+     ------------------------------------------------------------------ */
+  function checklistItems(){
+    const m = S.meta;
+    /* installing only counts when it really happened (running from the Home Screen) or the user says so —
+       opening the how-to guide is not enough */
+    const seen = !!(m.tips && m.tips[TIP.installSeen]);
+    return [
+      {id:'prog', done: Tpl.all().some(t => !t.light), title:'Pick a program', sub:'Proven plans for every level', icon:'layers', act:'hm:programs'},
+      (() => { const done = installConfirmed();
+        return {id:'install', done, title:'Install to Home Screen', sub: seen && !done ? 'Done it? Tap to tick it off' : 'Opens full-screen, keeps data safe', icon:'phone', act:'hm:ckInstall'}; })(),
+      {id:'first', done: S.sessions.length > 0, title:'Finish your first workout', sub:'Log sets, beat them next time', icon:'dumbbell', act:'hm:first'},
+      {id:'bw', done: (S.body || []).some(b => b && isNum(b.w)), title:'Log your bodyweight', sub:'See trends over time', icon:'scale', act:'hm:bw'},
+      {id:'backup', done: !!m.lastBackup, title:'Back up your data', sub:'Save a copy to Files or Drive', icon:'shield', act:'hm:backup'},
+    ].filter(Boolean);
+  }
+  function checklistVisible(){
+    if(S.sessions.length >= 3 || isDismissed(K.start)) return false;
+    const items = checklistItems();
+    return items.some(i => !i.done);
+  }
+  function checklistBlock(){
+    if(!checklistVisible()) return '';
+    const items = checklistItems();
+    const n = items.filter(i => i.done).length;
+    const rows = items.map(i => {
+      const inner = `<span class="hm-ck-box">${i.done ? ic('check', 15) : ''}</span>
+        <span class="hm-ck-main"><span class="hm-ck-t">${esc(i.title)}</span><span class="hm-ck-s">${esc(i.sub)}</span></span>
+        ${i.done ? '' : ic('chev-r', 18, 'hm-ck-chev')}`;
+      return i.done
+        ? `<div class="hm-ck hm-ck-done">${inner}</div>`
+        : `<button class="hm-ck" data-act="${i.act}">${inner}</button>`;
+    }).join('');
+    return `${UI.sectionHd('Getting started')}
+      <section class="card flush hm-check">
+        <div class="hm-check-hd">
+          ${UI.ring(n / items.length, {size:44, stroke:5, label:`<span class="hm-ck-ring num">${n}/${items.length}</span>`})}
+          <div class="grow"><div class="hm-check-t">Set up Gym Log</div><div class="hm-check-s">${n ? `${n} of ${items.length} done — keep going` : `${items.length} quick steps to get going`}</div></div>
+          <button class="hm-x" data-act="hm:hideStart" aria-label="Hide checklist">${ic('x')}</button>
+        </div>
+        ${rows}
+      </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     8 · this week's numbers
+     ------------------------------------------------------------------ */
+  function statsBlock(){
+    if(!S.sessions.length) return '';
+    const wg = weekGoal();
+    const ws = Calc.weekSeries(2);
+    /* this week (counts from Calc.weekSeries) vs the same point of last week (fair early in the week);
+       sums are re-done here so one corrupt set can never turn the totals into NaN */
+    const cur = {start: ws[1].start, end: ws[1].end, count: num0(ws[1].count), vol:0, sets:0, dur:0, reps:0};
+    const prevStart = ws[0].start, prevCut = D.add(today(), -7);
+    const prev = {vol:0, sets:0, dur:0, reps:0, n:0};
+    let anyTimed = false;
+    for(const s of Calc.sessions()){
+      if(s.date < prevStart || s.date > cur.end) continue;
+      const inCur = s.date >= cur.start;
+      if(!inCur && s.date > prevCut) continue;
+      const x = Calc.sstats(s), into = inCur ? cur : prev;
+      into.vol += num0(x.vol); into.sets += num0(x.sets); into.dur += num0(x.dur); into.reps += num0(x.reps);
+      if(inCur){ if(x.dur) anyTimed = true; } else prev.n++;
+    }
+    const curReps = cur.reps;
+    const v = volParts(cur.vol);
+    const workouts = UI.stat({label:'Workouts', icon:'calendar-check', valueHtml: `${wg.n}<small>/ ${wg.goal}</small>`,
+      subHtml: wg.left ? `${wg.left} to go${wg.first ? ' · first week' : ''}` : `<span class="success">${wg.first ? 'First week done' : 'Target hit'}</span>`});
+    /* delta vs the same point last week — only when both sides have data */
+    const cmp = (c, p, fallback) => (c > 0 && p > 0) ? deltaHtml(pctChange(c, p)) : fallback;
+    const volume = UI.stat({label:'Volume', icon:'weight', valueHtml: `${esc(v.n)}<small>${esc(v.u)}</small>`,
+      subHtml: cmp(cur.vol, prev.vol, cur.vol ? 'Lifted this week' : 'Nothing yet')});
+    const sets = UI.stat({label:'Sets', icon:'layers', valueHtml: esc(F.int(cur.sets)),
+      subHtml: cmp(cur.sets, prev.sets, 'Working sets')});
+    /* time — or total reps when this week has no timed workouts (e.g. imported history) */
+    let time;
+    if(anyTimed || !cur.count) time = UI.stat({label:'Time', icon:'clock', valueHtml: cur.dur > 0 ? esc(F.dur(cur.dur)) : '0<small>min</small>',
+      subHtml: cmp(cur.dur, prev.dur, 'Training time')});
+    else time = UI.stat({label:'Reps', icon:'repeat', valueHtml: esc(F.int(curReps)),
+      subHtml: cmp(curReps, prev.reps, 'Total reps')});
+    return `${UI.sectionHd('This week', 'Progress', 'nav:tab', {tab:'progress'})}
+      <div class="stat-grid hm-stats">${workouts}${volume}${sets}${time}</div>`;
+  }
+
+  /* ------------------------------------------------------------------
+     9 · recent PRs (last 21 days)
+     ------------------------------------------------------------------ */
+  function prValue(r){
+    const type = Ex.type(r.exId);
+    if(r.kind === 'e1rm') return U.fmt(r.v);
+    if(r.kind === 'weight') return (type === 'bw' && r.v > 0 ? '+' : '') + U.fmt(r.v);
+    if(r.kind === 'reps') return plural(r.v || 0, 'rep');
+    if(r.kind === 'time') return F.clock(r.v || 0);
+    if(r.kind === 'distance') return F.n(U.distDisp(r.v), 2) + ' ' + U.distLabel();
+    return F.n(r.v, 1);
+  }
+  function recentPRs(){
+    const cutoff = D.add(today(), -21);
+    const best = new Map();
+    const order = [];
+    for(const r of Calc.prMap().feed){
+      if(r.date < cutoff) break;
+      if(r.date > today()) continue;
+      const k = r.sid + '|' + r.exId;
+      const cur = best.get(k);
+      if(!cur){ best.set(k, r); order.push(k); if(order.length > 12) break; }
+      else if((PR_PRIORITY[r.kind] || 9) < (PR_PRIORITY[cur.kind] || 9)) best.set(k, r);
+    }
+    return order.slice(0, 3).map(k => best.get(k));
+  }
+  function prBlock(){
+    const recs = recentPRs();
+    if(!recs.length) return '';
+    const rows = recs.map(r => {
+      const type = Ex.type(r.exId);
+      const detail = r.set && (r.kind === 'e1rm' || r.kind === 'weight') ? F.set(r.set, type) : '';
+      return `<button class="lrow hm-pr" data-act="ex:open"${attrs({id: r.exId})}>
+        <span class="lr-icon hm-medal">${ic('medal')}</span>
+        <span class="lr-main"><span class="lr-title" style="display:block">${esc(Ex.name(r.exId))}</span><span class="lr-sub" style="display:block">${esc(D.rel(r.date))}${detail ? ' · ' + esc(detail) : ''}</span></span>
+        <span class="hm-pr-r"><span class="hm-pr-v num">${esc(prValue(r))}</span><span class="hm-pr-k">${esc(PR_KIND[r.kind] || 'Record')}</span></span>
+      </button>`;
+    }).join('');
+    return `${UI.sectionHd('Recent PRs', 'See all', 'hm:records')}<div class="list hm-prs">${rows}</div>`;
+  }
+
+  /* ------------------------------------------------------------------
+     10 · last workout
+     ------------------------------------------------------------------ */
+  function lastBlock(){
+    const s = Calc.sessionsDesc()[0];
+    if(!s) return '';
+    const st = Calc.sstats(s);
+    const prs = Calc.prMap().bySession[s.id] || [];
+    const prEx = new Set(prs.map(p => p.exId));
+    const hasTime = isNum(s.end) || !!s.legacyDay;
+    const when = D.rel(s.date) + (hasTime && isNum(s.start) ? ' · ' + D.time(s.start) : '');
+    const ms = [];
+    if(st.dur) ms.push(['Duration', esc(F.dur(st.dur))]);
+    if(st.vol > 0){ const v = volParts(st.vol); ms.push(['Volume', `${esc(v.n)}<small>${esc(v.u)}</small>`]); }
+    else if(st.reps > 0) ms.push(['Reps', F.int(st.reps)]);
+    ms.push(['Sets', F.int(st.sets)]);
+    if(st.prs) ms.push(['PRs', String(st.prs), 'hm-ms-gold']);
+    const exRows = s.ex.map(e => {
+      const type = Ex.type(e.exId);
+      const b = Calc.best((e.sets || []).filter(x => Calc.valid(x, type)), type);
+      return b ? {e, type, b} : null;
+    }).filter(Boolean);
+    const top = exRows.slice(0, 3);
+    const more = s.ex.length - top.length;
+    return `${UI.sectionHd('Last workout', 'History', 'nav:tab', {tab:'history'})}
+      <section class="card tap hm-last" data-act="nav:go" data-to="session"${attrs({id: s.id})} role="button" aria-label="${esc('Open ' + (s.name || 'workout'))}">
+        <div class="hm-last-hd">
+          <div class="grow" style="min-width:0">
+            <div class="hm-last-t ellipsis">${esc(s.name || 'Workout')}${s.bonus ? ' <span class="tag info">Rest day</span>' : ''}</div>
+            <div class="hm-last-s">${esc(when)}</div>
+          </div>
+          ${stars(s.rating)}
+          ${ic('chev-r', 18, 'hm-last-chev')}
+        </div>
+        <div class="hm-last-ms">${ms.map(x => `<div class="hm-ms${x[2] ? ' ' + x[2] : ''}"><div class="hm-ms-v num">${x[1]}</div><div class="hm-ms-l">${esc(x[0])}</div></div>`).join('')}</div>
+        ${top.length ? `<div class="hm-last-ex">${top.map(x => `<div class="hm-last-row">
+            <span class="hm-last-n ellipsis">${esc(Ex.name(x.e.exId))}${prEx.has(x.e.exId) ? ` <span class="hm-pr-star" aria-label="PR">${ic('star', 12)}</span>` : ''}</span>
+            <span class="hm-last-b num">${esc(F.set(x.b, x.type))}</span>
+          </div>`).join('')}${more > 0 ? `<div class="hm-last-more">+ ${esc(plural(more, 'more exercise'))}</div>` : ''}</div>` : ''}
+      </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     11 · bodyweight
+     ------------------------------------------------------------------ */
+  function bodyEntries(){
+    return (S.body || []).filter(b => b && isNum(b.w) && b.w > 0 && typeof b.date === 'string' && b.date.length >= 10)
+      .slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  }
+  /* mirror of Calc.bodyChange(days) on validated entries: latest vs the entry closest to (latest − days) */
+  function bodyChangeClean(ents, days){
+    if(ents.length < 2) return null;
+    const last = ents[ents.length - 1], target = D.add(last.date, -days);
+    let best = null, bd = Infinity;
+    for(const x of ents){ if(x === last) continue; const d = Math.abs(D.diff(x.date, target)); if(d < bd){ bd = d; best = x; } }
+    if(!best || D.diff(last.date, best.date) < Math.max(3, days * 0.4)) return null;
+    return {from: best.w, to: last.w, delta: last.w - best.w, fromDate: best.date, toDate: last.date};
+  }
+  function bodyBlock(showPrompt){
+    const ents = bodyEntries();
+    if(!ents.length){
+      if(!showPrompt) return '';
+      return `${UI.sectionHd('Bodyweight')}
+        <section class="card hm-bw-empty">
+          <span class="hm-bw-ic">${ic('scale')}</span>
+          <div class="grow"><div class="hm-bw-et">Track your bodyweight</div><div class="hm-bw-es">A quick weigh-in each week shows the real trend.</div></div>
+          <button class="btn sm tinted hm-log" data-act="hm:bw">${ic('plus')}Log</button>
+        </section>`;
+    }
+    const last = ents[ents.length - 1];
+    /* newest open bodyweight goal (same pick as Progress › Body) */
+    const goal = (Array.isArray(S.goals) ? S.goals : []).filter(g => g && g.type === 'bw' && !g.doneAt && isNum(g.target) && g.target > 0)
+      .sort((a, b) => (b.created || 0) - (a.created || 0))[0] || null;
+    let start = null;
+    if(goal){
+      const gKey = isNum(goal.created) ? D.fromTs(goal.created) : ents[0].date;
+      start = ents[0];
+      for(const e of ents){ if(e.date <= gKey) start = e; else break; }
+    }
+    /* 30-day change: Calc.bodyChange(30) — the exact number Progress shows */
+    let ch = null;
+    try{ ch = Calc.bodyChange(30); }catch(e){ ch = null; }
+    /* corrupt/undated entries can trip the core helper — then apply the same rule to the clean list */
+    if(!(ch && isNum(ch.delta) && ch.toDate === last.date && typeof ch.fromDate === 'string')) ch = bodyChangeClean(ents, 30);
+    let span = '';
+    if(ch){
+      span = Math.abs(D.diff(ch.toDate, ch.fromDate) - 30) <= 7 ? 'in 30 days' : 'since ' + D.short(ch.fromDate);
+    } else if(ents.length > 1){
+      ch = {delta: last.w - ents[0].w, fromDate: ents[0].date};
+      span = 'since ' + D.short(ents[0].date);
+    } else ch = null;
+    let deltaHtmlStr = '<span class="faint">First entry — log again to see your trend</span>';
+    if(ch){
+      const abs = Math.abs(ch.delta), shown = U.isLb() ? abs / LB : abs;
+      if(shown < 0.05) deltaHtmlStr = `<span class="muted">No change ${esc(span)}</span>`;
+      else {
+        /* ▲/▼ like Progress: green when it moves toward the goal, neutral otherwise */
+        const good = goal && start && ((goal.target < start.w) === (ch.delta < 0));
+        deltaHtmlStr = `<span class="hm-dl ${good ? 'hm-dl-good' : 'hm-dl-neu'}">${ch.delta < 0 ? '▼' : '▲'} ${esc(F.n(shown, 1) + ' ' + U.u)}</span> <span class="muted">${esc(span)}</span>`;
+      }
+    }
+    const sparkPts = ents.filter(e => e.date >= D.add(last.date, -90)).slice(-40).map(e => U.toDisp(e.w));
+    const spark = sparkPts.length >= 2 ? `<div class="hm-bw-spark">${Chart.spark(sparkPts, {w:320, h:46})}</div>` : '';
+    let goalHtml = '';
+    if(goal && start){
+      const total = start.w - goal.target, done = start.w - last.w;
+      const reached = total === 0 ? true : (total > 0 ? last.w <= goal.target : last.w >= goal.target);
+      const p = reached ? 1 : clamp(total ? done / total : 0, 0, 1);
+      const togo = Math.abs((U.toDisp(last.w) || 0) - (U.toDisp(goal.target) || 0));
+      goalHtml = `<div class="hm-bw-goal">
+        <div class="between"><span class="hm-bw-gl">${ic('target', 14)}Goal ${esc(U.fmt(goal.target, 1))}</span><span class="${reached ? 'success semibold' : 'muted'} num">${reached ? 'Reached' : esc(F.n(togo, 1) + ' ' + U.u + ' to go')}</span></div>
+        ${UI.bar(p, reached ? 'success' : '')}
+      </div>`;
+    }
+    return `${UI.sectionHd('Bodyweight')}
+      <section class="card tap hm-bw" data-act="hm:body" role="button" aria-label="Open body stats">
+        <div class="hm-bw-top">
+          <div class="grow" style="min-width:0">
+            <div class="hm-bw-v num">${esc(U.num(last.w))}<small>${esc(U.u)}</small><span class="hm-bw-when">${esc(D.rel(last.date))}</span></div>
+            <div class="hm-bw-s">${deltaHtmlStr}</div>
+          </div>
+          <button class="btn sm tinted hm-log" data-act="hm:bw">${ic('plus')}Log</button>
+        </div>
+        ${spark}
+        ${goalHtml}
+      </section>`;
+  }
+
+  /* ------------------------------------------------------------------
+     RENDER
+     ------------------------------------------------------------------ */
+  function render(){
+    const anim = !animated;
+    animated = true;
+    lastDay = today(); lastGreeting = D.greeting();
+    const blocks = [];   /* [html, isSection] */
+    const add = (html, sec) => { if(html) blocks.push([html, !!sec]); };
+
+    add(bannerBlock());
+    if(S.active){
+      add(liveBlock());
+    } else {
+      const up = upNext();
+      const wg = weekGoal();
+      /* every planned routine done but the weekly goal isn't met → nudge with one more routine (never "week complete") */
+      if(up.reason === 'weekDone' && !wg.hit){
+        const x = extraPick();
+        if(x) Object.assign(up, {tpl: x, reason: 'extra', left: wg.left, day: null});
+      }
+      const rest = restBlock(up);
+      /* on a planned rest day the light session is today's thing; the next workout (another day) steps back */
+      const restFirst = !!rest && up.reason === 'next';
+      if(up.doneToday) add(doneTodayBlock());
+      if(restFirst) add(rest);
+      if(up.reason === 'weekDone') add(weekDoneHero(up, wg));
+      else if(up.tpl) add(nextHero(up, !!up.doneToday || restFirst));
+      else add(noPlanHero());
+      if(!restFirst) add(rest);
+    }
+    const fresh = !S.sessions.length && !Tpl.all().some(t => !t.light);
+    const showChecklist = checklistVisible();
+    if(!fresh) add(weekBlock());
+    add(checklistBlock(), true);
+    add(statsBlock(), true);
+    add(prBlock(), true);
+    add(lastBlock(), true);
+    const bwInChecklist = showChecklist && !bodyEntries().length;
+    add(bodyBlock(!bwInChecklist), true);
+
+    const body = blocks.map(([html, sec], i) =>
+      `<div class="hm-b${sec ? ' hm-sec' : ''}${anim ? ' rise' : ''}"${anim ? ` style="--i:${Math.min(i + 1, 9)}"` : ''}>${html}</div>`).join('');
+    return `<div class="hm-root">${titleBlock()}${body}<div class="hm-foot">${ic('lock', 13)}Saved on this device · works offline</div></div>`;
+  }
+
+  function mount(){
+    if(S.active){ tickFn = tickLive; Tick.on(tickFn); }
+  }
+  function unmount(){
+    if(tickFn){ Tick.off(tickFn); tickFn = null; }
+  }
+
+  /* refresh when data changes (never while a sheet/dialog is open; retry after it closes) */
+  function scheduleRefresh(){
+    if(refreshTimer) return;
+    const check = () => {
+      refreshTimer = null;
+      const c = Router.cur();
+      if(!c || c.name !== 'home') return;
+      if(Router.overlays().length || document.querySelector('.celebrate')){ refreshTimer = setTimeout(check, 350); return; }
+      Router.refresh();
+    };
+    refreshTimer = setTimeout(check, 40);
+  }
+  Store.on(() => scheduleRefresh());
+  /* coming back to the app on a new day / later in the day → fresh greeting + plan */
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState !== 'visible' || !lastDay) return;
+    if(lastDay !== today() || lastGreeting !== D.greeting()) scheduleRefresh();
+  });
+
+  Router.register('home', {tab:'home', hideResume:true, render, mount, unmount});
+
+  /* ------------------------------------------------------------------
+     ACTIONS
+     ------------------------------------------------------------------ */
+  function startWorkout(opts){
+    if(S.active){ Workout.resume(); return; }
+    Workout.start(opts);
+  }
+  async function chooseWorkout(excludeId, dateKey, preferId){
+    const tpls = Tpl.all().filter(t => t.id !== excludeId)
+      .sort((a, b) => (b.id === preferId) - (a.id === preferId) || (a.light ? 1 : 0) - (b.light ? 1 : 0));
+    const options = tpls.map(t => {
+      const last = Tpl.lastDone(t.id);
+      return {value: t.id, label: t.name, icon: t.light ? 'heart' : (t.id === preferId ? 'calendar-check' : 'dumbbell'),
+        sub: (t.id === preferId ? 'Planned for this day · ' : '') + (t.ex.length ? Tpl.summary(t) : 'No exercises yet') + (last && t.id !== preferId ? ' · last ' + relLower(last.date) : '')};
+    });
+    options.push({value:'__empty', label:'Empty workout', sub:'Add exercises as you go', icon:'plus'});
+    const title = dateKey ? 'Log ' + D.fmt(dateKey, {weekday:'long', month:'short', day:'numeric'}) : (excludeId ? 'Do a different one' : 'Start a workout');
+    const v = await UI.choose({title, options, footnote: dateKey ? 'Forgot to log it? Add it now and it counts for that day.' : null});
+    if(v === undefined) return;
+    const extra = dateKey ? {date: dateKey} : {};
+    if(v === '__empty') startWorkout(Object.assign({empty:true}, extra));
+    else startWorkout(Object.assign({tplId: v}, extra));
+  }
+  function snooze(el, key, msg){
+    const blk = el.closest('.hm-b');
+    const apply = () => { meta().dismissed[key] = Date.now(); Store.commit(); if(msg) UI.toast(msg); };
+    if(blk){ blk.classList.add('hm-out'); setTimeout(apply, 200); } else apply();
+  }
+  function markInstalled(){
+    meta().tips[TIP.installed] = Date.now(); Store.commit();
+    UI.toast('Nice — Gym Log is installed', {type:'ok'});
+  }
+  async function openInstall(){
+    meta().tips[TIP.installSeen] = Date.now(); Store.commit();
+    if(Install.canPrompt()){
+      let ok = false;
+      try{ ok = await Install.prompt(); }catch(e){ ok = false; }
+      if(ok) markInstalled();
+      return;
+    }
+    Install.guide();
+  }
+  let streakOv = null;
+  function streakSheet(){
+    const wg = weekGoal(), st = wg.st;
+    const hit = st.thisWeek >= st.target;
+    const thisWeek = hit ? 'This week is already in the bag.'
+      : wg.first ? `Your first full week starts ${esc(D.fmt(wg.nextWeek, {weekday:'long', month:'short', day:'numeric'}))}.`
+      : `This week: ${st.thisWeek} of ${st.target} — ${esc(plural(st.target - st.thisWeek, 'more workout'))} to keep it going.`;
+    const sh = streakOv = UI.sheet({title:'Weekly streak', onClose: () => { if(streakOv === sh) streakOv = null; }, body: `
+      <div class="hm-ss">
+        <div class="hm-ss-flame">${ic('flame')}</div>
+        <div class="hm-ss-n num">${st.current}</div>
+        <div class="hm-ss-l">${st.current === 1 ? 'week' : 'weeks'} in a row</div>
+      </div>
+      <p class="hm-ss-p">A week counts when you finish ${esc(plural(st.target, 'workout'))}. ${thisWeek}</p>
+      <div class="stat-grid mt-4">${UI.stat({label:'Current', icon:'flame', valueHtml: `${st.current}<small>${st.current === 1 ? 'week' : 'weeks'}</small>`})}${UI.stat({label:'Best', icon:'trophy', valueHtml: `${st.best}<small>${st.best === 1 ? 'week' : 'weeks'}</small>`})}</div>
+      <button class="btn tinted block mt-4" data-act="hm:target">${ic('target')}Change weekly target</button>`});
+    return sh;
+  }
+
+  Act.on({
+    'hm:dismiss': (el) => snooze(el, el.dataset.key, 'Hidden for a week'),
+    'hm:hideStart': (el) => {
+      const blk = el.closest('.hm-b');
+      const apply = () => {
+        meta().dismissed[K.start] = Date.now(); Store.commit();
+        UI.toast('Checklist hidden', {action:{label:'Undo', fn: () => { delete meta().dismissed[K.start]; Store.commit(); }}});
+      };
+      if(blk){ blk.classList.add('hm-out'); setTimeout(apply, 200); } else apply();
+    },
+    /* banner: show how to install (Android: the real prompt). Opening the guide is NOT "installed". */
+    'hm:install': () => openInstall(),
+    /* checklist row: first tap → guide; once seen → ask whether it's done */
+    'hm:ckInstall': async () => {
+      if(installConfirmed()) return;
+      if(!(S.meta.tips && S.meta.tips[TIP.installSeen])){ openInstall(); return; }
+      const v = await UI.choose({title:'Installed Gym Log?', value: null, options: [
+        {value:'yes', label:'Yes, it’s on my Home Screen', sub:'Tick it off the list', icon:'check'},
+        {value:'how', label:'Show me how', sub:'Step-by-step for this phone', icon:'info'},
+      ], footnote:'From now on, open Gym Log from its Home Screen icon.'});
+      if(v === 'yes') markInstalled();
+      else if(v === 'how') openInstall();
+    },
+    'hm:fileInfo': () => fileInfoSheet(),
+    'hm:fileBackup': () => { closeFileInfo(); Backup.run(); },
+    'hm:fileHide': () => { closeFileInfo(); meta().dismissed[K.file] = Date.now(); Store.commit(); UI.toast('Hidden for a week'); },
+    'hm:backup': () => Backup.run(),
+    'hm:resume': () => Workout.resume(),
+    'hm:start': (el) => { haptic(12); startWorkout({tplId: el.dataset.id}); },
+    'hm:light': (el) => { haptic(12); startWorkout({tplId: el.dataset.id}); },
+    'hm:quick': () => { haptic(12); startWorkout({empty:true}); },
+    'hm:other': (el) => chooseWorkout(el.dataset.id || null),
+    'hm:first': () => {
+      if(S.active){ Workout.resume(); return; }
+      const up = upNext();
+      if(up.tpl) startWorkout({tplId: up.tpl.id});
+      else if(Tpl.all().length) chooseWorkout(null);
+      else startWorkout({empty:true});
+    },
+    'hm:programs': () => Router.go('programs'),
+    'hm:plan': () => Router.go('plan'),
+    'hm:records': () => Router.go('records'),
+    'hm:body': () => Router.go('body'),
+    'hm:bw': () => BodyUI.logWeight(),
+    'hm:day': (el) => HistoryUI.day(el.dataset.date),
+    'hm:missed': (el) => chooseWorkout(null, el.dataset.date, el.dataset.id),
+    'hm:streak': () => streakSheet(),
+    'hm:target': async (el) => {
+      if(streakOv){ streakOv.close(); streakOv = null; }
+      const cur = S.profile.weeklyTarget || 3;
+      const opts = [1, 2, 3, 4, 5, 6, 7].map(n => ({value: n, label: plural(n, 'workout') + ' a week', sub: n <= 2 ? 'Maintenance' : n <= 4 ? 'Steady progress' : 'High frequency'}));
+      const v = await UI.choose({title:'Weekly target', options: opts, value: cur, footnote:'Your streak counts weeks that hit this target.'});
+      if(v === undefined || v === cur) return;
+      S.profile.weeklyTarget = v; Store.commit();
+      UI.toast('Weekly target: ' + plural(v, 'workout'), {type:'ok'});
+    },
+  });
+})();

@@ -1,0 +1,9 @@
+# generated or machine-local: never commit
+dist/
+shots/
+testlogs/
+node_modules
+__pycache__/
+tools/seeds/
+research/
+*.log

@@ -1,0 +1,15 @@
+import { open } from './harness.mjs';
+const seed = process.argv[2] || 'demo', theme = process.argv[3] || 'dark';
+const t = await open({ seed, theme });
+await t.page.reload(); await t.page.waitForTimeout(500);
+if (theme === 'light') await t.eval(() => { S.settings.theme = 'light'; Theme.apply(); });
+const go = async (name, params, label) => { await t.eval(({name, params}) => { Router.tab('home'); if(name !== 'home') Router.go(name, params); }, {name, params}); await t.page.waitForTimeout(600); await t.shot(`tour-${seed}-${theme}-${label || name}`); };
+await go('home', {}, 'home');
+await t.page.evaluate(() => window.scrollTo(0, 700)); await t.page.waitForTimeout(200); await t.shot(`tour-${seed}-${theme}-home2`);
+await t.page.evaluate(() => window.scrollTo(0, 1500)); await t.page.waitForTimeout(200); await t.shot(`tour-${seed}-${theme}-home3`);
+await go('train'); await go('history'); await go('progress');
+const sid = await t.eval(() => Calc.sessionsDesc()[0]?.id);
+await go('session', {id: sid}); await go('exercise', {id: 'bench_bb'}); await go('profile'); await go('muscles');
+await go('settings'); await go('data');
+console.log('errors', t.errors);
+await t.close();
