@@ -10,7 +10,7 @@
   'use strict';
 
   const SNOOZE_MS = 7 * 864e5;
-  const K = { file:'hm.file', install:'hm.install', backup:'hm.backup', start:'hm.start' };
+  const K = { file:'hm.file', install:'hm.install', backup:'hm.backup', start:'hm.start', preview:'hm.preview' };
   /* S.meta.tips keys for the install step: guide opened / user confirmed it's on the Home Screen */
   const TIP = { installSeen:'hm.install', installed:'hm.installed' };
   const PR_KIND = { e1rm:'Est. 1RM', weight:'Heaviest', reps:'Most reps', time:'Longest', distance:'Farthest' };
@@ -275,6 +275,12 @@
      tapping the text opens the details, the link does the fix, × snoozes for a week */
   function installConfirmed(){ return Install.standalone() || !!(S.meta.tips && S.meta.tips[TIP.installed]); }
   function pickBanner(){
+    /* after the switch from the preview: workouts logged there and missing here come first */
+    const pv = Store.previewInfo();          /* null in the preview itself and whenever there is nothing to read */
+    if(pv && pv.extra > 0 && !isDismissed(K.preview, true)){
+      return {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text:'Logged there, not here yet', more:'hm:adopt',
+        cta:{label:'Bring over', act:'hm:adopt'}};
+    }
     if(Install.isFile() && !isDismissed(K.file, true)){
       return {key:K.file, tone:'warn', icon:'warn', title:'Opened as a file', text:'Saved in this file only', more:'hm:fileInfo',
         cta: S.sessions.length ? {label:'Back up', act:'hm:backup'} : {label:'Details', act:'hm:fileInfo'}};
@@ -923,6 +929,13 @@
     'hm:fileBackup': () => { closeFileInfo(); Backup.run(); },
     'hm:fileHide': () => { closeFileInfo(); meta().dismissed[K.file] = Date.now(); Store.commit(); UI.toast('Hidden for a week'); },
     'hm:backup': () => Backup.run(),
+    'hm:adopt': () => {
+      let res = null;
+      try{ res = Store.adoptPreview(); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
+      if(!res){ UI.toast('Nothing to bring over'); return; }
+      UI.toast(res.added ? `${plural(res.added, 'workout')} added from the preview` : 'Everything from the preview is already here', {type:'ok'});
+      Router.refresh();
+    },
     'hm:resume': () => Workout.resume(),
     'hm:start': (el) => { haptic(12); startWorkout({tplId: el.dataset.id}); },
     'hm:light': (el) => { haptic(12); startWorkout({tplId: el.dataset.id}); },

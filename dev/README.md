@@ -69,6 +69,7 @@ Playwright with Chromium must be importable as `playwright` (in a Claude Code cl
     node tools/test-preview.mjs    # the preview never writes the live app's keys; theme switching
     node tools/test-sun.mjs        # sun times and phases against known values
     node tools/smoke-core.mjs      # migration of v1 data, no console errors
+    node tools/test-switch.mjs     # the later switch: workouts logged only in the preview are brought over
     node tools/test-all.mjs --file dist/next.html   # every route x data sets x widths
     node tools/shoot-forest.mjs    # the scene at six times of day x four amounts of training
     python3 tools/sheet.py shots/<dir> --cols 4     # contact sheet of screenshots

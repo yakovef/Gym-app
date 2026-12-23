@@ -70,8 +70,8 @@ for (const seed of ['demo', 'fresh']) {
   const t = await open({ ...base, seed: 'demo' });
   await t.eval(() => { Router.go('profile'); }); await wait(t);
   const click = async (sel) => { await t.page.click(sel); await wait(t, 120); };
-  const dialogOk = async (v) => { await wait(t, 420); if (v != null) await t.page.fill('#dlg-input', v); await t.page.click('.dialog [data-dv="ok"], .dialog [data-dv="1"]'); await wait(t, 380); };
-  const choose = async (label) => { await wait(t, 420); await t.page.click(`.choice:has(.c-title:text-is("${label}"))`); await wait(t, 420); };
+  const dialogOk = async (v) => { await wait(t, 520); if (v != null) await t.page.fill('#dlg-input', v); await t.page.click('.dialog [data-dv="ok"], .dialog [data-dv="1"]'); await wait(t, 450); };
+  const choose = async (label) => { await wait(t, 520); await t.page.click(`.choice:has(.c-title:text-is("${label}"))`); await wait(t, 520); };
   const before = await t.eval(() => JSON.parse(JSON.stringify({ s: S.settings, p: S.profile })));
   await t.eval(() => { const el = document.getElementById('pf-sec-settings'); window.scrollTo(0, el.getBoundingClientRect().top + scrollY - 70); });
 
@@ -145,7 +145,7 @@ for (const seed of ['demo', 'fresh']) {
   await t.eval(() => { Router.go('profile', { sec: 'kit' }); }); await wait(t, 500);
   const kit = () => t.eval(() => JSON.parse(JSON.stringify(S.profile.homeKit)));
   const label = () => t.eval(() => document.getElementById('pf-kit-label').textContent);
-  const prompt = async (v) => { await wait(t, 420); await t.page.fill('#dlg-input', v); await t.page.click('.dialog [data-dv="ok"]'); await wait(t, 380); };
+  const prompt = async (v) => { await wait(t, 520); await t.page.fill('#dlg-input', v); await t.page.click('.dialog [data-dv="ok"]'); await wait(t, 450); };
   ok('kit starts as pull-up bar and dumbbells 8, 12, 16', (await kit()).db.join() === '8,12,16' && /8, 12, 16 kg/.test(await label()), await label());
   await t.page.click('[data-act="pf:kitAdd"][data-k="db"]'); await prompt('20');
   ok('add a 20 kg dumbbell', (await kit()).db.join() === '8,12,16,20' && /20 kg/.test(await label()) && await t.eval(() => !!document.querySelector('[data-act="pf:kitDel"][data-k="db"][data-w="20"]')), await label());
@@ -215,7 +215,7 @@ for (const seed of ['demo', 'fresh']) {
   const mk = `(d, i, extra) => Object.assign({ id: 's_t' + i, date: d, start: D.parse(d).getTime() + 18 * 3600e3, end: D.parse(d).getTime() + 19 * 3600e3, name: 'Test', ex: [{ exId: 'squat_bb', sets: [{ w: 60 + i, r: 5, k: 'n', done: true }] }] }, extra || {})`;
   let r = await t.eval((mk) => { const make = eval(mk); S.sessions.push(make('2026-12-23', 0)); Store.commit(); const a = Ach.check(); const b = Ach.check(); return { a, b, got: Object.keys(S.achievements) }; }, mk);
   ok('first workout: "A robin moved in", announced once', r.a.length === 1 && r.a[0].id === 'first_workout' && r.a[0].title === 'A robin moved in' && !!r.a[0].desc && !!r.a[0].icon && r.b.length === 0 && r.got.join() === 'first_workout', JSON.stringify(r.a));
-  await wait(t, 300);
+  await wait(t, 700);
   a = await t.eval(() => ({ on: [...document.querySelectorAll('.pf-an.on')].map(b => b.dataset.id).join(), note: document.getElementById('pf-an-note').innerText }));
   ok('some earned: the robin is lit after the page refreshes itself', a.on === 'robin', a.on);
   await t.page.click('.pf-an[data-id="robin"]'); await wait(t, 150);

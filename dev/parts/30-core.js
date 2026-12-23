@@ -13,7 +13,8 @@ const APP_VERSION = '3.0.0';
    keys and starts from a COPY of the live data: nothing done in the preview can touch the live app. */
 const CHANNEL = 'live'; /*@CHANNEL*/
 const LIVE_KEY = 'gymlog.v2';
-const STORE_KEY = CHANNEL === 'preview' ? 'gymlog.next' : LIVE_KEY;
+const PREVIEW_KEY = 'gymlog.next';
+const STORE_KEY = CHANNEL === 'preview' ? PREVIEW_KEY : LIVE_KEY;
 const ACTIVE_KEY = STORE_KEY + '.active';
 const SNAP_KEY = STORE_KEY + '.snapshot';
 const UI_KEY = STORE_KEY + '.ui';     /* last applied look, read by the inline script in <head> before first paint */
@@ -453,6 +454,32 @@ const Store = {
     try{ const o = JSON.parse(localStorage.getItem(LIVE_KEY) || 'null'); if(!o || !Array.isArray(o.sessions)) return null;
       const have = new Set(S.sessions.map(x => x.id)); return {sessions: o.sessions.length, newer: o.sessions.filter(x => x && !have.has(x.id)).length}; }
     catch(e){ return null; }
+  },
+  /* Live channel, once it replaces the preview: what the preview's own data holds that this log lacks
+     (workouts logged while trying the preview). {sessions, extra, last (date of the newest missing one)} or null.
+     The preview's keys are only ever read. */
+  previewInfo(){
+    if(CHANNEL !== 'live') return null;
+    try{
+      const o = JSON.parse(localStorage.getItem(PREVIEW_KEY) || 'null');
+      if(!o || !Array.isArray(o.sessions)) return null;
+      const have = new Set(S.sessions.map(x => x.id));
+      const extra = o.sessions.filter(x => x && x.id && !have.has(x.id));
+      return {sessions: o.sessions.length, extra: extra.length, last: extra.reduce((m, x) => (x.date && x.date > m) ? x.date : m, '')};
+    }catch(e){ return null; }
+  },
+  /* Live channel: add what was logged in the preview and is missing here (workouts, routines, body entries, goals,
+     custom exercises). Nothing is removed and the settings stay as they are; a safety copy is made first.
+     Returns {added} or null when there is nothing to read. */
+  adoptPreview(){
+    if(CHANNEL !== 'live') return null;
+    let o = null;
+    try{ o = JSON.parse(localStorage.getItem(PREVIEW_KEY) || 'null'); }catch(e){ o = null; }
+    if(!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.sessions)) return null;
+    const res = this.applyImport({kind:'v2', state: normalizeState(o)}, 'merge');
+    S.meta.previewAdopted = Date.now();
+    this.commit(); this.flush();
+    return res;
   },
   /* Call after any change that affects history/stats/templates/settings. */
   commit(){ this.rev++; this.saveSoon(); this.emit('change'); },
