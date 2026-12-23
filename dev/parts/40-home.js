@@ -10,7 +10,9 @@
   'use strict';
 
   const SNOOZE_MS = 7 * 864e5;
-  const K = { file:'hm.file', install:'hm.install', backup:'hm.backup', start:'hm.start', preview:'hm.preview' };
+  const K = { file:'hm.file', install:'hm.install', backup:'hm.backup', start:'hm.start', preview:'hm.preview', old:'hm.old' };
+  /* the colours are mixed by the browser (color-mix): iOS 16.2 / Chrome 111 or later. Older ones still run but look off. */
+  const OLD_BROWSER = (() => { try{ return !(window.CSS && CSS.supports && CSS.supports('color', 'color-mix(in srgb, red 50%, blue)')); }catch(e){ return false; } })();
   /* S.meta.tips keys for the install step: guide opened / user confirmed it's on the Home Screen */
   const TIP = { installSeen:'hm.install', installed:'hm.installed' };
   const PR_KIND = { e1rm:'Est. 1RM', weight:'Heaviest', reps:'Most reps', time:'Longest', distance:'Farthest' };
@@ -294,6 +296,9 @@
       return {key:K.backup, tone:'info', icon:'shield', title:'Back up your log', more:'hm:backup',
         text: d == null ? `${plural(S.sessions.length, 'workout')} on this device only` : `Last backup ${plural(d, 'day')} ago`,
         cta:{label:'Back up', act:'hm:backup'}};
+    }
+    if(OLD_BROWSER && !isDismissed(K.old, true)){
+      return {key:K.old, tone:'info', icon:'info', title:'Older browser', text:'Some colours may look off', more:'hm:oldInfo', cta:{label:'Why', act:'hm:oldInfo'}};
     }
     return null;
   }
@@ -929,6 +934,8 @@
     'hm:fileBackup': () => { closeFileInfo(); Backup.run(); },
     'hm:fileHide': () => { closeFileInfo(); meta().dismissed[K.file] = Date.now(); Store.commit(); UI.toast('Hidden for a week'); },
     'hm:backup': () => Backup.run(),
+    'hm:oldInfo': () => UI.sheet({title:'Older browser', body: `<p class="hm-lv-p">This phone’s browser is older than the new look expects, so some colours and soft backgrounds may be missing. Your log and everything you record are not affected.</p>
+      <p class="hm-lv-p">${IS_IOS ? 'Updating the iPhone to iOS 16.2 or later fixes it (Settings → General → Software Update).' : 'Updating your browser fixes it.'}</p>`}),
     'hm:adopt': () => {
       let res = null;
       try{ res = Store.adoptPreview(); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
