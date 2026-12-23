@@ -3,6 +3,19 @@
 A complete workout tracker in **one HTML file**. Open it on your phone, add it to your Home Screen,
 and it works like an app: offline, private, no account.
 
+## Preview of the next version (forest redesign)
+
+`next.html` is the next version of Gym Log, published next to the app so it can be tried first:
+
+    https://<your-user>.github.io/<repo>/next.html
+
+- It starts from a **copy** of your log and keeps its own data. Nothing you do there changes the app
+  you use today, and workouts logged in the preview stay in the preview until the switch.
+- If it opens empty: on an iPhone, an app on the Home Screen keeps its data to itself, so the preview
+  in Safari cannot see it. In the current app go to Profile → Backup & data → *Export backup*, then in
+  the preview tap **Restore a backup** on the first screen.
+- `index.html` stays the app until the switch is decided.
+
 ## Open it on your phone
 
 **Easiest: GitHub Pages (a link you can bookmark)**
