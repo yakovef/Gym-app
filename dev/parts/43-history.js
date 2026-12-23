@@ -3,6 +3,7 @@
    Routes:  'history' (tab root · params {date?}) — List (by month, lazy) | Calendar
             'session' {id} — one finished workout in full detail
    Interface: HistoryUI.day(dateKey) — bottom sheet with that day's sessions.
+              HistoryUI.recap(key)   — the monthly recap sheet (data: Insights.month).
    Everything renders from S.sessions through a small per-revision index so
    the list stays instant with 1,000+ workouts (cards are appended on scroll).
    ===================================================================== */
@@ -34,8 +35,9 @@
   const PR_ORDER = {weight:0, e1rm:1, reps:2, time:3, distance:4};
   const KIND_BADGE = {w:'W', d:'D', f:'F'};
   const KIND_NAME = {w:'Warm-up set', d:'Drop set', f:'Failure set'};
-  const C_BONUS = TPL_COLORS.teal;
-  const C_NONE = TPL_COLORS.slate;
+  const C_BONUS = 'var(--c6)';     /* rest-day sessions: the same hue the heat map uses */
+  const C_NONE = 'var(--text-3)';  /* a workout without a routine */
+  const RECAP_RECS = 5;            /* record rows the recap shows before "Show all" */
 
   /* ------------------------------------------------------------------
      module state (survives re-renders; the view choice is remembered)
@@ -52,6 +54,7 @@
   let suppressRefresh = false;
   let feel = null;                 /* {sid, dirty} while the "How it felt" sheet is open */
   let daySheet = null;             /* the open HistoryUI.day sheet */
+  let recap = null;                /* {key, sheet, all} while the monthly recap is open */
   const notesCommit = debounce(() => { if(feel && feel.dirty){ feel.dirty = false; Store.commit(); } }, 600);
 
   /* ------------------------------------------------------------------
@@ -74,6 +77,8 @@
     if(typeof s.improved === 'string' && s.improved.trim()) return [s.improved.trim()];
     return [];
   }
+  const isHome = (s) => !!s && s.place === 'home';
+  const homeTag = () => `<span class="tag hi-tag-home">${ic('home')}Home</span>`;
   function ratingOf(s){ return clamp(Math.round(Number(s.rating) || 0), 0, 5); }
   /* a real clock time is known for live-logged sessions and for migrated v1 sessions (their id was the save time) */
   function hasTime(s){ return isNum(s.start) && ((isNum(s.end) && s.end >= s.start) || (!!s.legacyDay && !s.bonus)); }
@@ -193,6 +198,7 @@
     let h = '';
     if(x.prs > 0) h += UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs');
     if(s.bonus) h += `<span class="tag hi-tag-rest">${ic('zzz')}Rest-day</span>`;
+    if(isHome(s)) h += homeTag();
     return h;
   }
   /* o.time: show time only (calendar / day contexts) */
@@ -206,7 +212,7 @@
     const more = s.ex.length - EX_PREVIEW;
     return `<button class="hi-card" data-act="hi:open"${attrs({id: s.id})} style="--rc:${colorOf(s)}">
       <span class="hi-c-top">
-        <span class="hi-c-tt"><span class="hi-c-name">${esc(sName(s))}</span><span class="hi-c-when">${esc(when)}</span></span>
+        <span class="hi-c-tt"><span class="hi-c-name"><i class="hi-dot"></i><span class="ellipsis">${esc(sName(s))}</span></span><span class="hi-c-when">${esc(when)}</span></span>
         <span class="hi-c-badges">${badges(s, x)}</span>
       </span>
       <span class="hi-c-stats">${miniStats(s, x)}</span>
@@ -217,7 +223,8 @@
     const ms = F_.months[m] || {n:0, vol:0};
     const bits = [plural(ms.n, 'workout')];
     if(ms.vol > 0) bits.push(F.vol(ms.vol));
-    return `<div class="hi-mhd"><h2>${esc(D.monthName(m + '-01', true))}</h2><span class="num">${esc(bits.join(' · '))}</span></div>`;
+    return `<div class="hi-mhd"><div class="hi-mhd-t"><h2>${esc(D.monthName(m + '-01', true))}</h2><span class="num">${esc(bits.join(' · '))}</span></div>
+      <button class="hi-mrecap" data-act="hi:recap"${attrs({key: m + '-01'})} aria-label="${esc('Recap of ' + D.monthName(m + '-01', true))}">Recap${ic('chev-r', 14)}</button></div>`;
   }
   function groupSlice(list, from, to){
     const out = [];
@@ -235,7 +242,7 @@
   function endCap(F_){
     const first = F_.list[F_.list.length - 1];
     if(!first) return '';
-    return `<div class="hi-end">${ic('calendar-check')}<span>That’s everything — ${esc(nWorkouts(F_.list.length))} since ${esc(D.fmt(first.date, {month:'short', day:'numeric', year:'numeric'}))}</span></div>`;
+    return `<div class="hi-end">${ic('calendar-check')}<span>${esc(nWorkouts(F_.list.length))} since ${esc(D.fmt(first.date, {month:'short', day:'numeric', year:'numeric'}))}</span></div>`;
   }
   function sentinelHtml(F_){
     return shown < F_.list.length
@@ -311,7 +318,7 @@
   }
   function filterLabel(){ const g = index().groups.get(filter); return g ? g.l : 'All'; }
   function filterEmpty(){
-    return `<div class="card hi-emptycard">${UI.empty({icon:'filter', title:'Nothing here yet', text:'No workouts match this filter.', cta:{label:'Show all workouts', act:'hi:filter', data:{v:'all'}, cls:'tinted'}})}</div>`;
+    return `<div class="card hi-emptycard">${UI.empty({icon:'filter', title:'Nothing here', text:'No workouts match this filter.', cta:{label:'Show all workouts', act:'hi:filter', data:{v:'all'}, cls:'tinted'}})}</div>`;
   }
 
   /* ------------------------------------------------------------------
@@ -374,13 +381,13 @@
     /* a month that ended before the first logged workout: no zero-stats, just say so */
     if(sk && endK < sk && !ms.n){
       const skTxt = sk.slice(0, 4) === today().slice(0, 4) ? D.short(sk) : D.fmt(sk, {month:'short', day:'numeric', year:'numeric'});
-      return `<div class="hi-msum-pre">${ic('calendar')}<span>Before you started on <b>${esc(skTxt)}</b>. Missed a workout? Tap its day to log it.</span></div>`;
+      return `<div class="hi-msum-pre">${ic('calendar')}<span>Before your first workout on <b>${esc(skTxt)}</b>. Trained earlier? Tap a day to log it.</span></div>`;
     }
     const prevK = D.addMonths(calMonth, -1).slice(0, 7);
     const pv = F_.months[prevK] || {n:0};
     const prevName = D.fmt(D.addMonths(calMonth, -1), {month:'short'});
     const firstMonth = !!sk && sk.slice(0, 7) === mk;
-    const vsTxt = (d) => d > 0 ? `<span class="delta-up">+${d}</span> vs ${esc(prevName)}` : `<span class="delta-down">−${-d}</span> vs ${esc(prevName)}`;
+    const vsTxt = (d) => d > 0 ? `<b class="hi-up">${d} more</b> than ${esc(prevName)}` : `${-d} fewer than ${esc(prevName)}`;
     let deltaHtml;
     if(firstMonth) deltaHtml = 'First month';
     else if(mk === today().slice(0, 7)){
@@ -391,15 +398,17 @@
       deltaHtml = d ? vsTxt(d) : (ms.n ? `Same as ${esc(prevName)}` : 'Month just started');
     } else {
       const dn = ms.n - pv.n;
-      deltaHtml = (ms.n || pv.n) ? (dn ? vsTxt(dn) : `Same as ${esc(prevName)}`) : 'Rest month';
+      deltaHtml = (ms.n || pv.n) ? (dn ? vsTxt(dn) : `Same as ${esc(prevName)}`) : 'Nothing logged';
     }
+    const any = filter === 'all' ? ms.n : index().list.some(s => s.date.slice(0, 7) === mk);
+    const recapBtn = any ? `<button class="hi-calrecap" data-act="hi:recap"${attrs({key: calMonth})}>${ic('chart', 16)}<span>${esc(D.monthName(calMonth))} recap</span>${ic('chev-r', 16)}</button>` : '';
     const vp = volParts(ms.vol);
     const daysIn = mk === today().slice(0, 7) ? +today().slice(8) : D.daysInMonth(calMonth);
     return `<div class="hi-msum">
       <div class="hi-msc"><div class="hi-msv num">${ms.n}</div><div class="hi-msl">${ms.n === 1 ? 'Workout' : 'Workouts'}</div><div class="hi-mss">${deltaHtml}</div></div>
       <div class="hi-msc"><div class="hi-msv num">${ms.days.size}</div><div class="hi-msl">${ms.days.size === 1 ? 'Active day' : 'Active days'}</div><div class="hi-mss">${ms.dur > 0 ? ic('clock', 12) + esc(F.dur(ms.dur)) : 'of ' + daysIn + ' days'}</div></div>
       <div class="hi-msc"><div class="hi-msv num${vp.v.length > 5 ? ' long' : ''}">${ms.vol > 0 ? esc(vp.v) + `<small>${esc(vp.u)}</small>` : '—'}</div><div class="hi-msl">Volume</div><div class="hi-mss">${ms.sets ? esc(plural(ms.sets, 'set')) : 'No sets yet'}</div></div>
-    </div>`;
+    </div>${recapBtn}`;
   }
   function restState(k){
     const t = today();
@@ -426,14 +435,14 @@
       return `<div class="hi-rest">
         <div class="hi-rest-ic plan">${ic('calendar')}</div>
         <div class="hi-rest-t">Nothing logged</div>
-        <div class="hi-rest-s">This was before you started logging. Trained that day? Add it to your history.</div>
+        <div class="hi-rest-s">This was before your first logged workout. Trained that day? Add it to the log.</div>
         <button class="btn tinted sm" data-act="hi:logDay"${attrs({date: k})}>${ic('plus')}Log a workout for this day</button>${hidden}
       </div>`;
     }
     return `<div class="hi-rest">
       <div class="hi-rest-ic zz">${ic('zzz')}</div>
       <div class="hi-rest-t">Rest day</div>
-      <div class="hi-rest-s">Recovery counts too. Forgot to log something?</div>
+      <div class="hi-rest-s">Nothing logged. Trained that day? Add it to the log.</div>
       <button class="btn tinted sm" data-act="hi:logDay"${attrs({date: k})}>${ic('plus')}Log a workout for this day</button>${hidden}
     </div>`;
   }
@@ -457,7 +466,7 @@
     const weeks = clamp(Math.ceil(D.diff(today(), first) / 7) + 2, 18, 53);
     const sw = (cls) => `<i class="hm-c ${cls}"></i>`;
     return `<div class="section">
-      ${UI.sectionHd('Consistency')}
+      ${UI.sectionHd('Every week')}
       <div class="card hi-heat">
         ${Chart.heat(counts, {weeks, act:'hi:heat', bonus})}
         <div class="hi-heat-lg"><span>Less</span>${sw('l0')}${sw('l2')}${sw('l3')}${sw('l4')}<span>More</span>${anyBonus ? `<span class="hi-heat-b">${sw('bonus')}Rest-day</span>` : ''}</div>
@@ -514,15 +523,16 @@
   function bodyHtml(){ return view === 'cal' ? calHtml() : listHtml(); }
   function freshEmpty(){
     return `<div class="hi-fresh">
-      <div class="hi-fresh-art" aria-hidden="true">
-        <span class="hi-fa-card c1"></span><span class="hi-fa-card c2"></span><span class="hi-fa-card c3"></span>
-        <span class="hi-fa-ic">${ic('history')}</span>
-      </div>
+      <div class="hi-fresh-ic" aria-hidden="true">${ic('book')}</div>
       <h3>No workouts yet</h3>
-      <p>Every workout you finish lands here — with each set, personal record and note — so you can see how far you’ve come.</p>
-      <button class="btn primary" data-act="nav:tab" data-tab="train">${ic('play')}Start your first workout</button>
+      <p>Every workout you finish is kept here with its sets, records and notes.</p>
+      <button class="btn primary" data-act="nav:tab" data-tab="train">${ic('play')}Start a workout</button>
       <button class="btn ghost hi-fresh-past" data-act="hi:add">${ic('calendar')}Log a past workout</button>
     </div>`;
+  }
+  function viewToggle(){
+    const b = (v, icon, l) => `<button class="${view === v ? 'on' : ''}" data-act="hi:view"${attrs({v})} role="tab" aria-selected="${view === v}" aria-label="${l}">${ic(icon, 18)}</button>`;
+    return `<div class="hi-vt" role="tablist" aria-label="Show the log as">${b('list', 'list', 'List')}${b('cal', 'calendar', 'Calendar')}</div>`;
   }
   function renderHistory(p){
     p = p || {};
@@ -538,17 +548,26 @@
     const n = I.list.length;
     const add = `<button class="icon-btn filled hi-add" data-act="hi:add" aria-label="Log a past workout">${ic('plus')}</button>`;
     const head = UI.largeTitle('Progress', n ? nWorkouts(n) : 'Your training log', add) + `<div class="pg-segbar">${UI.hub('progress', 'history')}</div>`;
-    if(!n) return head + freshEmpty();
+    if(!n) return `<div class="hi-root">${head}${freshEmpty()}</div>`;
     if(!calMonth) calMonth = D.monthStart(today());
     if(!calSel && view === 'cal') calSel = today();
-    return `${head}
+    return `<div class="hi-root">${head}
       <div class="hi-top">
-        ${UI.seg('hi:view', [{v:'list', l:'List'}, {v:'cal', l:'Calendar'}], view)}
-        ${filterChips()}
+        ${viewToggle()}
+        ${filterChips() || '<span class="hi-top-n">All workouts</span>'}
       </div>
-      <div id="hi-body" class="hi-body">${bodyHtml()}</div>`;
+      <div id="hi-body" class="hi-body">${bodyHtml()}</div></div>`;
+  }
+  /* month headings stick under the Progress strip when that strip is sticky (it is in the full app) */
+  function setStick(){
+    const root = $('#view .hi-root'), bar = $('#view .pg-segbar');
+    if(!root) return;
+    let px = 0;
+    if(bar){ const cs = getComputedStyle(bar); if(cs.position === 'sticky') px = (parseFloat(cs.top) || 0) + bar.offsetHeight; }
+    if(px > 0) root.style.setProperty('--hi-stick', Math.round(px - 1) + 'px'); else root.style.removeProperty('--hi-stick');
   }
   function mountHistory(root){
+    setStick();
     if(view === 'list') startLazy();
     else {
       bindSwipe();
@@ -648,7 +667,7 @@
     const c = compare(s, e);
     const cells = [];
     if(e1){
-      cells.push(`<button class="hi-xf-c hi-xf-e1${e1Pr ? ' pr' : ''}" data-act="hi:e1rm"${attrs({sid: s.id, i})} aria-label="${esc(E1RM + ' ' + U.fmt(e1.v) + (e1Pr ? ', a new record' : '') + ' — what is this?')}">
+      cells.push(`<button class="hi-xf-c hi-xf-e1${e1Pr ? ' pr' : ''}" data-act="hi:e1rm"${attrs({sid: s.id, i})} aria-label="${esc(E1RM + ' ' + U.fmt(e1.v) + (e1Pr ? ', a new record' : '') + '. What is this?')}">
         <span class="hi-xf-l">${esc(E1RM)}${ic('info', 14, 'hi-xf-i')}</span>
         <span class="hi-xf-v num">${esc(U.fmt(e1.v))}${e1Pr ? ic('trophy', 14, 'hi-xf-tr') : ''}</span>
       </button>`);
@@ -719,7 +738,7 @@
     if(!r && !imp.length && !notes){
       return `<button class="hi-feel empty" id="hi-feel" data-act="hi:feel">
         <span class="hi-feel-ic">${ic('smile')}</span>
-        <span class="grow"><span class="hi-feel-t">How did it feel?</span><span class="hi-feel-s">Add a rating, what improved and notes</span></span>
+        <span class="grow"><span class="hi-feel-t">How did it feel?</span><span class="hi-feel-s">Rating, what improved, notes</span></span>
         ${ic('plus', 20, 'hi-feel-go')}
       </button>`;
     }
@@ -745,17 +764,18 @@
     if(cells.length < 4) cells.push({l: x.exCount === 1 ? 'Exercise' : 'Exercises', v: F.int(x.exCount)});
     /* the date appears once on this screen — here (the header carries only the name) */
     const meta = [];
-    meta.push(`<span class="hi-hm">${ic('calendar')}${esc(longDate(s.date))}</span>`);
-    if(tr) meta.push(`<span class="hi-hm num">${ic('clock')}${esc(tr)}</span>`);
-    else if(!s.legacyDay && !s.bonus && !isNum(s.end)) meta.push(`<span class="hi-hm">${ic('edit')}Logged afterwards</span>`);
+    meta.push(`<span class="hi-hm">${esc(longDate(s.date))}</span>`);
+    if(tr) meta.push(`<span class="hi-hm num">${esc(tr)}</span>`);
+    else if(!s.legacyDay && !s.bonus && !isNum(s.end)) meta.push(`<span class="hi-hm">Logged afterwards</span>`);
     const chips = [];
     /* x.prs = exercises with a record = the PR badges below = the list card's badge */
     if(x.prs > 0) chips.push(`<span class="hi-prpill">${ic('trophy')}${esc(x.prs === 1 ? '1 new PR' : x.prs + ' new PRs')}</span>`);
-    if(s.bonus) chips.push(`<span class="tag hi-tag-rest">${ic('zzz')}Rest-day${S.settings.bonusCounts ? '' : ' · doesn’t count toward goal'}</span>`);
+    if(isHome(s)) chips.push(homeTag());
+    if(s.bonus) chips.push(`<span class="tag hi-tag-rest">${ic('zzz')}Rest-day${S.settings.bonusCounts ? '' : ' · not counted in the weekly target'}</span>`);
     if(t && norm(t.name) !== norm(sName(s))) chips.push(`<span class="tag">${ic('list')}${esc(t.name)}</span>`);
     if(isNum(s.bw) && s.bw > 0) chips.push(`<span class="tag">${ic('scale')}Body ${esc(U.fmt(s.bw))}</span>`);
     return `<section class="hi-hero" style="--rc:${colorOf(s)}">
-      <div class="hi-hero-meta">${meta.join('')}</div>
+      <div class="hi-hero-meta"><i class="hi-dot"></i>${meta.join('')}</div>
       <div class="hi-hstats c${cells.length}">${cells.map(c => `<div class="hi-hs"><div class="hi-hsv num">${esc(c.v)}${c.u ? `<small>${esc(c.u)}</small>` : ''}</div><div class="hi-hsl">${esc(c.l)}</div></div>`).join('')}</div>
       ${chips.length ? `<div class="hi-hero-tags">${chips.join('')}</div>` : ''}
     </section>`;
@@ -765,7 +785,7 @@
     const s = p.id ? Calc.getSession(p.id) : null;
     rendRev = Store.rev;
     if(!s){
-      return UI.hdr({title:'Workout', back:true}) + UI.empty({icon:'history', title:'Workout not found', text:'It may have been deleted. Your other workouts are safe in History.', cta:{label:'Open History', act:'nav:tab', data:{tab:'history'}}});
+      return UI.hdr({title:'Workout', back:true}) + UI.empty({icon:'history', title:'Workout not found', text:'It may have been deleted. Your other workouts are in the log.', cta:{label:'Open the log', act:'nav:tab', data:{tab:'history'}}});
     }
     let x;
     try{ x = Calc.sstats(s); }catch(e){ logError(e, 'hi.sstats'); x = {vol:0, sets:0, reps:0, exCount: s.ex.length, dur:null, prs:0}; }
@@ -811,9 +831,9 @@
         <div class="hi-e1h-v num">${esc(vp.slice(0, sp))}<small>${esc(vp.slice(sp + 1))}</small></div>
         <div class="hi-e1h-s">${esc(exName(e.exId))} · from ${esc(F.set(b.set, 'wr'))}</div>
       </div>
-      <p class="hi-e1p"><b>${esc(E1RM)}</b> is your estimated one-rep max: the most you could likely lift for a single rep, worked out from a set you actually did. It makes sets with different weights and reps easy to compare — no need to test a real max.</p>
+      <p class="hi-e1p"><b>${esc(E1RM)}</b> is your estimated one-rep max: the most you could likely lift for a single rep, worked out from a set you did. It makes sets with different weights and reps easy to compare, without testing a real max.</p>
       ${rows ? `<div class="hi-fsub">Each working set</div><div class="hi-e1list">${rows}</div>` : ''}
-      <p class="hi-e1note">${ic('info', 14)}<span>Epley formula: weight × (1 + reps ÷ 30).${many ? ' Less accurate above 12 reps — sets of 3–10 give the best estimate.' : ' Most accurate for sets of 12 reps or fewer.'}</span></p>`;
+      <p class="hi-e1note">${ic('info', 14)}<span>Epley formula: weight × (1 + reps ÷ 30).${many ? ' Less accurate above 12 reps. Sets of 3–10 give the best estimate.' : ' Most accurate for sets of 12 reps or fewer.'}</span></p>`;
     UI.sheet({title: E1RM, cls:'hi-e1sheet', body, footer:`<button class="btn primary block" data-act="ui:close">Got it</button>`});
   }
 
@@ -838,7 +858,7 @@
       <textarea id="hi-notes" class="input hi-ntxt" data-input="hi:fNotes" maxlength="2000" rows="4" placeholder="Energy, sleep, anything to remember next time…">${esc(s.notes || '')}</textarea>
       <div class="hi-fsaved">${ic('check')}Changes save automatically</div>`;
   }
-  function capText(r){ const f = FEELS.find(x => x.v === r); return f ? 'Rated <b>' + esc(f.l) + '</b> · tap again to clear' : 'Tap one — it helps spot good and bad days'; }
+  function capText(r){ const f = FEELS.find(x => x.v === r); return f ? 'Rated <b>' + esc(f.l) + '</b> · tap again to clear' : 'Optional. It helps to spot good and bad days.'; }
   function openFeel(id){
     const s = Calc.getSession(id); if(!s) return;
     feel = {sid: id, dirty: false};
@@ -974,7 +994,7 @@
     bits.push(plural(x.sets, 'set'));
     return `<button class="hi-drow" data-act="hi:open"${attrs({id: s.id})} style="--rc:${colorOf(s)}">
       <span class="hi-drow-ic">${ic(s.bonus ? 'zzz' : 'dumbbell')}</span>
-      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}</span><span class="hi-drow-s num">${bits.map(b => `<span class="nowrap">${esc(b)}</span>`).join(' · ')}</span></span>
+      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}${isHome(s) ? homeTag() : ''}</span><span class="hi-drow-s num">${bits.map(b => `<span class="nowrap">${esc(b)}</span>`).join(' · ')}</span></span>
       ${ic('chev-r', 18, 'hi-drow-chev')}
     </button>`;
   }
@@ -1024,7 +1044,7 @@
       if(v === view) return;
       view = v;
       if(view === 'cal'){ if(!calMonth) calMonth = D.monthStart(today()); if(!calSel) calSel = today(); }
-      $$('#view .hi-top .seg button').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); });
+      $$('#view .hi-vt button').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
       haptic(6);
       paintBody();
     },
