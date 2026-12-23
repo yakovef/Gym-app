@@ -226,7 +226,7 @@ const ICON_PATHS = {
   rocket:'<path d="M5 15c-1 1-1.5 3.5-1.5 5.5 2 0 4.5-.5 5.5-1.5"/><path d="M9 15l-1.5-1.5c1-4.5 4.5-9.5 12-10-.5 7.5-5.5 11-10 12z"/><circle cx="14.5" cy="9.5" r="1.6"/>',
   smile:'<circle cx="12" cy="12" r="9"/><path d="M8.5 14a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"/>',
   folder:'<path d="M3.5 6.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
-  logo:'<path d="M2.5 9.5v5M5.5 7v10M18.5 7v10M21.5 9.5v5M5.5 12h13"/>',
+  logo:'<path d="M7.6 14.5a4 4 0 0 1-1.300-7.500 5.800 5.800 0 0 1 11.400 0 4 4 0 0 1-1.300 7.500z"/><path d="M12 21v-9.500M12 16.500l3-2.800"/>',   /* the oak of the app icon */
   crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
   zzz:'<path d="M4 9h6l-6 7h6M14 4h6l-6 7h6"/>',
   weight:'<path d="M6 8h12l2.5 12h-17z"/><circle cx="12" cy="5" r="2"/>',
