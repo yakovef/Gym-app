@@ -73,7 +73,18 @@ Playwright with Chromium must be importable as `playwright` (in a Claude Code cl
     node tools/shoot-forest.mjs    # the scene at six times of day x four amounts of training
     python3 tools/sheet.py shots/<dir> --cols 4     # contact sheet of screenshots
 
-Only Chromium is available here, so nothing is verified on iOS Safari.
+### WebKit (the engine of iOS Safari)
+
+Playwright here has only Chromium. `tools/test-webkit.py` drives the app in WebKitGTK instead, the Linux
+build of the engine Safari uses: boot, the four phases of the day, the scene exported as a picture, every
+route, a workout from start to finish, a reload. Every step must report an empty `errs` list.
+
+    apt-get install -y webkit2gtk-driver xvfb && pip install selenium        # once
+    WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1 \
+      xvfb-run -a -s "-screen 0 1280x1400x24" python3 tools/test-webkit.py dist/next.html shots/webkit demo
+
+It is not an iPhone: no touch, no safe areas, no Home Screen mode, no iOS audio rules, and the window is
+447 px wide. A recent WebKit also says nothing about old iOS versions (the styles need iOS 16.2 or later).
 `dist/`, `shots/`, `testlogs/`, `tools/seeds/` and `node_modules` are generated and ignored by git.
 
 ## Third-party material

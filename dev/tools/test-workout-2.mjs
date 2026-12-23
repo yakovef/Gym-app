@@ -25,7 +25,7 @@ const ph = (t, f) => t.eval((f) => { const i = document.querySelector(`.wk-f-in[
   const sug = await t.eval(() => Kit.suggest('oh_ext_db', S.active.ex[3].lo, S.active.ex[3].hi, 'home', S.active.start, null));
   eq([await ph(t, 'w'), await ph(t, 'r')], [String(sug.w), String(sug.r)], 'E home prefill = Kit.suggest(home)');
   ok([8, 12, 16].includes(+(await ph(t, 'w'))), 'E home prefill is a dumbbell that exists', await ph(t, 'w'));
-  ok(/8, 12, 16 kg at home/.test(await t.eval(() => document.querySelector('.wk-st-cap').textContent)), 'E the caption names the kit');
+  ok(/Per dumbbell · 8, 12, 16 kg$/.test(await t.eval(() => document.querySelector('.wk-st-cap').textContent)), 'E the caption names the kit');
   ok(!(await t.page.$('.wk-away')), 'E no "Not at home" for a move the kit can do');
   // steps walk the kit: 16 → 12 → 8 → stop; 8 → 12 → 16 → stop
   const w = () => t.eval(() => S.active.ex[3].sets[0].w);

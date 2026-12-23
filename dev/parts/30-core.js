@@ -834,13 +834,12 @@ const Legacy = {
     const bonus = this.read('gymlog_bonus', []);
     const variants = this.read('gymlog_variants', {});
     const draft = this.read('gymlog_draft', null);
-    const theme = (() => { try{ return localStorage.getItem('gymlog_theme'); }catch(e){ return null; } })();
     const oldSessions = (legacy && Array.isArray(legacy.sessions)) ? legacy.sessions : [];
     if(!oldSessions.length && !(Array.isArray(bonus) && bonus.length) && !(draft && draft.dayKey)) return null;
     const sessions = this.convertSessions(oldSessions, Array.isArray(bonus) ? bonus : [], state);
     state.sessions = sessions;
     this.installSplit(state, variants || {}, sessions);
-    if(theme === 'light' || theme === 'dark') state.settings.theme = theme;
+    /* the original's light/dark choice is not carried over: the look follows the sun until the owner locks it in Settings */
     state.settings.weekStart = 0;          /* the original anchored weeks on Sunday */
     state.settings.units = 'kg';
     state.profile.weeklyTarget = 4;

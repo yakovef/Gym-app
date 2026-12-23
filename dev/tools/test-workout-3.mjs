@@ -189,6 +189,18 @@ for (const [w, h, rpe] of [[360, 740, false], [360, 740, true], [360, 640, false
   });
   ok(l.sw <= l.iw && !l.over.length, `${tag} list: nothing wider than the screen`, l.over);
   ok(l.ck[0] >= 44 && l.ck[1] >= 44 && l.inH >= 44, `${tag} list: check and inputs ≥ 44px`, l);
+  const SMALL = () => [...document.querySelectorAll('#view button, #view input, #view textarea, #overlay-root .sheet.show button')].filter(el => { const r = (el.classList.contains('wk-f-in') ? el.closest('label') : el).getBoundingClientRect(); if (!r.width || el.disabled) return false; const a = getComputedStyle(el, '::after'); const eh = a.content !== 'none' && a.position === 'absolute' ? r.height - parseFloat(a.top) - parseFloat(a.bottom) : r.height; return eh < 43.5; }).map(el => el.className + ':' + Math.round(el.getBoundingClientRect().height)).filter((x, i, arr) => arr.indexOf(x) === i).slice(0, 8);
+  eq(await t.eval(SMALL), [], `${tag} list: every target ≥ 44px tall`);
+  await t.tap('.wk-card .wk-more'); await t.wait(400);
+  eq(await t.eval(SMALL), [], `${tag} exercise menu: every target ≥ 44px tall`);
+  await t.closeSheet();
+  await t.tap('[data-act="wk:mode"]'); await t.wait(350);
+  await t.tap('[data-act="wk:all"]'); await t.wait(400);
+  eq(await t.eval(SMALL), [], `${tag} All exercises sheet: every target ≥ 44px tall`);
+  eq(await t.eval(() => [...document.querySelectorAll('.wk-all-mv')].filter(b => b.getBoundingClientRect().width < 44).length), 0, `${tag} All exercises sheet: move buttons ≥ 44px wide`);
+  await t.closeSheet();
+  await t.tap('.wk-restbtn'); await t.wait(400);
+  eq(await t.eval(SMALL), [], `${tag} rest sheet: every target ≥ 44px tall`);
   await t.shot(`workout/t/R-${w}x${h}${rpe ? '-rpe' : ''}-list`);
   t.noErrors(tag);
   await t.close();

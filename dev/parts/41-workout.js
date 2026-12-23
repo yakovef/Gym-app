@@ -651,7 +651,8 @@
         else {
           cap = def.eq === 'band' ? 'Weight' : (LOAD_SHORT[def.eq] || 'Weight');
           cap = cap.charAt(0).toUpperCase() + cap.slice(1);
-          if(m.kit) cap += ' · ' + m.kit.map(x => U.num(x)).join(', ') + ' ' + U.label() + ' at home';
+          /* what exists at home (Home is switched on above, so the list needs no more words) */
+          if(m.kit && m.kit.length) cap += ' · ' + (m.kit.length > 4 ? U.num(m.kit[0]) + '–' + U.num(m.kit[m.kit.length - 1]) : m.kit.map(x => U.num(x)).join(', ')) + ' ' + U.label();
         }
       } else if(f === 'r'){
         cap = 'Reps' + (isNum(ex.lo) ? ' · aim for ' + (isNum(ex.hi) && ex.hi !== ex.lo ? ex.lo + '–' + ex.hi : ex.lo) : '');
@@ -988,7 +989,7 @@
     if(!ex || !set || set.done) return;
     const p = prevFor(ex, ex.sets.indexOf(set));
     if(!p) return;
-    TYPE_FIELDS[typeOf(ex)].forEach(f => { if(isNum(p[f])) set[f] = p[f]; });
+    TYPE_FIELDS[typeOf(ex)].forEach(f => { if(isNum(p[f])) set[f] = f === 'w' ? fitW(ex, p[f]) : p[f]; });   /* at home: the closest weight that exists */
     set.edited = true;
     if(isNum(set.w)) cascadeWeight(ex, set, set.w);
     patchRow(ex, set, {force: true});

@@ -31,6 +31,9 @@ const sheetInfo = async (t) => { await t.page.waitForTimeout(380); return t.eval
     small: [...top.querySelectorAll('button, .switch')].filter(el => { const r = el.getBoundingClientRect(); const a = getComputedStyle(el, '::after'); const extra = a.content !== 'none' && a.position === 'absolute' ? 8 : 0; return r.width > 0 && (r.height + extra < 43.5 || r.width + extra < 43.5) && !el.closest('.switch'); }).slice(0, 4).map(el => el.className + ' ' + Math.round(el.getBoundingClientRect().width) + 'x' + Math.round(el.getBoundingClientRect().height)),
     foot: [...top.querySelectorAll('.sheet-ft .btn')].map(b => b.textContent.trim() + (b.disabled ? ' (off)' : ''))};
 }); };
+/* answer a confirm with yes and wait until what it started is done (the sheets are closed) */
+const yes = async (t) => { await t.page.click('.dialog [data-dv="1"]'); await t.page.waitForFunction(() => !Router.overlays().length, null, {timeout: 8000}); await wait(t, 300); };
+const reload = async (t) => { await t.page.reload(); await t.page.waitForFunction(() => typeof S === 'object' && S && !document.body.classList.contains('booting'), null, {timeout: 8000}); await wait(t, 600); };
 const closeAll = async (t) => { await t.eval(() => { Router.overlays().slice().reverse().forEach(o => o.close()); }); await wait(t, 480); };
 const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__seeded').sort());
 
@@ -184,7 +187,7 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   await t.page.click('.dialog [data-dv="0"]'); await wait(t);
   ok(await t.eval(() => JSON.stringify(S.plan)) === plan0 && await t.eval(() => S.templates.map(x => x.id).join()) === tpl0, '"Not now" changes nothing');
   await tap(t, '[data-act="bd:week"]');
-  await t.page.click('.dialog [data-dv="1"]'); await wait(t, 500);
+  await yes(t);
   let a = await t.eval(() => ({n: S.templates.length, plan: S.plan, rec: S.meta.bdShort, ov: Router.overlays().length, names: S.templates.slice(-2).map(x => x.name + '|' + (x.place || 'gym') + '|' + x.ex.length + '|' + x.note), next: (Plan.upNext().tpl || {}).name}));
   ok(a.n === tpl0.split(',').length + 2 && a.names.join(';') === 'Upper body|gym|6|Short week · 2 days;Lower body|gym|6|Short week · 2 days', 'two routines saved: ' + a.names.join(';'));
   ok(a.ov === 0, 'the builder closes after adding');
@@ -198,19 +201,20 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   ok(a.plan === plan0 && a.ids === tpl0 && a.rec === null, 'Undo: plan, routines and record are as before');
   /* add again and keep it; then a second short week in the same week keeps the real usual plan */
   await t.eval(() => Builder.open({days: 2}));
-  await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]'); await t.page.click('.dialog [data-dv="1"]'); await wait(t, 500);
+  await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]'); await yes(t);
   await t.eval(() => Builder.open({days: 3, place: 'home', minutes: 30}));
-  ok(await t.eval(() => /This week runs on a short-week plan/.test(document.querySelector('.bd-sheet').innerText)), 'the inputs say a short week is on');
+  await wait(t, 200);
+  ok(await t.eval(() => /This week runs on a short-week plan/.test(document.querySelector('.bd-sheet.show').innerText)), 'the inputs say a short week is on');
   await tap(t, '[data-act="bd:build"]');
   s = await sheetInfo(t);
   ok(s.title === 'Short week · 3 workouts' && s.est === '~30', 'three home workouts ' + s.title + ' ' + s.est);
-  await tap(t, '[data-act="bd:week"]'); await t.page.click('.dialog [data-dv="1"]'); await wait(t, 500);
+  await tap(t, '[data-act="bd:week"]'); await yes(t);
   a = await t.eval(() => ({rec: S.meta.bdShort, places: S.templates.slice(-3).map(x => x.place).join(), week: S.plan.week}));
   ok(JSON.stringify(a.rec.prev) === plan0 && a.places === 'home,home,home', 'a second short week still remembers the usual plan; home routines carry place home');
   ok(['3', '4', '5'].every(d => a.rec.ids.includes(a.week[d])), 'three days left: Wed, Thu, Fri ' + JSON.stringify(a.week));
   /* the same week, after a reload: nothing changes */
   await t.eval(() => { Store.flush(); });
-  await t.page.reload(); await wait(t, 600);
+  await reload(t);
   ok(await t.eval(() => !!S.meta.bdShort && S.plan.name === 'Short week'), 'reload in the same week keeps the short week');
   /* restore by hand from the inputs, undo that, then let the week end */
   await stub(t);
@@ -224,7 +228,7 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   const nTpl = await t.eval(() => S.templates.length);
   await t.eval(() => { Store.flush(); });
   await t.page.clock.setFixedTime(new Date('2026-12-27T09:00:00+02:00'));     // Sunday: a new week
-  await t.page.reload(); await wait(t, 700);
+  await reload(t);
   a = await t.eval(() => ({plan: JSON.stringify(S.plan), rec: S.meta.bdShort || null, n: S.templates.length, toast: (document.querySelector('.toast') || {}).textContent || ''}));
   ok(a.plan === plan0 && a.rec === null, 'next week the usual plan is back by itself');
   ok(a.n === nTpl, 'the short-week routines stay as routines (nothing is deleted)');
@@ -238,12 +242,13 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   const t = await open({seed: 'demo', file: FILE, tz: TZ, now: NOW});
   await stub(t);
   await t.eval(() => Builder.open({days: 2}));
-  await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]'); await t.page.click('.dialog [data-dv="1"]'); await wait(t, 500);
+  await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]'); await yes(t);
   await t.eval(() => { S.plan.week['6'] = 'tpl_monday'; Store.commit(); Store.flush(); });      // the owner changes the plan by hand
   const mine = await t.eval(() => JSON.stringify(S.plan));
   await t.page.clock.setFixedTime(new Date('2026-12-28T09:00:00+02:00'));
-  await t.page.reload(); await wait(t, 700);
-  ok(await t.eval(() => JSON.stringify(S.plan)) === mine && await t.eval(() => !S.meta.bdShort), 'a plan changed by hand is left alone the week after');
+  await reload(t);
+  { const now = await t.eval(() => JSON.stringify([S.plan, S.meta.bdShort || null, D.today()]));
+  ok(JSON.parse(now)[0] && JSON.stringify(JSON.parse(now)[0]) === mine && JSON.parse(now)[1] === null, 'a plan changed by hand is left alone the week after: ' + now + ' vs ' + mine); }
   ok(t.errors.length === 0, 'console (flow 3a): ' + t.errors.join(' | '));
   await t.close();
 
@@ -255,7 +260,7 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   await tap(r, '[data-act="bd:build"]'); await tap(r, '[data-act="bd:week"]');
   const msg = await r.eval(() => document.querySelector('.dialog p').textContent);
   ok(/come next in your rotation/.test(msg), 'rotation: the confirm says so: ' + msg);
-  await r.page.click('.dialog [data-dv="1"]'); await wait(r, 500);
+  await yes(r);
   let a = await r.eval(() => ({mode: S.plan.mode, order: S.plan.order, ids: S.meta.bdShort.ids, next: (Plan.upNext().tpl || {}).name}));
   ok(a.mode === 'rotation' && a.order.join() === a.ids.join() && a.next === 'Push', 'rotation: the three workouts are the order now, Push first');
   await r.page.click('.toast .t-act'); await wait(r);
@@ -281,7 +286,7 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]');
   msg = await t.eval(() => document.querySelector('.dialog h3').textContent + ' | ' + document.querySelector('.dialog p').textContent);
   ok(/Save these routines\?/.test(msg) && /No training day is left this week, so your plan stays as it is/.test(msg), 'no day left: the plan is not touched: ' + msg);
-  await t.page.click('.dialog [data-dv="1"]'); await wait(t, 500);
+  await yes(t);
   ok(await t.eval(() => JSON.stringify(S.plan)) === plan0 && await t.eval(() => !S.meta.bdShort) && await t.eval(() => S.templates.length) === n0 + 2, 'no day left: two routines saved, plan as it was');
   await t.page.click('.toast .t-act'); await wait(t);
   ok(await t.eval(() => S.templates.length) === n0, 'and Undo removes them');

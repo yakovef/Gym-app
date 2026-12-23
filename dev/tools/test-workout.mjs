@@ -205,6 +205,53 @@ import { boot, ok, eq, summary, NOW } from './test-workout-lib.mjs';
   await t.close();
 }
 
+/* ---------- C2. a logged set in front, "Last time" copy, the rest hint ---------- */
+{
+  const t = await boot();
+  await t.start({ tplId: 'tpl_monday' });
+  // tap "Last time" → last time's values for this set are filled in
+  await t.tap('.wk-f-row[data-act="wk:copyPrev"]');
+  let a = await t.active();
+  eq([a.ex[0].sets[0].w, a.ex[0].sets[0].r, a.ex[0].sets[0].done], [65, 6, false], 'C2 tapping "Last time" copies those values into the set');
+  eq(await t.eval(() => [document.querySelector('.wk-f-in[data-f="w"]').value, document.querySelector('.wk-f-in[data-f="r"]').value]), ['65', '6'], 'C2 and shows them');
+  await t.tap('[data-act="wk:fDone"]'); await t.skipRest();
+  await t.tap('[data-act="wk:fDone"]'); await t.skipRest();
+  // look at a set that is already logged
+  await t.tap('.wk-f-dot:nth-child(1)'); await t.wait(380);
+  ok(!(await t.page.$('[data-act="wk:fDone"]')) && await t.page.$('#wk-f-act [data-act="wk:fResume"]'), 'C2 a logged set shows no Done, but a way on');
+  ok(/Set 1 logged · 65 kg × 6/.test(await t.eval(() => document.querySelector('.wk-f-status').innerText.replace(/\s+/g, ' '))), 'C2 status line says what was logged');
+  eq(await t.eval(() => document.querySelector('[data-act="wk:fResume"]').textContent.trim()), 'Go to set 3', 'C2 the button names the next set');
+  await t.tap('.wk-st-b[data-f="r"][data-step="1"]');
+  a = await t.active();
+  ok(a.ex[0].sets[0].r === 7 && a.ex[0].sets[0].done, 'C2 a logged set can be corrected with the steppers');
+  ok(/65 kg × 7/.test(await t.eval(() => document.querySelector('.wk-f-status').innerText)), 'C2 the status line follows the correction');
+  await t.tap('#wk-f-act [data-act="wk:fResume"]'); await t.wait(100);
+  eq(await t.eval(() => document.querySelector('.wk-f-setl').textContent.trim()), 'Set 3 of 4', 'C2 back to the set that is next');
+  await t.tap('.wk-f-dot:nth-child(2)'); await t.wait(380);
+  await t.tap('#wk-f-act [data-act="wk:fUndo"]'); await t.wait(100);
+  a = await t.active();
+  ok(!a.ex[0].sets[1].done && a.fs === a.ex[0].sets[1].id && await t.page.$('[data-act="wk:fDone"]'), 'C2 Undo on a logged set makes it a set to do again');
+  // the hint above Done opens the rest choice for this exercise
+  await t.wait(380);
+  eq(await t.eval(() => document.querySelector('.wk-f-hint').textContent.trim()), 'Rest 1:30 after this set', 'C2 the hint says how long the rest will be');
+  await t.tap('.wk-f-hint'); await t.choose('2:00'); await t.wait(100);
+  eq((await t.active()).ex[0].rest, 120, 'C2 rest for this exercise changed');
+  eq(await t.eval(() => document.querySelector('.wk-f-hint').textContent.trim()), 'Rest 2:00 after this set', 'C2 the hint follows');
+  await t.tap('[data-act="wk:fDone"]'); await t.wait(150);
+  eq((await t.active()).restTotal, 120, 'C2 and the next rest is 2:00');
+  await t.skipRest();
+  // rest timer off → Done just moves on
+  await t.eval(() => { S.settings.autoRest = false; Store.commit(); });
+  await t.tap('[data-act="wk:fStep"][data-dir="1"]'); await t.wait(250);
+  eq(await t.eval(() => document.querySelector('.wk-f-hint').textContent.trim()), 'Rest timer is off', 'C2 hint when auto-rest is off');
+  await t.tap('[data-act="wk:fDone"]'); await t.wait(150);
+  a = await t.active();
+  ok(a.ex[1].sets[0].done && a.restEnd === null && await t.page.$('[data-act="wk:fDone"]'), 'C2 with auto-rest off, Done goes straight to the next set');
+  eq(await t.eval(() => document.querySelector('.wk-f-setl').textContent.trim()), 'Set 2 of 3', 'C2 next set in front');
+  t.noErrors('C2');
+  await t.close();
+}
+
 /* ---------- D. list mode, switching modes mid-workout, reload ---------- */
 {
   const t = await boot();

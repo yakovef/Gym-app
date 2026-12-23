@@ -133,7 +133,12 @@
   /* progress toward a badge that is not here yet: {value, max, label} */
   function towards(d, sc){
     const v = sc.v;
-    if(d.k === 'pw'){ const max = sc.target, value = Math.min(v.week, max); return {value, max, label: value + ' of ' + max + ' this week'}; }
+    if(d.k === 'pw'){
+      /* this week's own goal (a first week that started late asks for less), the same number Home shows */
+      const wg = safe(() => Calc.weekGoal(), null);
+      const max = Math.max(1, (wg && wg.goal) || sc.target), value = Math.min(wg ? (wg.n || 0) : v.week, max);
+      return {value, max, label: value + ' of ' + max + ' this week'};
+    }
     if(d.k === 'st'){ const value = Math.min(v.stNow, d.max); return {value, max: d.max, label: value + ' of ' + d.max + ' weeks'}; }
     const value = Math.min(v[d.k] || 0, d.max);
     const what = d.k === 'pr' ? 'records' : d.k === 'home' ? 'sessions' : 'workouts';
