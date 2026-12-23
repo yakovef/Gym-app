@@ -2527,6 +2527,8 @@ const Kit = {
   NEED: {pullup:'pullup', chinup:'pullup', dead_hang:'pullup', hanging_leg_raise:'pullup', hanging_knee_raise:'pullup', pullup_band:'pullup',
          bench_db:'bench', incline_db:'bench', curl_incline_db:'bench', row_db_chest:'bench',
          dip:'rig', row_inverted:'rig', back_ext:'rig', box_jump:'rig', nordic_curl:'rig'},
+  HEAVY: ['squat', 'lunge', 'hinge', 'hip_thrust', 'calf', 'row', 'shrug', 'carry', 'press_h', 'fullbody'],
+  LIGHT: ['lateral', 'front_raise', 'rear_delt', 'kickback', 'wrist', 'fly'],
   home(){
     const k = (S.profile && S.profile.homeKit) || {};
     return {pullup: k.pullup !== false, bench: !!k.bench, bands: !!k.bands, db: Array.isArray(k.db) ? k.db.slice() : [], kb: Array.isArray(k.kb) ? k.kb.slice() : []};
@@ -2600,7 +2602,10 @@ const Kit = {
     if(t !== 'wr' || !work.length){
       /* never done: start in the middle, the owner corrects it on the first set */
       if(t !== 'wr') return base;
-      return {w: list[Math.floor((list.length - 1) / 2)], r: highR, kind:'hold', msg:'First time at home — pick the pair that leaves 2 reps in the tank'};
+      /* big movements start on the heaviest pair, small ones on the lightest, the rest in the middle */
+      const g = Ex.get(exId).g;
+      const i = this.HEAVY.includes(g) ? list.length - 1 : this.LIGHT.includes(g) ? 0 : Math.floor((list.length - 1) / 2);
+      return {w: list[i], r: highR, kind:'hold', msg:'First time at home — stop about 2 reps before you would fail'};
     }
     const top = Calc.best(work, t);
     const e1 = Calc.e1rm(top.w, top.r);
@@ -2609,12 +2614,12 @@ const Kit = {
       const next = list.find(x => x > top.w + 1e-6);
       /* ready for the next pair when the matching reps would still land inside the range */
       if(next != null && this.repsFor(e1, next) >= lowR) return {w: next, r: clamp(this.repsFor(e1, next), lowR, highR), kind:'up', msg:'Ready for the ' + U.fmt(next) + ' — fewer reps is fine'};
-      if(next == null && top.r >= 20) return {w: top.w, r: top.r, kind:'hold', msg:'Heaviest pair — slow the lowering to 3 seconds'};
+      if(next == null && top.r >= 20) return {w: top.w, r: top.r, kind:'hold', msg:'Heaviest pair — lower it for 3 seconds each rep'};
       return {w: top.w, r: (top.r || 0) + 1, kind:'reps', msg:'Same weight, one more rep'};
     }
     const w = this.fit(exId, top.w, place);
     const r = this.repsFor(e1, w);
-    if(w < top.w) return {w, r: clamp(r, lowR, 25), kind:'hold', msg: r > 25 ? 'Light for you — slow the lowering to 3 seconds' : 'Lighter than usual — more reps, same effort'};
+    if(w < top.w) return {w, r: clamp(r, lowR, 20), kind:'hold', msg: r > 20 ? 'Light for you — lower it for 3 seconds each rep' : 'Lighter than usual — more reps, same effort'};
     return {w, r: clamp(r, 3, highR), kind:'hold', msg:'Heavier than usual — fewer reps is fine'};
   },
 };

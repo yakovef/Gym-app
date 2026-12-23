@@ -573,6 +573,586 @@ function animalMarkup(nm, x, y, U, flip, scale) {
     f.acc.forEach((a) => { h += '<path class="foc-' + a[0] + '" d="' + a[1] + '"/>'; });
     return { html: h + '</g>', w: 100 * s, h: f.h * s };
 }
-/*__FOREST_PART_3__*/
-return { version: VERSION, species: SPECIES, animals: ANIMALS, oakStages: OAK_STAGES };
+
+/* ---------- composition (fractions of the scene) ----------
+   The grove stands in perspective lanes that run to a vanishing point where the path enters the
+   forest: the newest week is nearest, older weeks recede and shrink along the lanes. */
+const XV = 0.6, YV = 0.625, YF = 0.85;       // vanishing point, and the y of the front row
+const OAK_X = 0.38, OAK_S = 0.64;            // the hero oak: left of centre, in the middle distance
+const GY = 0.655;                            // back edge of the clearing
+const LANES = [[0.8, 1], [0.145, 0.96], [0.985, 0.9], [0, 0.86], [1.22, 0.6], [-0.32, 0.62], [1.5, 0.42], [-0.62, 0.44], [1.9, 0.33], [-1, 0.34]];
+function groveSlots(seed) {
+    const r = rngFor(seed, 'slots'), out = [];
+    LANES.forEach((ln) => {
+        for (let s = ln[1]; s > 0.165; s *= 0.8) {
+            const sj = s * (1 + (r() - 0.5) * 0.05), x = XV + (ln[0] - XV) * sj + (r() - 0.5) * 0.024 * sj, dx = abs(x - OAK_X);
+            if (x < 0.035 || x > 0.965) continue;
+            if ((sj > 0.52 && sj < 0.8 && dx < 0.085) || (sj <= 0.52 && dx < 0.05)) continue;      // keep the foot of the oak clear
+            out.push({ fx: x, fy: YV + (YF - YV) * sj, s: sj });
+        }
+    });
+    out.sort((a, b) => b.s - a.s);
+    return out;
+}
+/* the path: centre and half width (fractions of the width) at depth t: 0 where it enters the forest, 1 at the bottom edge */
+const pathC = (t) => 0.5 + 0.1 * pow(1 - t, 1.15) + 0.028 * sin(PI * t) - 0.012 * sin(TAU * t);
+const pathW = (t) => 0.006 + 0.155 * pow(t, 1.7);
+function moonD(R, lit) {
+    const rx = n1(R * abs(1 - 2 * lit));
+    return 'M0 ' + n1(-R) + 'A' + n1(R) + ' ' + n1(R) + ' 0 0 1 0 ' + n1(R) + 'A' + rx + ' ' + n1(R) + ' 0 0 ' + (lit > 0.5 ? 1 : 0) + ' 0 ' + n1(-R) + 'Z';
+}
+const escAttr = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+/* small one-tone trees for the forest walls and for the weeks that have merged into them */
+function sPine(x, y, h, r) {
+    const lean = (r() - 0.5) * 0.3 * h, cw = h * (0.7 + r() * 0.3), ch = h * (0.3 + r() * 0.08), by = y - h + ch, cx = x + lean, tw = max(0.9, h * 0.05), fx = x + lean * 0.55, fy = y - (h - ch) * 0.7;
+    return { d: limb(x, y, cx, by - ch * 0.2, tw * 1.3, tw * 0.7, lean * 0.25) + limb(fx, fy, cx - cw * 0.25, by - ch * 0.1, tw * 0.7, tw * 0.3, 0) + limb(fx, fy, cx + cw * 0.25, by - ch * 0.1, tw * 0.7, tw * 0.3, 0) + dome(cx, by, cw, ch, 4, r, ch * 0.15),
+        l: dome(cx - cw * 0.12, by - ch * 0.42, cw * 0.55, ch * 0.48, 3, r, -ch * 0.07) + dome(cx + cw * 0.24, by - ch * 0.4, cw * 0.34, ch * 0.36, 2, r, -ch * 0.05) };
+}
+function sCypress(x, y, h, r) {
+    const w = h * (0.2 + r() * 0.07);
+    return { d: flame(x, y, h, w, (r() - 0.5) * w * 0.6, r), l: flame(x - w * 0.14, y - h * 0.08, h * 0.78, w * 0.4, 0, r) };
+}
+function sRound(x, y, h, r) {
+    const cw = h * (0.75 + r() * 0.3), ch = h * (0.6 + r() * 0.12), cy = y - h + ch * 0.5, tw = max(0.9, h * 0.06);
+    return { d: limb(x, y, x, cy, tw * 1.3, tw * 0.8, 0) + cloud(x, cy, cw * 0.46, ch * 0.46, 6, r, 0.42), l: dome(x - cw * 0.08, cy - ch * 0.02, cw * 0.55, ch * 0.4, 3, r, -ch * 0.08) };
+}
+
+/* ---------- the scene: all geometry for one size and one set of data ----------
+   Returns a display list (back to front). A node is one <svg> layer { cls, box, html, style, attr }
+   or a group { cls, box, kids }. All coordinates are scene pixels, so the same list serialises
+   into the live layer stack and into the single SVG used for the PNG export. */
+function buildScene(W, H, o, uid, sky) {
+    const U = min(H, W * 1.3), k = U / 490, seed = o.seed;
+    const nodes = [], hits = [];
+    const id = (n) => 'fo' + uid + n;
+    const stops = (st) => st.map((s) => '<stop offset="' + s[0] + '" class="fos-' + s[1] + '"' + (s[2] != null ? ' stop-opacity="' + s[2] + '"' : '') + '/>').join('');
+    const lg = (n, y1, y2, st) => '<linearGradient id="' + id(n) + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + n1(y1) + '" x2="0" y2="' + n1(y2) + '">' + stops(st) + '</linearGradient>';
+    const rg = (n, st) => '<radialGradient id="' + id(n) + '">' + stops(st) + '</radialGradient>';
+    const url = (n) => 'fill="url(#' + id(n) + ')"';
+    const pa = (cls, d, extra) => d ? '<path class="' + cls + '" d="' + d + '"' + (extra || '') + '/>' : '';
+    const dot = (x, y, r) => { const q = Math.round(r * 100) / 100, a = q + ' ' + q + ' 0 1 1 '; return 'M' + P(x - q, y) + 'a' + a + q * 2 + ' 0a' + a + (-q * 2) + ' 0Z'; };
+
+    /* --- far ridges: three profiles; the valley opens where the path leads the eye --- */
+    const nz = [fbm(hashStr(seed + '|r1'), 3), fbm(hashStr(seed + '|r2'), 3), fbm(hashStr(seed + '|r3'), 3)];
+    const valley = (x) => 1 - 0.5 * Math.exp(-pow((x / W - 0.62) / 0.19, 2));
+    const peak = (v) => sstep(0.22, 0.8, v);
+    const ridge = [
+        (x) => H * (0.52 - 0.13 * peak(nz[0](x / W * 2.1 + 3.3)) * valley(x)),
+        (x) => H * (0.545 - 0.09 * peak(nz[1](x / W * 3.2 + 7.1)) * (0.55 + 0.45 * valley(x))),
+        (x) => H * (0.575 - 0.06 * nz[2](x / W * 4.6 + 1.7) * (0.75 + 0.25 * valley(x)))
+    ];
+    const skyline = (x) => min(ridge[0](x), ridge[1](x), ridge[2](x));
+    const gy = (x) => H * (GY + 0.006 * sin(x / W * 5 + hashStr(String(seed)) % 7));
+
+    /* --- sky bodies: where the sun and the moon stand for a given sky state --- */
+    const place = (bx, by) => {
+        const x = W * (0.1 + 0.8 * clamp(bx, -0.15, 1.15)), yh = skyline(clamp(x, 0, W));
+        return [x, yh - (by >= 0 ? pow(by, 0.75) : by * 1.6) * (yh - H * 0.075)];
+    };
+    function skyAttrs(sk) {
+        const sun = place(sk.sunX, sk.sunY), moon = place(sk.moonX, sk.moonY);
+        return { sx: n1(sun[0]), sy: n1(sun[1]), sr: n1(U * (0.026 + 0.017 * (1 - sstep(0, 0.35, sk.sunY)))),
+            hy: n1(skyline(clamp(sun[0], 0, W)) + H * 0.012),
+            mt: 'translate(' + P(moon[0], moon[1]) + ')', md: moonD(U * 0.027, sk.moonLit),
+            mr: 'rotate(' + n1(lerp(-32, 32, clamp(sk.moonX, 0, 1))) + ')' + (sk.moonWaxing ? '' : ' scale(-1 1)') };
+    }
+
+    /* --- sky layer --- */
+    (() => {
+        const a = skyAttrs(sky), rs = rngFor(seed, 'stars'), rc = rngFor(seed, 'clouds'), tw = [];
+        let s = '<defs>' + lg('sky', 0, H * 0.6, [[0, 's0'], [0.52, 's1'], [1, 's2']])
+            + rg('sg', [[0, 'gl', 1], [0.16, 'gl', 0.6], [0.45, 'gl', 0.18], [1, 'gl', 0]])
+            + rg('hg', [[0, 'hg', 0.95], [0.5, 'hg', 0.35], [1, 'hg', 0]])
+            + rg('mg', [[0, 'mo', 0.5], [0.3, 'mo', 0.15], [1, 'mo', 0]]) + '</defs>'
+            + '<rect x="0" y="0" width="' + W + '" height="' + n1(H * 0.66) + '" ' + url('sky') + '/>'
+            + '<ellipse class="fo-hglow" cx="' + a.sx + '" cy="' + a.hy + '" rx="' + n1(W * 0.8) + '" ry="' + n1(H * 0.2) + '" ' + url('hg') + '/>'
+            + '<circle class="fo-sglow" cx="' + a.sx + '" cy="' + a.sy + '" r="' + n1(U * 0.44) + '" ' + url('sg') + '/>';
+        let sd = '', cd = '', ce = '';
+        const ns = Math.round(72 * W / 390);
+        for (let i = 0; i < ns; i++) {
+            const x = rs() * W, y = pow(rs(), 1.3) * H * 0.5, big = rs() < 0.14, rad = (big ? 1.05 : 0.45 + rs() * 0.4) * max(0.85, Math.sqrt(k));
+            if (y > skyline(x) - 6) continue;
+            if (big && tw.length < 6) tw.push([x, y, rad]); else sd += dot(x, y, rad);
+        }
+        for (let i = 0; i < 4; i++) {                        // thin streaks of cloud that catch the low light
+            const cx = W * (0.06 + rc() * 0.88), cy = H * (0.12 + i * 0.07 + rc() * 0.04), w = W * (0.2 + rc() * 0.3), hh = H * (0.006 + rc() * 0.007);
+            cd += leaf(cx - w / 2, cy, cx + w / 2, cy, hh) + leaf(cx - w * 0.2, cy - hh * 0.5, cx + w * 0.36, cy - hh * 0.5, hh * 1.15);
+            ce += leaf(cx - w * 0.36, cy + hh * 0.45, cx + w * 0.4, cy + hh * 0.45, hh * 0.42);
+        }
+        s += '<g class="fo-cloud">' + pa('foc-c1', cd) + pa('foc-c2', ce) + '</g>' + pa('fo-stars foc-st', sd)
+            + '<g class="fo-moon" transform="' + a.mt + '"><circle r="' + n1(U * 0.13) + '" ' + url('mg') + '/><circle class="foc-md" r="' + n1(U * 0.027) + '"/><path class="fo-moonlit foc-mo" transform="' + a.mr + '" d="' + a.md + '"/></g>'
+            + '<circle class="fo-sun foc-su" cx="' + a.sx + '" cy="' + a.sy + '" r="' + a.sr + '"/>';
+        nodes.push({ cls: 'fo-l fo-sky', box: [0, 0, W, H * 0.66], html: s });
+        nodes.push({ cls: 'fo-tws', kids: tw.map((t, i) => ({ cls: 'fo-tw', box: [t[0] - 3, t[1] - 3, 6, 6], style: 'animation-duration:' + (3.2 + i * 0.9) + 's;animation-delay:-' + (i * 1.7) + 's', html: '<path class="foc-st" d="' + dot(t[0], t[1], t[2]) + '"/>' })) });
+    })();
+
+    /* --- far ridges: a tree-line texture on top, each fading into mist at its foot --- */
+    (() => {
+        const r = rngFor(seed, 'ridges');
+        const tops = ridge.map((f) => { let m = H; for (let x = 0; x <= W; x += W / 24) m = min(m, f(x)); return m; });
+        const line = (f, step, th, yb) => {
+            let d = 'M' + P(-6, yb) + 'L' + P(-6, f(-6));
+            for (let x = -6; x < W + 6;) {
+                const st = step * (0.7 + r() * 0.7), y0 = f(x), y1 = f(x + st);
+                if (th > 0) d += 'L' + P(x + st * (0.35 + r() * 0.3), min(y0, y1) - th * (0.3 + r() * 0.9));
+                x += st; d += 'L' + P(x, y1);
+            }
+            return d + 'L' + P(W + 6, yb) + 'Z';
+        };
+        const yb = H * 0.67;
+        const s = '<defs>' + lg('r1', tops[0], H * 0.55, [[0, 'r1'], [1, 'h1']]) + lg('r2', tops[1], H * 0.59, [[0, 'r2'], [1, 'h2']]) + lg('r3', tops[2], H * 0.625, [[0, 'r3'], [1, 'h3']]) + '</defs>'
+            + '<path ' + url('r1') + ' d="' + line(ridge[0], 7 * k, 0.9 * k, yb) + '"/>'
+            + '<path ' + url('r2') + ' d="' + line(ridge[1], 3.6 * k, 2.6 * k, yb) + '"/>'
+            + '<path ' + url('r3') + ' d="' + line(ridge[2], 4.4 * k, 5 * k, yb) + '"/>';
+        nodes.push({ cls: 'fo-l fo-ridges', box: [0, tops[0] - 8 * k, W, yb - tops[0] + 8 * k], html: s });
+    })();
+
+    /* --- birds: a small flock that crosses now and then (rest pose: mid sky) --- */
+    (() => {
+        const r = rngFor(seed, 'birds'), bx = W * 0.5, by = H * 0.17, kids = [];
+        for (let i = 0; i < 4; i++) {
+            const x = bx + (i * 15 + r() * 8) * k, y = by + (r() - 0.5) * 22 * k - i * 3 * k, s = (0.75 + r() * 0.45) * k;
+            const d = 'M' + P(x - 5 * s, y - 1 * s) + 'Q' + P(x - 2.4 * s, y - 3.6 * s) + ' ' + P(x, y) + 'Q' + P(x + 2.4 * s, y - 3.6 * s) + ' ' + P(x + 5 * s, y - 1 * s) + 'Q' + P(x + 2.4 * s, y - 2 * s) + ' ' + P(x, y + 1.3 * s) + 'Q' + P(x - 2.4 * s, y - 2 * s) + ' ' + P(x - 5 * s, y - 1 * s) + 'Z';
+            kids.push({ cls: 'fo-bird', box: [x - 6 * s, y - 5 * s, 12 * s, 8 * s], style: 'animation-delay:-' + n1(r() * 0.6) + 's', html: '<path class="foc-bi" d="' + d + '"/>' });
+        }
+        nodes.push({ cls: 'fo-flock', box: [bx - 8 * k, by - 22 * k, 76 * k, 40 * k], style: '--x0:' + n1(-bx - 80 * k) + 'px;--x1:' + n1(W - bx + 30 * k) + 'px;--y1:' + n1(-H * 0.05) + 'px', kids });
+    })();
+
+    /* --- mist bands: a few soft ellipses on a strip wider than the scene, so it can drift --- */
+    const mist = (cls, tag, yc, hh, n) => {
+        const r = rngFor(seed, tag);
+        let s = '<defs>' + rg(tag, [[0, 'mi', 1], [0.5, 'mi', 0.5], [1, 'mi', 0]]) + '</defs>';
+        for (let i = 0; i < n; i++) s += '<ellipse cx="' + n1(W * (-0.2 + (i + r() * 0.8) * 1.4 / n)) + '" cy="' + n1(yc + (r() - 0.5) * hh * 0.3) + '" rx="' + n1(W * (0.26 + r() * 0.22)) + '" ry="' + n1(hh * (0.28 + r() * 0.2)) + '" ' + url(tag) + '/>';
+        nodes.push({ cls: 'fo-mist ' + cls, box: [-0.25 * W, yc - hh / 2, 1.5 * W, hh], html: s });
+    };
+    mist('fo-mist-a', 'ma', H * 0.578, H * 0.12, 4);
+
+    /* --- the forest walls: two dense rows of silhouettes; the near one opens where the path goes in --- */
+    const nWeeks = o.weeks.length, slots = groveSlots(seed);
+    (() => {
+        const row = (tag, yBase, hMin, hMax, gap, mass, notch, yb) => {
+            const r = rngFor(seed, tag);
+            let d = 'M' + P(-8, yb) + 'L' + P(-8, yBase(-8) - mass), l = '', yp = yBase(-8) - mass;
+            for (let x = -8; x < W + 8;) {
+                const st = (6 + r() * 8) * k, nt = notch ? notch((x + st / 2) / W) : 0, y0 = yBase(x + st) - mass * (1 - nt * 0.9);
+                d += 'Q' + P(x + st / 2, min(yp, y0) - (1.5 + r() * 3.5) * k * (1 - nt)) + ' ' + P(x + st, y0);
+                x += st; yp = y0;
+            }
+            d += 'L' + P(W + 8, yb) + 'Z';
+            for (let x = -10 * k + r() * gap; x < W + 10 * k; x += gap * (0.55 + r() * 0.9)) {
+                const nt = notch ? notch(x / W) : 0, h = lerp(hMin, hMax, pow(r(), 1.4)) * (1 - nt * 0.6), v = r(), y = yBase(x) + 1;
+                if (nt > 0.55) continue;
+                const t = v < 0.42 ? sPine(x, y, h * 1.12, r) : v < 0.66 ? sCypress(x, y, h * 1.2, r) : sRound(x, y, h * 0.85, r);
+                d += t.d; l += t.l;
+            }
+            return { d, l };
+        };
+        const dens = clamp((nWeeks - slots.length) / 60, 0, 1);    // years of training thicken the wall
+        const m1 = row('m1', (x) => gy(x) - H * 0.036, 0.04 * U, 0.068 * U, 9 * k, 0.02 * U, null, H * 0.69);
+        const m2 = row('m2', (x) => gy(x) - H * 0.004, 0.06 * U, 0.105 * U, (21 - 6 * dens) * k, 0.016 * U, (xf) => Math.exp(-pow((xf - XV) / 0.04, 2)), H * 0.69);
+        const s = '<defs>' + lg('m1', H * 0.55, H * 0.64, [[0, 'm1'], [1, 'h4']]) + lg('m2', H * 0.55, H * 0.67, [[0, 'm2'], [0.55, 'm2'], [1, 'h5']]) + '</defs>'
+            + '<path ' + url('m1') + ' d="' + m1.d + '"/>' + pa('fo-rim foc-rm', m2.d) + '<path ' + url('m2') + ' d="' + m2.d + '"/>' + pa('foc-mh fo-o6', m2.l);
+        nodes.push({ cls: 'fo-l fo-mid', box: [0, H * 0.49, W, H * 0.2], html: s });
+    })();
+    mist('fo-mist-b', 'mb', H * 0.648, H * 0.075, 3);
+
+    /* --- the clearing --- */
+    const wk = o.weeks.slice().reverse();                    // newest first
+    const slotPx = (sl) => ({ x: sl.fx * W, y: sl.fy * H, s: sl.s, band: sl.s >= 0.74 ? 0 : sl.s >= 0.48 ? 1 : 2 });
+    const oak = heroOak(W * OAK_X, H * (YV + (YF - YV) * OAK_S), U, o.level, seed);
+    const trees = {}, items = [];
+    let shade = oak.shadow, pool = null;
+    wk.slice(0, MAX_GROVE).forEach((w, i) => {
+        if (!slots[i]) return;
+        const t = weekTree(w, slotPx(slots[i]), U, seed);
+        t.slot = slots[i]; t.sway = i < 4 && t.stage >= 2; t.week = w;
+        trees[w.key] = t; items.push(t);
+        if (t.stage >= 2) shade += ell(t.x + t.rx * 0.08, t.y + 0.8, max(3, t.rx * 0.86), max(1.2, t.rx * 0.2));
+        if (w.current && !pool) pool = [t.x, t.y + 1, max(0.062 * U * t.s, t.rx * 1.35)];
+        const hw = max(t.rx, 19 * k) + 2;
+        hits.push({ type: 'week', key: w.key, x0: (t.cx || t.x) - hw, x1: (t.cx || t.x) + hw, y0: min(t.top - 5, t.y - 36 * k), y1: t.y + 9 * k, z: t.y });
+    });
+    if (!pool && o.level <= 2 && !items.length) pool = [oak.x, oak.y + 1, 0.075 * U];
+    const rock = (() => { const fy = YV + (YF - YV) * 0.7, td = (fy - GY) / (1 - GY); return [W * (pathC(td) + pathW(td) + 0.04), H * fy, 0.021 * U]; })();
+    (() => {
+        const r = rngFor(seed, 'meadow');
+        let s = '<defs>' + lg('gg', H * GY, H, [[0, 'g1'], [0.5, 'g2'], [1, 'g3']]) + lg('pg', H * GY, H, [[0, 'pb'], [1, 'pa']]) + rg('po', [[0, 'po', 0.9], [0.5, 'po', 0.35], [1, 'po', 0]]) + '</defs>';
+        let g = 'M' + P(-6, H + 2) + 'L' + P(-6, gy(-6));
+        for (let i = 0; i <= 12; i++) g += 'L' + P(W * i / 12, gy(W * i / 12));
+        s += '<path ' + url('gg') + ' d="' + g + 'L' + P(W + 6, gy(W)) + 'L' + P(W + 6, H + 2) + 'Z"/>'
+            + '<ellipse class="fo-glade" cx="' + n1(W * 0.56) + '" cy="' + n1(H * 0.755) + '" rx="' + n1(W * 0.52) + '" ry="' + n1(H * 0.1) + '" ' + url('po') + '/>';
+        const lp = [], rp = [];
+        for (let i = 0; i <= 8; i++) { const td = pow(i / 8, 1.3) * 1.03; lp.push([W * (pathC(min(td, 1)) - pathW(td)), H * (GY + (1 - GY) * td) - 1]); rp.push([W * (pathC(min(td, 1)) + pathW(td)), H * (GY + (1 - GY) * td) - 1]); }
+        s += '<path ' + url('pg') + ' d="' + smooth(lp.concat(rp.reverse()), 0.16) + '"/>';
+        let tuft = '', flo = '';
+        for (let i = 0; i < 40; i++) {                       // grass tufts and small flowers, larger towards the viewer
+            const td = pow(r(), 0.8), x = r() * W, y = H * (GY + (1 - GY) * td) + 2, sc = lerp(0.35, 1.2, td) * k, a = r();
+            if (abs(x - pathC(td) * W) < pathW(td) * W + 5 * k || td > 0.86) continue;
+            if (i % 3 === 0) flo += dot(x, y - 3 * sc, (0.8 + a * 0.7) * max(0.75, sc)) + dot(x + 4 * sc, y - 1.2 * sc, (0.7 + a * 0.5) * max(0.7, sc));
+            else tuft += blade(x, y, (5 + a * 4) * sc, -0.5, 1.8 * sc, 1.2 * sc) + blade(x + sc, y, (6.5 + a * 4) * sc, 0.05, 1.8 * sc, -0.6 * sc) + blade(x + 2 * sc, y, (4.5 + a * 3) * sc, 0.6, 1.8 * sc, -1.2 * sc);
+        }
+        s += pa('foc-gt fo-o6', tuft) + pa('foc-fw', flo)
+            + pa('foc-rk', cap(rock[0], rock[1], rock[2], rock[2] * 0.82, rock[2] * 0.16) + cap(rock[0] + rock[2] * 1.25, rock[1] + rock[2] * 0.15, rock[2] * 0.5, rock[2] * 0.4, rock[2] * 0.1))
+            + pa('foc-rl fo-o6', cap(rock[0] - rock[2] * 0.2, rock[1] - rock[2] * 0.32, rock[2] * 0.62, rock[2] * 0.46, rock[2] * 0.14));
+        /* weeks beyond the grove: small trees at the edge of the forest */
+        let ed = '', el = '';
+        const older = wk.slice(MAX_GROVE);
+        for (let i = 0; i < older.length && MAX_GROVE + i < slots.length; i++) {
+            if (!older[i].stage) continue;
+            const sl = slots[MAX_GROVE + i], rr = rngFor(seed, 'wk', older[i].key), kind = speciesOf(seed, older[i].key), h = 0.165 * U * sl.s * STAGE_H[older[i].stage] * (0.9 + rr() * 0.2);
+            if (h < 4) continue;
+            const t = kind === 'pine' ? sPine(sl.fx * W, sl.fy * H, h, rr) : kind === 'cypress' ? sCypress(sl.fx * W, sl.fy * H, h * 1.15, rr) : sRound(sl.fx * W, sl.fy * H, h * 0.9, rr);
+            ed += t.d; el += t.l;
+        }
+        s += pa('fo-shade foc-sh', shade);
+        if (pool) s += '<ellipse class="fo-pool" cx="' + n1(pool[0]) + '" cy="' + n1(pool[1]) + '" rx="' + n1(pool[2]) + '" ry="' + n1(pool[2] * 0.3) + '" ' + url('po') + '/>';
+        s += pa('foc-ed', ed) + pa('foc-el', el);
+        /* the grove, far to near; the nearest few become their own layers so they can sway */
+        const order = items.filter((t) => !t.sway).concat([oak]).sort((a, b) => a.y - b.y);
+        let top = H * 0.6;
+        order.forEach((t) => { s += t === oak ? '<g class="fo-oak">' + oak.html + '</g>' : t.html.replace('<g>', '<g data-k="' + escAttr(t.key) + '">'); top = min(top, t.top - 10 * k); });
+        /* dark banks in the bottom corners */
+        s += pa('foc-g3', 'M' + P(-4, H + 2) + 'L' + P(-4, H * 0.872) + 'Q' + P(W * 0.12, H * 0.864) + ' ' + P(W * 0.22, H * 0.928) + 'Q' + P(W * 0.29, H * 0.978) + ' ' + P(W * 0.345, H + 2) + 'Z'
+            + 'M' + P(W * 0.655, H + 2) + 'Q' + P(W * 0.72, H * 0.972) + ' ' + P(W * 0.8, H * 0.918) + 'Q' + P(W * 0.9, H * 0.852) + ' ' + P(W + 4, H * 0.862) + 'L' + P(W + 4, H + 2) + 'Z');
+        top = max(0, top);
+        nodes.push({ cls: 'fo-l fo-front', box: [0, top, W, H - top], html: s });
+    })();
+    nodes.push({ cls: 'fo-fauna', fauna: true, kids: [] });
+    items.filter((t) => t.sway).sort((a, b) => a.y - b.y).forEach((t, i) => {
+        const padX = t.rx * 0.3 + 8 * k, bx = min(t.cx - t.rx, t.x) - padX, bw = max(t.cx + t.rx, t.x) + padX - bx, by = t.top - t.h * 0.12 - 6 * k, bh = t.y + 5 * k - by;
+        nodes.push({ cls: 'fo-sway', box: [bx, by, bw, bh], attr: 'data-k="' + escAttr(t.key) + '"', html: t.html,
+            style: 'transform-origin:' + n1((t.x - bx) / bw * 100) + '% ' + n1((t.y - by) / bh * 100) + '%;animation-duration:' + (6.5 + i * 1.3) + 's;animation-delay:-' + (i * 2.3) + 's' });
+    });
+    mist('fo-mist-c', 'mc', H * 0.68, H * 0.06, 3);
+
+    /* --- foreground: dark ferns and grasses frame the bottom corners --- */
+    (() => {
+        const corner = (tag, sx, flip) => {
+            const r = rngFor(seed, tag), m = flip ? -1 : 1, X = (f) => W * (flip ? 1 - f : f);
+            const back = cloud(X(0.04), H * 0.985, W * 0.12, H * 0.05, 7, r, 0.4) + cloud(X(0.19), H * 1.005, W * 0.1, H * 0.04, 6, r, 0.4)
+                + frond(X(0.05), H * 0.975, U * (0.13 + r() * 0.03), m * (0.75 + r() * 0.2), m * U * 0.02) + frond(X(0.1), H * 0.99, U * (0.11 + r() * 0.03), m * (-0.35 + r() * 0.15), -m * U * 0.012);
+            let front = frond(X(0.02), H * 1.0, U * (0.15 + r() * 0.03), m * (0.32 + r() * 0.15), m * U * 0.02) + frond(X(0.16), H * 1.01, U * (0.1 + r() * 0.02), m * (0.95 + r() * 0.15), m * U * 0.016);
+            for (let i = 0; i < 7; i++) front += blade(X(0.02 + i * 0.038 + r() * 0.02), H * 1.005, U * (0.05 + r() * 0.05), m * (-0.5 + r() * 1.1), 3.2 * k, m * (r() - 0.3) * 5 * k);
+            nodes.push({ cls: 'fo-fern ' + (flip ? 'fo-fern-r' : 'fo-fern-l'), box: [flip ? W * 0.58 : -W * 0.03, H * 0.74, W * 0.45, H * 0.27], html: pa('foc-f2', back) + pa('foc-f1', front) });
+        };
+        corner('fernL', 0, false); corner('fernR', 1, true);
+    })();
+
+    /* --- sprites: fireflies, a falling leaf, the eagle --- */
+    (() => {
+        const r = rngFor(seed, 'fire'), kids = [];
+        for (let i = 0; i < 10; i++) {
+            const x = W * (0.07 + r() * 0.86), y = H * (0.63 + r() * 0.27), q = 8 * k, v = () => n1((r() - 0.5) * 34 * k) + 'px';
+            kids.push({ cls: 'fo-ff', box: [x - q, y - q, q * 2, q * 2], style: '--ax:' + v() + ';--ay:' + v() + ';--bx:' + v() + ';--by:' + v() + ';--cx:' + v() + ';--cy:' + v() + ';animation-duration:' + n1(11 + r() * 9) + 's;animation-delay:-' + n1(r() * 12) + 's',
+                kids: [{ cls: 'fo-ffi', box: [x - q, y - q, q * 2, q * 2], style: 'animation-duration:' + n1(3.4 + r() * 3.2) + 's;animation-delay:-' + n1(r() * 5) + 's',
+                    html: '<circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(5.2 * k) + '" opacity=".13"/><circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(2.7 * k) + '" opacity=".3"/><circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(1.15 * k) + '"/>' }] });
+        }
+        nodes.push({ cls: 'fo-ffs', kids });
+        const lv = [];
+        for (let i = 0; i < 2; i++) {
+            const x = (oak.cx || oak.x) + (i ? 0.3 : -0.2) * (oak.rx || U * 0.1) + W * 0.02, y = oak.level >= 3 ? oak.top + (oak.y - oak.top) * 0.45 : H * 0.5, q = 5 * k;
+            lv.push({ cls: 'fo-leaf', box: [x - q, y - q, q * 2, q * 2], style: '--lx:' + n1((i ? 46 : -38) * k) + 'px;--ly:' + n1(oak.y - y + 6 * k) + 'px;animation-duration:' + (13 + i * 5) + 's;animation-delay:-' + (i * 7) + 's',
+                html: '<path class="foc-ol0" d="' + leaf(x - 3.4 * k, y + 1 * k, x + 3.4 * k, y - 1 * k, 1.9 * k) + '"/>' });
+        }
+        nodes.push({ cls: 'fo-leaves', kids: lv });
+        if (o.wildlife.indexOf('eagle') >= 0) {
+            const ex = W * 0.7, ey = H * 0.2, m = animalMarkup('eagle', ex, ey, U, false, 1);
+            nodes.push({ cls: 'fo-eagle', box: [ex - m.w * 0.6, ey - m.w * 0.3, m.w * 1.2, m.w * 0.6], style: '--ex:' + n1(-W * 0.16) + 'px;--ey:' + n1(H * 0.035) + 'px', kids: [{ cls: 'fo-eagle-i', box: [ex - m.w * 0.6, ey - m.w * 0.3, m.w * 1.2, m.w * 0.6], html: m.html }] });
+            hits.push({ type: 'animal', key: 'eagle', x0: ex - 26 * k, x1: ex + 26 * k, y0: ey - 22 * k, y1: ey + 22 * k, z: 3000, only: 'eagle' });
+        }
+    })();
+
+    /* --- tap targets for the oak --- */
+    if (oak.level >= 3) {
+        hits.push({ type: 'oak', key: 'oak', x0: oak.cx - oak.rx, x1: oak.cx + oak.rx, y0: oak.top, y1: oak.y - (oak.y - oak.top) * 0.3, z: oak.y });
+        hits.push({ type: 'oak', key: 'oak', x0: oak.x - max(22 * k, oak.tw * 1.6), x1: oak.x + max(22 * k, oak.tw * 1.6), y0: oak.top, y1: oak.y + 9 * k, z: oak.y });
+    } else hits.push({ type: 'oak', key: 'oak', x0: oak.x - 26 * k, x1: oak.x + 26 * k, y0: oak.y - 44 * k, y1: oak.y + 12 * k, z: oak.y });
+
+    /* --- wildlife: where each animal lives; the layer is refilled when the time of day changes the cast --- */
+    function fauna(shown) {
+        const SPOT = { A: [0.345, 0.805], B: [0.685, 0.818], C: [0.475, 0.752] }, WANT = { deer: 'CA', fox: 'CBA', hare: 'ABC', hedgehog: 'BA', badger: 'ABC' };
+        const used = {}, fh = [];
+        let s = '', x0 = W, y0 = H, x1 = 0, y1 = 0, branchUsed = false;
+        shown.forEach((nm) => {
+            let x, y, flip = false, sc = 1;
+            if (nm === 'eagle') return;
+            if (WANT[nm]) {
+                const sp = WANT[nm].split('').filter((c) => !used[c])[0];
+                if (!sp) return;
+                used[sp] = 1; x = SPOT[sp][0] * W; y = SPOT[sp][1] * H; sc = sp === 'C' ? 0.9 : 1;
+                flip = sp === 'B' || (nm === 'deer' && sp === 'C');
+            } else if (nm === 'squirrel') { x = oak.perch.ground[0]; y = oak.perch.ground[1]; }
+            else if (nm === 'woodpecker') { x = oak.perch.trunk[0] - FAUNA.woodpecker.size * U * 0.42; y = oak.perch.trunk[1]; }
+            else {                                           // robin and owl like a perch
+                const br = oak.perch.branch;
+                if (br && !branchUsed) { branchUsed = true; x = br[0]; y = br[1]; flip = nm === 'robin'; }
+                else if (br && nm === 'robin') { x = br[0] + oak.rx * 0.22; y = br[1] - (oak.y - br[1]) * 0.08; }
+                else if (nm === 'robin' && oak.perch.robin) { x = oak.perch.robin[0]; y = oak.perch.robin[1]; flip = true; }
+                else { x = rock[0] - rock[2] * 0.1; y = rock[1] - rock[2] * 0.8; }
+            }
+            const m = animalMarkup(nm, x, y, U, flip, sc);
+            s += m.html;
+            const hw = max(m.w * 0.6, 20 * k), hh = max(m.h, 34 * k);
+            fh.push({ type: 'animal', key: nm, x0: x - hw, x1: x + hw, y0: y - hh - 4 * k, y1: y + 8 * k, z: 2000 + y });
+            x0 = min(x0, x - m.w * 0.8 - 4); x1 = max(x1, x + m.w * 0.8 + 4); y0 = min(y0, y - m.h - 6); y1 = max(y1, y + m.h * 0.3 + 6);
+        });
+        return { node: s ? { cls: 'fo-l fo-fauna-l', box: [x0, y0, x1 - x0, y1 - y0], html: s } : null, hits: fh };
+    }
+    /* one week-tree redrawn at another stage (the "before" picture of a growth animation) */
+    function treeAt(key, stage) {
+        const t = trees[key];
+        return t ? weekTree(Object.assign({}, t.week, { stage }), slotPx(t.slot), U, seed) : null;
+    }
+    return { W, H, U, nodes, hits, trees, oak, fauna, treeAt, skyAttrs, skyY: H * 0.5 };
+}
+
+/* ---------- display list -> markup ---------- */
+const pct = (v) => Math.round(v * 100000) / 1000 + '%';
+function liveNode(nd, W, H, pb) {
+    const b = nd.box || [0, 0, W, H], q = pb || [0, 0, W, H];
+    const pos = 'left:' + pct((b[0] - q[0]) / q[2]) + ';top:' + pct((b[1] - q[1]) / q[3]) + ';width:' + pct(b[2] / q[2]) + ';height:' + pct(b[3] / q[3]) + (nd.style ? ';' + nd.style : '');
+    if (nd.kids) return '<div class="fo-g ' + nd.cls + '" style="' + pos + '">' + nd.kids.map((kd) => liveNode(kd, W, H, b)).join('') + '</div>';
+    return '<svg class="' + nd.cls + '" ' + (nd.attr ? nd.attr + ' ' : '') + 'viewBox="' + n1(b[0]) + ' ' + n1(b[1]) + ' ' + n1(b[2]) + ' ' + n1(b[3]) + '" preserveAspectRatio="none" focusable="false" aria-hidden="true" style="' + pos + '">' + nd.html + '</svg>';
+}
+function stillNode(nd, faunaNode) {
+    if (nd.fauna) return faunaNode ? '<g class="fo-fauna-l">' + faunaNode.html + '</g>' : '';
+    return '<g class="' + nd.cls + '">' + (nd.kids ? nd.kids.map((kd) => stillNode(kd)).join('') : nd.html) + '</g>';
+}
+
+/* ---------- every colour and every time-dependent opacity, as one stylesheet ---------- */
+function paletteCss(sc, pal, sky, U, season, shown) {
+    const hx = pal.hex, a = pal.a, k = U / 490, r3 = (v) => Math.round(v * 1000) / 1000;
+    let s = '';
+    Object.keys(hx).forEach((n) => { s += sc + ' .foc-' + n + '{fill:' + hx[n] + '}' + sc + ' .fos-' + n + '{stop-color:' + hx[n] + '}'; });
+    const night = sstep(2, -11, sky.alt), star = sstep(-3.5, -11, sky.alt), fire = sstep(-3, -9, sky.alt), bird = sstep(-1, 5, sky.alt);
+    const lx = (clamp(night > 0.6 ? sky.moonX : sky.sunX, 0, 1) - 0.5) * 2;   // the rim light leans to the sun, or to the moon
+    const rx = r3(lx * 1.7 * k), ry = r3(-(0.55 + 0.75 * (1 - abs(lx))) * k);
+    const op = (cls, v) => { s += sc + ' ' + cls + '{opacity:' + r3(clamp(v, 0, 1)) + '}'; };
+    const show = (cls, v, on) => { s += sc + ' ' + cls + (v > 0.03 && on !== false ? '{opacity:' + r3(min(1, v)) + '}' : '{display:none}'); };
+    op('.fo-o4', 0.4); op('.fo-o6', 0.6);
+    op('.fo-mist', a.mist); op('.fo-mist-c', a.mist * 0.4);
+    op('.fo-sglow', a.glow); op('.fo-hglow', a.hz); op('.fo-cloud', a.cloud);
+    op('.fo-shade', a.shade); op('.fo-pool', a.pool); op('.fo-glade', a.pool * 0.5);
+    op('.fo-stars', star); op('.fo-sun', sstep(-7, -2.5, sky.alt));
+    op('.fo-moon', sky.moonY > -0.06 ? 0.12 + 0.88 * sstep(0.1, 0.8, night) : 0);
+    s += sc + ' .fo-rim{opacity:' + r3(a.rim) + ';transform:translate(' + rx + 'px,' + ry + 'px)}' + sc + ' .fo-rim2{transform:translate(' + r3(rx * 1.9) + 'px,' + r3(ry * 1.9) + 'px)}';
+    show('.fo-tws', star, star > 0.45); show('.fo-ffs', fire * 0.95); show('.fo-flock', bird * 0.85);
+    show('.fo-leaves', 1, season === 'autumn'); show('.fo-eagle', 1, shown.indexOf('eagle') >= 0);
+    return { css: s, rim: [rx, ry] };
+}
+
+/* ---------- mount ---------- */
+const SEASONS = ['evergreen', 'spring', 'summer', 'autumn', 'winter'];
+let UID = 0;
+function normalise(p, prev) {
+    const o = prev || { seed: 1, level: 0, weeks: [], wildlife: [], season: 'evergreen', motion: null, sky: null, hour: null, onTap: null };
+    if (!p) return o;
+    if ('seed' in p) o.seed = p.seed == null ? 1 : p.seed;
+    if ('level' in p) o.level = clamp(Math.round(+p.level || 0), 0, 9);
+    if ('weeks' in p) o.weeks = (p.weeks || []).filter(Boolean).map((w, i) => ({ key: String(w.key != null ? w.key : i), stage: clamp(Math.round(+w.stage || 0), 0, 4), full: !!w.full, bloom: max(0, w.bloom | 0), current: !!w.current }));
+    if ('wildlife' in p) o.wildlife = (p.wildlife || []).filter((n) => !!FAUNA[n]);
+    if ('season' in p) o.season = SEASONS.indexOf(p.season) >= 0 ? p.season : 'evergreen';
+    if ('motion' in p) o.motion = p.motion;
+    if ('sky' in p) o.sky = p.sky || null;
+    if ('hour' in p) o.hour = p.hour;
+    if ('onTap' in p) o.onTap = typeof p.onTap === 'function' ? p.onTap : null;
+    return o;
+}
+function mount(host, opts) {
+    if (!host || host.nodeType !== 1) throw new Error('Forest.mount needs a host element');
+    const uid = ++UID, scopeCls = 'fo-i' + uid, scope = '.' + scopeCls;
+    const o = normalise(opts || {}, null);
+    const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let scene = null, sky = null, pal = null, part = '', shown = [], faunaHits = [], alive = true;
+    let W = 0, H = 0, sig = '', builds = 0, geomMs = 0, buildMs = 0, resizeT = 0, growT = 0, growEl = null, growDone = null, seen = true;
+    let elSun, elGlow, elHz, elMoon, elLit, elFauna;
+
+    host.classList.add('fo-scene', scopeCls);
+    if (!host.getAttribute('role')) host.setAttribute('role', 'img');
+    if (!host.getAttribute('aria-label')) host.setAttribute('aria-label', 'Your forest');
+    host.textContent = '';
+    const styleEl = document.createElement('style'), stage = document.createElement('div');
+    stage.className = 'fo-stage';
+    host.appendChild(styleEl); host.appendChild(stage);
+
+    const motion = () => (o.motion === 'off' || o.motion === 'reduced' || o.motion === 'full') ? o.motion : (mq && mq.matches ? 'reduced' : 'full');
+    const turn = () => (o.weeks.length ? o.weeks[o.weeks.length - 1].key : '') + '|' + part;
+    const signature = () => o.seed + '|' + o.level + '|' + (o.wildlife.indexOf('eagle') >= 0 ? 1 : 0) + '|' + W + 'x' + H + '|' + o.weeks.map((w) => w.key + ':' + w.stage + (w.full ? 'f' : '') + w.bloom + (w.current ? 'c' : '')).join(',');
+    function measure() {
+        W = Math.round(host.clientWidth) || 390; H = Math.round(host.clientHeight) || 490;
+    }
+    function applyMotion() {
+        const m = motion();
+        host.classList.toggle('fo-m-full', m === 'full'); host.classList.toggle('fo-m-reduced', m === 'reduced'); host.classList.toggle('fo-m-off', m === 'off');
+        host.classList.toggle('fo-paused', document.hidden || !seen);
+    }
+    function paint() {
+        pal = paletteAt(sky, o.season);
+        styleEl.textContent = paletteCss(scope, pal, sky, scene.U, o.season, shown).css;
+        const hx = pal.hex, dark = pal.lab.g3[0] < 0.62;
+        ctl.palette = { skyTop: hx.s0, skyBottom: hx.s2, horizon: labHex(mix(pal.lab.s2, pal.lab.mi, 0.5)), ambient: hx.li, ground: hx.g3,
+            ink: labHex(dark ? mix(hexLab('#ffffff'), pal.lab.li, 0.18) : lch(pal.lab.f1, -0.06, 0.8, 0)) };
+    }
+    function castFauna() {
+        const f = scene.fauna(shown);
+        faunaHits = f.hits;
+        if (elFauna) elFauna.innerHTML = f.node ? liveNode(f.node, W, H) : '';
+    }
+    function moveSky() {
+        const a = scene.skyAttrs(sky);
+        if (elSun) { elSun.setAttribute('cx', a.sx); elSun.setAttribute('cy', a.sy); elSun.setAttribute('r', a.sr); }
+        if (elGlow) { elGlow.setAttribute('cx', a.sx); elGlow.setAttribute('cy', a.sy); }
+        if (elHz) { elHz.setAttribute('cx', a.sx); elHz.setAttribute('cy', a.hy); }
+        if (elMoon) elMoon.setAttribute('transform', a.mt);
+        if (elLit) { elLit.setAttribute('d', a.md); elLit.setAttribute('transform', a.mr); }
+    }
+    function build() {
+        const t0 = performance.now();
+        sky = skyOf(o); part = dayPart(sky);
+        shown = pickAnimals(o.wildlife, part, o.seed, turn(), o.level);
+        scene = buildScene(W, H, o, uid, sky);
+        let html = '';
+        for (let i = 0; i < scene.nodes.length; i++) html += liveNode(scene.nodes[i], W, H);
+        geomMs = performance.now() - t0;
+        stage.innerHTML = html;
+        elSun = stage.querySelector('.fo-sun'); elGlow = stage.querySelector('.fo-sglow'); elHz = stage.querySelector('.fo-hglow');
+        elMoon = stage.querySelector('.fo-moon'); elLit = stage.querySelector('.fo-moonlit'); elFauna = stage.querySelector('.fo-fauna');
+        castFauna(); paint(); applyMotion();
+        sig = signature(); builds++;
+        buildMs = performance.now() - t0;
+    }
+    /* time passing, season, wildlife: no geometry work */
+    function refresh() {
+        sky = skyOf(o);
+        const np = dayPart(sky), cast = pickAnimals(o.wildlife, np, o.seed, (o.weeks.length ? o.weeks[o.weeks.length - 1].key : '') + '|' + np, o.level);
+        const changed = np !== part || cast.join() !== shown.join();
+        part = np; shown = cast;
+        if (changed) castFauna();
+        paint(); moveSky(); applyMotion();
+    }
+    function update(p) {
+        if (!alive) return ctl;
+        normalise(p, o);
+        measure();
+        if (!scene || signature() !== sig) build(); else refresh();
+        return ctl;
+    }
+
+    function endGrow() {
+        if (growT) { clearTimeout(growT); growT = 0; }
+        if (growEl && growEl.parentNode) growEl.parentNode.removeChild(growEl);
+        growEl = null;
+        const hid = stage.querySelectorAll('[data-fo-hid]');
+        for (let i = 0; i < hid.length; i++) { hid[i].style.visibility = ''; hid[i].removeAttribute('data-fo-hid'); }
+        if (growDone) { const f = growDone; growDone = null; f(true); }
+    }
+    function grow(key, from, to) {
+        if (!alive) return Promise.resolve(false);
+        key = String(key); endGrow();
+        const i = o.weeks.findIndex((w) => w.key === key);
+        if (i < 0) return Promise.resolve(false);
+        from = clamp(Math.round(+from || 0), 0, 4); to = clamp(Math.round(+to || 0), 0, 4);
+        if (o.weeks[i].stage !== to) o.weeks[i] = Object.assign({}, o.weeks[i], { stage: to });
+        measure();
+        if (!scene || signature() !== sig) build();
+        const t = scene.trees[key];
+        if (!t || motion() !== 'full' || document.hidden) return Promise.resolve(!!t);
+        const old = from > 0 || true ? scene.treeAt(key, from) : null, k = scene.U / 490;
+        const els = stage.querySelectorAll('[data-k]');
+        for (let j = 0; j < els.length; j++) if (els[j].getAttribute('data-k') === key) { els[j].style.visibility = 'hidden'; els[j].setAttribute('data-fo-hid', '1'); }
+        const half = max(t.rx, old ? old.rx : 0, 24 * k) * 1.5 + 12 * k, top = min(t.top, old ? old.top : t.y) - t.h * 0.2 - 12 * k;
+        const box = [t.x - half, top, half * 2, t.y + 16 * k - top];
+        const org = 'transform-origin:50% ' + n1((t.y - box[1]) / box[3] * 100) + '%';
+        const ring = '<ellipse class="foc-po" cx="' + n1(t.x) + '" cy="' + n1(t.y + 1) + '" rx="' + n1(half * 0.8) + '" ry="' + n1(half * 0.22) + '"/>';
+        const g0 = clamp((old ? old.h : 0) / (t.h || 1), 0.08, 0.95);
+        growEl = document.createElement('div');
+        growEl.className = 'fo-g fo-grow';
+        growEl.innerHTML = liveNode({ cls: 'fo-grow-ring', box, style: org, html: ring }, W, H)
+            + (old ? liveNode({ cls: 'fo-grow-old', box, style: org, html: old.html }, W, H) : '')
+            + liveNode({ cls: 'fo-grow-new', box, style: org + ';--g0:' + n1(g0 * 100) / 100, html: t.html }, W, H);
+        const before = stage.querySelector('.fo-mist-c');
+        stage.insertBefore(growEl, before);
+        return new Promise((res) => { growDone = res; growT = setTimeout(endGrow, 1260); });
+    }
+
+    function toPNG(pw, ph) {
+        if (!alive) return Promise.reject(new Error('Forest: destroyed'));
+        measure();
+        if (!scene || signature() !== sig) build();
+        pw = Math.round(pw || W * 2); ph = Math.round(ph || pw * H / W);
+        const lw = W, lh = Math.max(120, Math.round(W * ph / pw));
+        const sc = Math.abs(lh - H) < 2 ? scene : buildScene(lw, lh, o, uid + 'x', sky);
+        const css = paletteCss(scope, pal, sky, sc.U, o.season, shown), fn = sc.fauna(shown).node;
+        let body = '';
+        for (let i = 0; i < sc.nodes.length; i++) body += stillNode(sc.nodes[i], fn);
+        /* the rim offset is also written as an attribute: not every engine applies CSS transforms inside an SVG image */
+        body = body.replace(/class="fo-rim fo-rim2 /g, 'transform="translate(' + n1(css.rim[0] * 1.9) + ' ' + n1(css.rim[1] * 1.9) + ')" class="fo-rim fo-rim2 ')
+            .replace(/class="fo-rim foc/g, 'transform="translate(' + css.rim[0] + ' ' + css.rim[1] + ')" class="fo-rim foc');
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" class="' + scopeCls + '" width="' + pw + '" height="' + ph + '" viewBox="0 0 ' + sc.W + ' ' + sc.H + '"><style>' + css.css + '</style>' + body + '</svg>';
+        return new Promise((res, rej) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const cv = document.createElement('canvas');
+                    cv.width = pw; cv.height = ph;
+                    cv.getContext('2d').drawImage(img, 0, 0, pw, ph);
+                    if (cv.toBlob) cv.toBlob((b) => (b ? res(b) : rej(new Error('Forest: empty picture'))), 'image/png');
+                    else { const u = cv.toDataURL('image/png'), bin = atob(u.split(',')[1]), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i); res(new Blob([arr], { type: 'image/png' })); }
+                } catch (e) { rej(e); }
+            };
+            img.onerror = () => rej(new Error('Forest: could not draw the picture'));
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        });
+    }
+
+    function onClick(ev) {
+        if (!o.onTap || !scene) return;
+        const rc = host.getBoundingClientRect();
+        if (!rc.width || !rc.height) return;
+        const x = (ev.clientX - rc.left) * W / rc.width, y = (ev.clientY - rc.top) * H / rc.height, all = scene.hits.concat(faunaHits);
+        let best = null;
+        for (let i = 0; i < all.length; i++) {
+            const h = all[i];
+            if (h.only && shown.indexOf(h.only) < 0) continue;
+            if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1 && (!best || h.z > best.z)) best = h;
+        }
+        if (best) o.onTap({ type: best.type, key: best.key });
+        else if (y < scene.skyY) o.onTap({ type: 'sky', key: null });
+    }
+    function onVis() { applyMotion(); }
+    function onResize() {
+        clearTimeout(resizeT);
+        resizeT = setTimeout(() => { if (alive && host.clientWidth && host.clientHeight) update(); }, 140);
+    }
+    host.addEventListener('click', onClick);
+    document.addEventListener('visibilitychange', onVis);
+    if (mq) { if (mq.addEventListener) mq.addEventListener('change', onVis); else if (mq.addListener) mq.addListener(onVis); }
+    const ro = window.ResizeObserver ? new ResizeObserver(onResize) : null;
+    if (ro) ro.observe(host); else window.addEventListener('resize', onResize);
+    const io = window.IntersectionObserver ? new IntersectionObserver((en) => { seen = en[en.length - 1].isIntersecting; applyMotion(); }) : null;
+    if (io) io.observe(host);
+
+    const ctl = {
+        el: host, palette: null, update, grow, toPNG,
+        /* numbers for tests and tuning */
+        stats: () => ({ elements: host.getElementsByTagName('*').length, builds, geomMs, buildMs, width: W, height: H, part, shown: shown.slice(), motion: motion() }),
+        hitAt: (x, y) => { let b = null; scene.hits.concat(faunaHits).forEach((h) => { if (!(h.only && shown.indexOf(h.only) < 0) && x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1 && (!b || h.z > b.z)) b = h; }); return b ? { type: b.type, key: b.key } : null; },
+        destroy() {
+            if (!alive) return;
+            alive = false; endGrow(); clearTimeout(resizeT);
+            host.removeEventListener('click', onClick);
+            document.removeEventListener('visibilitychange', onVis);
+            if (mq) { if (mq.removeEventListener) mq.removeEventListener('change', onVis); else if (mq.removeListener) mq.removeListener(onVis); }
+            if (ro) ro.disconnect(); else window.removeEventListener('resize', onResize);
+            if (io) io.disconnect();
+            host.textContent = '';
+            host.classList.remove('fo-scene', scopeCls, 'fo-m-full', 'fo-m-reduced', 'fo-m-off', 'fo-paused');
+        }
+    };
+    measure(); build();
+    return ctl;
+}
+
+return { mount, version: VERSION, species: SPECIES, animals: ANIMALS, oakStages: OAK_STAGES, skyFromHour: (h) => skyOf({ hour: h }) };
 })();

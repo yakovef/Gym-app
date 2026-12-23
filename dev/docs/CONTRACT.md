@@ -1,65 +1,64 @@
-# Gym Log v2 — Build Contract (READ FULLY BEFORE WRITING CODE)
+# Gym Log v3 "forest" — Build Contract (READ FULLY BEFORE WRITING CODE)
 
-We are rebuilding a phone-first gym tracker as ONE self-contained HTML file (the owner opens it on
-an iPhone/Android; it's also meant to be good enough for paying customers). Bar: looks and feels like a
-top App Store fitness app (Strong / Hevy level polish), zero console errors, never loses data.
+Gym Log is ONE self-contained HTML file that its owner opens on a phone (GitHub Pages link, added to the home screen).
+v3 rebuilds the look and the structure around a living forest. Read `docs/DESIGN.md` next: it holds the design language,
+the screen map and your work package. Bar: it should look and feel like a top App Store app, with zero console errors,
+and it must never lose data.
 
-Build dir (BUILD): `/tmp/claude-0/-home-user-Gym-app/714e44ba-5d8a-563f-8e13-ecfd0f9681e4/scratchpad/build`
-- `SPEC.md` — product spec (draft). Decisions below OVERRIDE it where they differ.
-- `ORIGINAL.html` — the app being upgraded (all its behaviours must survive somewhere).
-- `parts/` — source fragments. `python3 build.py` concatenates them into `dist/index.html`.
-  - `00-head.html`, `10-core.css`, `20-shell.html`, `30-core.js`, `99-boot.js` — SHARED CORE (read-only for you)
-  - `31-data.js` — exercise library + programs (owned by the DATA agent)
-  - `4N-<module>.js` + `4N-<module>.css` — one feature module each (owned by one agent each)
-- `tools/harness.mjs` — Playwright helper; `tools/seeds/{demo,legacy,fresh}.json` — test data.
+Who it is for: one person, the owner. An intermediate lifter on a 4-day split who trains at a gym and sometimes at home
+with a pull-up bar and 8 / 12 / 16 kg dumbbells. English only. Phone only (360–430 px wide).
 
-## Decisions that override SPEC.md
-- CUT: nutrition tracking, BMI/TDEE, interval/Tabata/stopwatch tools, muscle "recovery" body-map SVG.
-- Tools kept: plate calculator (drawn plates), 1RM calculator + % table, warm-up calculator.
-- Achievements: ~14 meaningful ones, revealed on the finish summary / profile — never modal chains mid-workout.
-- Programs: 6 vetted presets (see DATA). Plan modes: `week` (fixed weekdays) and `rotation` (in order).
-- "Up next" = `Plan.upNext()` (first routine not yet done this week, or next in rotation).
-- Rest-day "bonus" routines are normal routines with `light:true`; their sessions have `bonus:true` and do not
-  count toward the weekly target unless `S.settings.bonusCounts`.
-- Finish flow: the session is SAVED FIRST, then ONE summary screen where rating / "what improved" chips /
-  notes / share are optional edits that patch the saved session.
-- Data safety: backup nudges, export via share sheet (Files.save), import with preview + Merge/Replace,
-  auto snapshot before import/reset, `navigator.storage.persist()` after the first finished workout.
+Working directory (DEV): `/home/user/Gym-app/dev`
+- `parts/` — source fragments; `python3 build.py --channel preview --out dist/next.html` joins them into one file.
+  - shared core (read-only for module agents): `00-head.html`, `05-font.css`, `09-tokens.css`, `10-core.css`, `20-shell.html`,
+    `30-core.js`, `31-data.js`, `32-pwa.js`, `33-sun.js`, `34-forest.*`, `35-bodymap*`, `36-grove.js`, `99-boot.js`
+  - `4N-<module>.js` + `4N-<module>.css` — one feature module each, owned by one agent each
+- `tools/harness.mjs` — Playwright helper; `tools/seeds/{demo,legacy,fresh}.json` — test data
+- `dist/`, `shots/` — generated, git-ignored
+- The LIVE app is `/home/user/Gym-app/index.html`. NEVER touch it. v3 ships as a separate preview file.
 
-## HARD RULES (violations break the app for everyone)
-1. Your JS file must be wrapped in an IIFE: `(() => { 'use strict'; ... })();` — no top-level declarations
-   (the DATA file is the only exception: it declares `const MUSCLES, EQUIP, EXERCISES, PROGRAMS`).
-2. Export only via: `Router.register(...)`, `Act.on({...})`, `Object.assign(<Interface>, {...})` for the
-   interfaces you own, `App._afterBoot.push(fn)`, `Store.on(fn)`.
-3. Prefix every action name, CSS class, element id and route-private thing with your module prefix
-   (home `hm`, workout `wk`, summary `su`, train `tr`, history `hi`, progress `pg`, profile `pf`).
-   Action names: `'wk:addSet'`. CSS: `.wk-set-row`. Never restyle core classes globally
-   (scope overrides under your own class, e.g. `.wk-card .btn{}`).
-4. Do NOT edit shared files (`00-head.html`, `10-core.css`, `20-shell.html`, `30-core.js`, `99-boot.js`) or any
-   other agent's files. If core has a bug or missing piece, work around it inside your module and REPORT it.
+## Product decisions (v3)
+- Three tabs: Forest (home) · Train · Progress. "Me" (profile, settings, backup) opens from the forest's corner.
+  History is the "Log" face of Progress. Fewer screens: prefer a section or a sheet over a new route.
+- The forest is the first screen: the scene on top, today's workout and ONE start button under it.
+- The look follows the sun (four phases). Every screen must look right in all four.
+- Rewards are light: an oak that grows with every workout (10 levels), one tree per training week, blossoms for records,
+  ten animals as badges. No pressure, no streak anxiety, nothing dies when the owner rests.
+- Forest language lives on Home, the finish summary and Me. Screens where numbers are entered stay plain, clean and fast.
+- Kept from v2: rest-day "bonus" routines (`light:true`; sessions `bonus:true`), finish flow (the session is SAVED FIRST, then
+  one summary screen whose edits patch the saved session), data safety (backup nudges, export, import with preview and
+  Merge/Replace, automatic snapshot before import/reset), plate / 1RM / warm-up tools, 6 program presets.
+- Every existing feature and every stored field keeps working. Old route names keep working.
+
+## HARD RULES (violations break the app)
+1. Your JS file is one IIFE: `(() => { 'use strict'; ... })();` — no top-level declarations.
+2. Export only via `Router.register(...)`, `Act.on({...})`, `Object.assign(<Interface>, {...})` for interfaces you own,
+   `App._afterBoot.push(fn)`, `Store.on(fn)`, `Theme.on(fn)`.
+3. Prefix every action name, CSS class, element id with your module prefix (home `hm`, workout `wk`, summary `su`, train `tr`,
+   builder `bd`, history `hi`, progress `pg`, insights `ins`, profile/me `pf`). Never restyle core classes globally; scope
+   overrides under your own class.
+4. Do NOT edit shared core files or another agent's files. If core has a bug or lacks something, work around it inside
+   your module and REPORT it (exact function + problem).
 5. Never use `alert()/confirm()/prompt()` — use `UI.confirm/UI.prompt/UI.choose/UI.sheet/UI.toast`.
-6. No external requests (no CDN, fonts, images). Inline SVG only (use `ic(name)` icons; add your own
-   inline SVG in your module if needed). The only allowed outbound link: a YouTube *search* URL on the
-   exercise how-to (opens in a new tab, user-initiated).
-7. Escape every user/data string inserted into HTML with `esc()`. Use `attrs({...})` for data-* attributes.
-8. Dates: always local `'YYYY-MM-DD'` keys via `D.*` — never `toISOString().slice(0,10)`.
-9. Weights are stored in **kg** always. Display with `U.fmt(kg)` / `U.num(kg)`; put values into `<input>`
-   with `U.input(kg)` (no grouping separators!) and read them back with `U.toKg(el.value)`. Distances in km
-   (`U.distDisp/U.distToKm`), lengths in cm (`U.lenDisp/U.lenToCm`). Parse numbers with `parseNum()`
-   (accepts "62,5"). Number inputs: `type="text" inputmode="decimal"` (weights) or `inputmode="numeric"`
-   (reps), font-size ≥ 16px (prevents iOS zoom).
-10. Never re-render a whole screen while the user is typing in it (focus/keyboard would be lost). Update
-    state on `data-input`, patch only the affected DOM. Re-render on blur/explicit actions.
-11. After mutating `S` (persistent data) call `Store.commit()` (bumps cache revision + debounced save).
-    For the active workout (`S.active`) call `Store.saveActiveSoon()` instead (separate storage key).
-12. Every destructive action: `UI.confirm({danger:true})` OR an undo toast
-    (`UI.toast('Deleted', {action:{label:'Undo', fn}})`).
-13. Touch targets ≥ 44px. Layout must work at 360px and 390px widths with no horizontal scroll.
-    Respect safe areas (core handles header/tabbar). Both dark and light themes must look right.
-14. No `console.log` left in shipped code. Zero console errors/warnings during your tests.
-15. Copy tone: short, friendly, confident, plain English ("Start workout", "Nice — new best!").
-    Use sentence case for buttons and titles. Never show "NaN", "undefined", "Infinity", "-0" or empty charts
-    with axes — show a friendly empty state instead.
+6. No external requests (no CDN, fonts, images). Inline SVG only. The only allowed outbound link: a YouTube *search* URL on
+   the exercise how-to (user-initiated, new tab).
+7. Escape every user/data string put into HTML with `esc()`. Use `attrs({...})` for data-* attributes.
+8. Dates: local `'YYYY-MM-DD'` keys via `D.*` — never `toISOString().slice(0,10)`.
+9. Weights are stored in **kg** always. Display with `U.fmt(kg)` / `U.num(kg)`; put values into `<input>` with `U.input(kg)` and
+   read them back with `U.toKg(el.value)`. Distances in km, lengths in cm. Parse numbers with `parseNum()` (accepts "62,5").
+   Number inputs: `type="text" inputmode="decimal"` (weights) or `inputmode="numeric"` (reps), font-size ≥ 16px.
+10. Never re-render a whole screen while the user is typing in it. Update state on `data-input`, patch only the affected DOM.
+11. After changing `S` call `Store.commit()`. For the active workout (`S.active`) call `Store.saveActiveSoon()` instead.
+12. Every destructive action: `UI.confirm({danger:true})` OR an undo toast.
+13. Touch targets ≥ 44px. Layout works at 360px and 390px widths with no horizontal scroll. Respect safe areas.
+14. COLOURS COME FROM TOKENS ONLY (`var(--…)`, see DESIGN.md). No hex/rgb literals in module CSS or inline styles, except
+    `#fff`/`#000` inside an `rgba()` scrim over the forest scene. Routine colours come from `Tpl.color(t)`.
+15. Storage keys: build them from `STORE_KEY` (`STORE_KEY + '.mykey'`). Never write `gymlog.v2…` literally: the preview build must
+    not touch the live app's data.
+16. No `console.log` in shipped code. Zero console errors/warnings during your tests.
+17. Copy: short, calm, plain English, sentence case. Never show "NaN", "undefined", "Infinity", "-0", or an empty chart with
+    axes — show a friendly empty state. No guilt, no exclamation-mark hype.
+18. Keep every feature your module had. If you remove or move something, say where it went in your report.
 
 ## CORE API (all globals; see parts/30-core.js for exact code)
 Utilities: `$(sel,root)`, `$$(sel,root)`, `esc(s)`, `attrs(obj)`, `uid(prefix)`, `clamp`, `isNum`, `roundTo(n,step)`,
@@ -69,9 +68,11 @@ Icon names: home history dumbbell chart user plus minus check x chev-r chev-l ch
 edit copy play pause stop skip timer flame trophy star star-o calendar calendar-check settings download upload share
 search filter scale ruler target medal bolt heart pulse note swap grip info warn sun moon plate calc list layers clock
 refresh link body lock bell sparkle book repeat arrow-up arrow-down arrow-r trend-up trend-down trend-flat sound mute
-phone database palette shield kettlebell grid external clipboard eye pin rocket smile folder logo crown zzz weight.
+phone database palette shield kettlebell grid external clipboard eye pin rocket smile folder logo crown zzz weight
+trees tree pine leaf sprout acorn mountain sunrise sunset paw wand.
 
-Constants: `APP_NAME`, `APP_VERSION`, `LB` (kg per lb), `IS_IOS`, `IS_ANDROID`, `TPL_COLORS` {ember,blue,teal,violet,rose,lime,gold,slate,cyan,pink → hex}, `ACCENTS`.
+Constants: `APP_NAME`, `APP_VERSION`, `LB` (kg per lb), `IS_IOS`, `IS_ANDROID`, `TPL_COLORS` {ember,blue,teal,violet,rose,lime,gold,slate,cyan,pink → hex},
+`CHANNEL` ('live'|'preview'), `STORE_KEY` (never write a literal `gymlog.v2…` key: build keys from `STORE_KEY`), `PHASES`, `THEME_MODES`, `SEASONS`.
 
 Dates `D`: `today()`, `key(date)`, `parse(key)→Date`, `fromTs(ms)`, `add(key,n)`, `diff(a,b)` (a−b days), `dow(key)`,
 `weekStart(key)` (honours settings.weekStart), `monthStart`, `addMonths`, `daysInMonth`, `isToday`, `fmt(key,opts)`,
@@ -86,22 +87,25 @@ Format `F`: `n(x,dec)`, `int`, `compact` (12.3k), `vol(kg)` ("12.3k kg"), `dur(s
 State `S` (alias of `Store.s`) — shape:
 ```
 S.profile  {name, goal:'strength'|'muscle'|'fatloss'|'general', level:'beginner'|'intermediate'|'advanced',
-            where:'gym'|'basic'|'home'|'bodyweight', weeklyTarget, onboarded, createdAt, heightCm, sex, birthYear}
-S.settings {units, theme:'system'|'dark'|'light', accent, restSec, autoRest, sound, vibrate, keepAwake, barKg,
+            where:'gym'|'basic'|'home'|'bodyweight', weeklyTarget, onboarded, createdAt, heightCm, sex, birthYear,
+            homeKit:{pullup:bool, db:[kg…], kb:[kg…], bench:bool, bands:bool}}      ← what exists at home (see Kit)
+S.settings {units, theme:'sun'|'system'|'day'|'golden'|'twilight'|'night', accent:'evergreen'|'spring'|'autumn'|'winter',
+            restSec, autoRest, sound, vibrate, keepAwake, barKg,
             platesKg[], platesLb[], weekStart(0=Sun|1=Mon), showRPE, bonusCounts, progression:'top'|'all'}
 S.customEx {id: exerciseDef}        S.exPrefs {exId: {note, rest(sec), inc(kg)}}
-S.templates [{id, name, color, note, ex:[{exId, sets, lo, hi, rest, note, link, w}], light, prog, created, lastUsed}]
+S.templates [{id, name, color, note, ex:[{exId, sets, lo, hi, rest, note, link, w}], light, place?('home'), prog, created, lastUsed}]
 S.plan     {mode:'week'|'rotation', week:{'0'..'6': tplId}, order:[tplId], name}
-S.sessions [{id, tplId, name, date, start(ms), end(ms|null), dur(sec|null), bonus?, legacyDay?,
+S.sessions [{id, tplId, name, date, start(ms), end(ms|null), dur(sec|null), bonus?, place?('home'; absent = gym), legacyDay?,
             ex:[{exId, note?, link?, sets:[{w(kg), r, t(sec), d(km), k:'n'|'w'|'d'|'f', rpe?}]}],
             notes, rating(0-5), improved:[strings], bw?(kg)}]   — only completed sets are stored
 S.body     [{date, w(kg), bf(%), m:{waist,chest,arms,thighs,hips,neck,shoulders,calves (cm)}}]
 S.goals    [{id, type:'lift'|'bw'|'freq', exId, target(kg|count), reps, created, doneAt}]
 S.pinned   [exId]   S.achievements {id: ts}
-S.active   (in-progress workout, persisted separately) {id, tplId, name, start(ms), date, editingId, notes, touched(ms),
+S.active   (in-progress workout, persisted separately) {id, tplId, name, start(ms), date, editingId, notes, touched(ms), place?('home'),
             restEnd(ms|null), restTotal(sec), restKey, ex:[{key, exId, note, rest, lo, hi, link,
             sets:[{id, w, r, t, d, k, rpe, done, at(ms when checked), edited?}]}]}
-S.meta     {created, lastBackup, migrated, dismissed:{}, tips:{}, errors[], lastOpen, installDismissed}
+S.meta     {created, lastBackup, migrated, dismissed:{}, tips:{}, errors[], lastOpen, installDismissed, schema:3, forestSeed,
+            preview:{copiedAt, sessions}|null}
 ```
 Set kinds `k`: 'n' normal, 'w' warm-up (excluded from PRs/volume stats/progression), 'd' drop set, 'f' failure.
 Exercise types `t`: 'wr' weight×reps, 'bw' bodyweight reps (w = added kg, negative = assisted), 't' timed hold (t sec),
@@ -109,7 +113,7 @@ Exercise types `t`: 'wr' weight×reps, 'bw' bodyweight reps (w = added kg, negat
 
 Store: `Store.commit()`, `Store.saveActiveSoon()`, `Store.flush()`, `Store.flushActive()`, `Store.on(fn)`,
 `Store.snapshot(reason)`, `Store.getSnapshot()`, `Store.restoreSnapshot()`, `Store.replace(state)`, `Store.usageBytes()`,
-`Store.persist()`, `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
+`Store.persist()`, `Store.recopyLive()` → bool and `Store.liveInfo()` → `{sessions, newer}|null` (preview channel only), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
 Error with friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added}`, `Store.storageOk`, `defaultState()`.
 
 Exercises `Ex`: `get(id)` (never null; `.missing` if unknown), `exists(id)`, `name(id)`, `type(id)`, `all()`,
@@ -139,13 +143,18 @@ Routines `Tpl`: `get(id)`, `all()`, `color(t)` → hex, `create(name, ex, extra)
 
 Router: `Router.register(name, {tab:'home'|'history'|'train'|'progress'|'profile'|null, full:bool, render(params)→html,
 mount(rootEl, params)?, unmount()?})`, `Router.go(name, params)`, `Router.replace(name, params)`, `Router.back()`,
-`Router.tab(t)`, `Router.refresh()` (re-render current, keeps scroll), `Router.cur()` → `{name, params}`.
+`Router.tab(t, params?)` (t = a key of TAB_ROOTS: home, train, progress, history, profile), `Router.refresh()` (re-render
+current, keeps scroll), `Router.cur()` → `{name, params}`, `Router.overlays()`.
+THREE TABS are visible: Forest (`home`), Train (`train`), Progress (`progress`). `history` is a face of Progress ("Log") and
+`profile` ("Me") is opened from the forest; both stay tab roots. `TAB_SHOWN` decides which tab lights up.
+`UI.hub('progress', key, localAct?)` renders the one strip "Overview · Lifts · Body · Log" (`HUBS.progress`); every face shows it
+under its large title inside `<div class="pg-segbar">…</div>`.
 `full:true` hides the tab bar (use for the active workout, editors, onboarding, summary). `hideResume:true` hides the
 core "workout in progress" bar on that route (home uses it because it shows its own Continue card).
 Data freshness: a tab root that shows data changed by sheets/other flows may subscribe
 `Store.on(() => { if(Router.cur().name === 'home' && !Router.overlays().length) Router.refresh(); })` — never refresh while
 the user is typing in that screen.
-Generic actions: `nav:back`, `nav:tab` (data-tab), `nav:go` (data-to, data-id, data-p='{"json":1}'), `ui:close`
+Generic actions: `nav:back`, `nav:tab` (data-tab), `nav:hub` (data-area, data-k), `nav:go` (data-to, data-id, data-p='{"json":1}'), `ui:close`
 (closes the overlay containing the element), `ex:open` (data-id → exercise detail), `app:resume`.
 
 Actions: `Act.on({'xx:name': (el, ev) => {}})`; markup `data-act` (click), `data-input` (input event),
@@ -170,13 +179,18 @@ Charts (SVG strings, tooltips automatic): `Chart.line(pts[{x,y,tip}], {h, yFmt, 
 `Chart.donut(segs[{v,color}], {size, stroke, center})`, `Chart.spark(values, {w,h,color})`,
 `Chart.heat(counts{date:n}, {weeks, act, bonus:Set})` (cells get data-act/data-date when tappable).
 Misc: `Fx.beep('tick'|'done'|'success'|'tap')`, `Fx.vibe(pattern)`, `Fx.flash()`, `Fx.canVibrate()`, `Tick.on(fn)/off(fn)` (1 s),
-`Wake.on()/off()`, `Theme.apply()`, `Kbd.open`, `Files.save(name, mime, content)`, `Files.download`, `Files.copy(text)`,
+`Wake.on()/off()`, `Kbd.open`, `Files.save(name, mime, content)`, `Files.download`, `Files.copy(text)`,
 `Files.shareText(text)`, `Files.pickText(accept)` → text|null, `Backup.run()`, `Backup.copy()`, `Backup.daysSince()`, `Backup.due()`,
 `Install.standalone()`, `Install.isFile()`, `Install.canPrompt()`, `Install.guide()`.
 
 Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
-- `Workout` (owner: workout) — `isActive()`, `start(opts)` opts `{tplId}` | `{empty:true}` | `{fromSession:id}` | `{date:'YYYY-MM-DD'}`
-  (log a past workout; may combine with tplId), `resume()`, `discard()`, `edit(sessionId)`, `elapsed()`.
+- `Workout` (owner: workout) — `isActive()`, `start(opts)` opts `{tplId}` | `{empty:true}` | `{fromSession:id}` |
+  `{custom:{name, ex:[{exId, sets, lo, hi, rest, note}], light?, place?}}` (a one-off workout; nothing is saved as a routine), plus
+  optional `{date:'YYYY-MM-DD'}` (log a past day) and `{place:'home'|'gym'}`; `resume()`, `discard()`, `edit(sessionId)`, `elapsed()`.
+- `Builder` (owner: builder) — `open(preset?)` shows the workout builder, `build(opts)` → `{name, place, minutes, ex:[rows]}|null`,
+  `homeVersion(tplId)` → same shape (the routine rebuilt for the home kit).
+- `Insights` (owner: insights) — `plateau(exId)` → `{weeks, msg, tip}|null`, `list(n)` → `[{id, icon, title, text, act, data}]`,
+  `month(monthKey)` → recap object|null. All must be safe on an empty log.
 - `ExUI` (owner: train) — `pick({title, multi, exclude, m})` → Promise<[exIds]>, `open(exId)` (default: go to 'exercise'),
   `editCustom(id|null, preset)` → Promise<id|null>.
 - `Tools` (owner: profile) — `plates(kg)` opens plate-calculator sheet, `warmup(exId, kg)` → `[{w, r, k:'w'}]`, `oneRM()`.
@@ -192,47 +206,78 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   everything from the saved session (`Calc.getSession(id)`), PRs from `Calc.prMap().bySession[id]`, achievements from
   `Ach.defs` by id. Summary edits patch the saved session + `Store.commit()`.
 
-## DESIGN SYSTEM (use these classes; read parts/10-core.css)
-Screens: tab roots start with `UI.largeTitle(...)`; sub-pages with `UI.hdr({title, back:true, actions})`. Content is
-already inside `#view` (max-width 640, 16px gutters). Sections: `<div class="section">` + `UI.sectionHd(...)`.
-Surfaces: `.card` (`.card.tap` pressable, `.card-title`), `.hero-card` (accent-glow hero), `.list` + `UI.row()` rows,
-`.list-hd` (group header), `.stat-grid`/`.stat-grid.three` + `UI.stat`, `.mini-stats`, `.chips`, `.seg`, `.tag(.accent|.success|.warn|.danger|.info)`.
-Buttons: `.btn` + `.primary|.tinted|.ghost|.outline|.danger|.success` + `.block|.lg|.sm|.xs`; `.btn-row`; `.icon-btn(.sm|.filled|.accent)`; `.link-btn`.
-Inputs: `.field` > `label` + `.input` (+ `.hint`), `.input-suffix` (`<span>kg</span>`), `.search`, `.stepper`, `.switch` via UI.switch.
+### New in v3 (core, read the code for details)
+Theme (`parts/30-core.js`): the look follows the real sun. `Theme.phase` ('night'|'twilight'|'golden'|'day'; day and golden are
+light, twilight and night are dark), `Theme.on(fn(phase))`, `Theme.apply({fade, force})`, `Theme.sky(now?)` →
+`{alt, night, warm, stars, sunX, sunY, moonX, moonY, moonLit, moonWaxing, …}`, `Theme.nextSun()` → `{name:'sunrise'|'sunset', at:Date}`,
+`Theme.place()` → `{lat, lng, source, label}` (from the time zone; no location permission). `<html>` carries `data-phase`,
+`data-theme` (light|dark) and `data-accent` (the season). `Sun` (`33-sun.js`) holds the astronomy.
+
+Forest (`34-forest.js`, the scene engine): `const c = Forest.mount(hostEl, opts)`; `c.update(partial)`, `c.grow(weekKey, from, to)`
+(Promise, ~1.2 s), `c.palette`, `c.toPNG(w, h)` (Promise<Blob>), `c.destroy()`. Get `opts` from `Grove.opts({onTap})`.
+
+Grove (`36-grove.js`, training read as a forest; pure reads): `Grove.level()` → `{n:0..9, name, at, points, workouts, progress:0..1,
+next:{n, name, at}|null, toNext}`, `Grove.weeks(max)`, `Grove.week(weekStartKey)` → `{key, end, count, light, target, prs, stage:0..4,
+stageName, current, sessions[]}`, `Grove.animals()` → 10 × `{id, badge, name, title, desc, unlocked:ts|null}`, `Grove.wildlife()`,
+`Grove.growth(sessionId)` → what that workout changed: `{weekKey, fromStage, toStage, grew, full, levelBefore, levelAfter, levelUp}`
+(levels shaped like `Grove.level()`),
+`Grove.opts(extra)`, `Grove.LEVELS`, `Grove.ANIMALS`, `Grove.STAGE_NAMES`. Rules: nothing ever shrinks or dies; a week without
+training simply has no tree. Animals are the badges: `S.achievements[badgeId] = ts` (ids: first_workout, workouts_10,
+perfect_week, streak_4, prs_25, home_5, workouts_50, workouts_100, streak_12, workouts_250).
+
+Kit (`30-core.js`, what can be done and loaded where): `Kit.home()`, `Kit.label()` ("Pull-up bar · dumbbells 8, 12, 16 kg"),
+`Kit.canDo(exId, place)`, `Kit.weights(exId, place)` → kg list | null (null = any weight), `Kit.step(exId, w, ±1, place)`,
+`Kit.fit(exId, w, place)`, `Kit.suggest(exId, lo, hi, place, before, exclude)` (Calc.suggest that only uses weights that exist
+there). `place` is `'home'` or anything else (= gym).
+
+BodyMap (`35-bodymap.js`): `BodyMap.svg(values{muscleId: 0..1}, {view:'both'|'front'|'back', h, act, sel, label, cls})` → html,
+`BodyMap.legend(lo, hi)`, `BodyMap.level(v)`, `BodyMap.muscles` (13 ids), `BodyMap.has(id)`.
+
+## DESIGN SYSTEM
+See `docs/DESIGN.md` for the language (tokens, type, shape, motion, copy). Classes (read `parts/10-core.css`):
+Screens: tab roots start with `UI.largeTitle(...)`; sub-pages with `UI.hdr({title, back:true, actions})`. Content is already
+inside `#view` (max-width 640, 16px gutters). Sections: `<div class="section">` + `UI.sectionHd(...)`.
+Surfaces: `.card` (`.card.tap`, `.card-title`), `.hero-card`, `.list` + `UI.row()`, `.list-hd`, `.stat-grid`/`.stat-grid.three` +
+`UI.stat`, `.mini-stats`, `.chips`, `.seg`, `.tag(.accent|.success|.warn|.danger|.info)`.
+Buttons (pills): `.btn` + `.primary|.tinted|.ghost|.outline|.danger|.success` + `.block|.lg|.sm|.xs`; `.btn-row`;
+`.icon-btn(.sm|.filled|.accent)`; `.link-btn`.
+Inputs: `.field` > `label` + `.input` (+ `.hint`), `.input-suffix`, `.search`, `.stepper`, `.switch` via UI.switch.
 Text helpers: `.muted .faint .accent .success .danger .warn .small .xsmall .large .bold .semibold .heavy .num .mono .ellipsis .center`.
-Layout helpers: `.row-flex .between .stack .stack-sm .wrap .grow .mt-1..6 .mb-1..4 .divider`. Animations: `.rise` (+ `style="--i:N"` stagger).
-Tokens: `--bg --surface --surface-2 --surface-3 --border --border-2 --text --text-2 --text-3 --accent --accent-2 --accent-ink
---accent-soft --accent-grad --success --warn --danger --info --gold --c1..--c6 --r-sm..--r-xl --shadow-1..3`.
-Use `var(--accent-ink)` for accent-colored TEXT (contrast-safe), `var(--accent)` for fills. Numbers: add `.num`.
-Visual language: calm dark graphite surfaces, one vivid accent, generous spacing, 18px card radius, bold numerals,
-subtle motion. Prefer fewer, better elements over clutter. Every screen needs a polished empty state.
+Layout helpers: `.row-flex .between .stack .stack-sm .wrap .grow .mt-1..6 .mb-1..4 .divider`. Animations: `.rise` (+ `style="--i:N"`).
 
 ## MODULE OWNERSHIP
 | Module | Files | Routes | Interfaces |
 |---|---|---|---|
-| DATA | 31-data.js | — | MUSCLES, EQUIP, EXERCISES, PROGRAMS |
-| HOME (hm) | 40-home.js/.css | home | — |
+| core (lead) | 00–36, 99 | — | everything in CORE API |
+| HOME (hm) (lead) | 40-home.js/.css | home | — |
 | WORKOUT (wk) | 41-workout.js/.css | workout (full) | Workout |
-| SUMMARY (su) | 46-summary.js/.css | summary (full) | ShareCard |
 | TRAIN (tr) | 42-train.js/.css | train, routine, routine-edit (full), plan, programs, program, library | ExUI |
-| HISTORY (hi) | 43-history.js/.css | history (params: {date?}), session | HistoryUI |
+| BUILDER (bd) | 47-builder.js/.css | — (a sheet / full sheet) | Builder |
+| HISTORY (hi) | 43-history.js/.css | history (params {date?}), session | HistoryUI |
 | PROGRESS (pg) | 44-progress.js/.css | progress (params {seg}), exercise, records, body, muscles | BodyUI |
-| PROFILE (pf) | 45-profile.js/.css | profile, settings, data, tools, achievements, goals, onboarding (full), about | Tools, Ach |
+| INSIGHTS (ins) | 48-insights.js/.css | — | Insights |
+| ME (pf) | 45-profile.js/.css | profile, settings, data, tools, achievements, goals, onboarding (full), about | Tools, Ach |
+| SUMMARY (su) | 46-summary.js/.css | summary (full) | ShareCard |
 
 ## TESTING (mandatory before you finish)
-- Build only core + your module to your own file:
-  `cd BUILD && python3 build.py --only 4N-yourmodule --out dist/yourmodule.html`
-  (the build also runs `node --check` on every JS part — fix any syntax error in yours).
-- Write your test script(s) in `BUILD/tools/test-<module>.mjs` using `tools/harness.mjs`:
-  `const t = await open({seed:'demo', file:'dist/yourmodule.html'}); ... await t.shot('<module>-<name>'); console.log(t.errors);`
-  Seeds: `demo` (≈3 months of migrated history, body log, goals; profile "Alex"), `legacy` (raw ORIGINAL-app
-  localStorage → exercises the migration), `fresh` (brand-new user, empty states).
-  Drive your screens with `await t.eval(() => Router.go('...'))` and real clicks (`t.page.click('[data-act="..."]')`).
-- Screenshot every screen/state you own at 390×844 (dark) AND light theme (`{theme:'light'}` + set `S.settings.theme='light'; Theme.apply()`),
-  plus one at 360×740. LOOK at the PNGs with the Read tool and fix anything ugly, cramped, overflowing or misaligned.
-- `t.errors` must be empty for every scenario.
-- Interfaces owned by other modules are stubs in your isolated build; that's expected.
+- Build core + your module(s) to your own file:
+  `cd /home/user/Gym-app/dev && python3 build.py --channel preview --only 4N-yourmodule --out dist/yourmodule.html`
+  (`--only` takes a comma-separated list; the build runs `node --check` on every JS part). The FULL app is
+  `python3 build.py --channel preview --out dist/<yourname>-full.html` — use your own output name, never `dist/next.html`
+  or `dist/index.html` (other agents build at the same time).
+- Write your test script(s) as `tools/test-<module>.mjs` using `tools/harness.mjs`:
+  `const t = await open({seed:'demo', file:'dist/yourmodule.html', tz:'Asia/Jerusalem', now:'2026-12-23T12:00:00+02:00'});`
+  `await t.eval(() => Router.go('…')); await t.page.click('[data-act="…"]'); await t.shot('<module>/<name>'); console.log(t.errors);`
+  Seeds: `demo` (≈3 months of history, body log, goals; profile "Alex"), `legacy` (the v1 app's raw storage → migration),
+  `fresh` (brand-new user). Always pass `tz` and `now` so results do not depend on the clock.
+- Lock a phase for screenshots: `await t.eval(() => { S.settings.theme = 'night'; Theme.apply({force:true}); })`
+  (`'day' | 'golden' | 'twilight' | 'night'`). Screenshot every screen/state you own in `day` AND `night` at 390×844, your main
+  screens also in `golden` and `twilight`, and one at 360×740. LOOK at the PNGs with the Read tool (make a contact sheet with
+  `python3 tools/sheet.py shots/<dir> --cols 4`) and fix anything ugly, cramped, overflowing, low-contrast or misaligned.
+- `t.errors` must be empty for every scenario. Interfaces owned by other modules are stubs in an `--only` build.
+- Save your work to disk continuously (small, complete edits; the build must pass after each step). If you are interrupted,
+  whatever is on disk must still build.
 
 ## WHAT TO RETURN
-A short report: files written, routes/actions/interfaces implemented, test scripts + screenshots produced,
-known limitations, and any CORE issues/requests (exact function + problem) — do not fix core yourself.
+A short report: files written, what changed for the user, routes/actions/interfaces, test scripts and screenshot folders,
+known limitations, and any CORE issues/requests (exact function + problem). Do not fix core yourself.

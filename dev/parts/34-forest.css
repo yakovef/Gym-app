@@ -1,0 +1,79 @@
+/* ===== Forest scene engine (34-forest.js) =====
+   The host gets .fo-scene. Colours and time-dependent opacities come from a <style> the engine
+   writes into the host; this file only holds layout and motion. Every animation moves transform
+   or opacity only, runs on its own small layer, and stops when .fo-paused is set. */
+.fo-scene{
+  position:relative;display:block;overflow:hidden;width:100%;
+  height:58vh;height:58svh;min-height:300px;max-height:620px;
+  contain:layout paint style;isolation:isolate;
+  background:#0b1f1a;
+  -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;
+  touch-action:pan-y;
+}
+.fo-stage{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
+.fo-stage svg,.fo-stage .fo-g{position:absolute;display:block;pointer-events:none;}
+.fo-stage svg{overflow:hidden;}
+.fo-fauna-l{overflow:visible;}
+
+/* ---- motion: full ---- */
+@keyframes fo-drift{from{transform:translate3d(-6.5%,0,0)}to{transform:translate3d(6.5%,0,0)}}
+@keyframes fo-sway{0%,100%{transform:rotate(-.5deg)}50%{transform:rotate(.62deg)}}
+@keyframes fo-fern{0%,100%{transform:rotate(-.7deg)}50%{transform:rotate(.9deg)}}
+@keyframes fo-twinkle{0%,100%{opacity:.2}50%{opacity:1}}
+@keyframes fo-wander{
+  0%,100%{transform:translate3d(0,0,0)}
+  25%{transform:translate3d(var(--ax),var(--ay),0)}
+  50%{transform:translate3d(var(--bx),var(--by),0)}
+  75%{transform:translate3d(var(--cx),var(--cy),0)}
+}
+@keyframes fo-blink{0%,100%{opacity:.06}12%{opacity:1}30%{opacity:.85}46%{opacity:.08}62%{opacity:.9}80%{opacity:.14}}
+@keyframes fo-fly{
+  0%{transform:translate3d(var(--x0),0,0)}
+  34%,100%{transform:translate3d(var(--x1),var(--y1),0)}
+}
+@keyframes fo-flap{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.25)}}
+@keyframes fo-fall{
+  0%{transform:translate3d(0,0,0) rotate(0deg);opacity:0}
+  4%{opacity:.95}
+  20%{transform:translate3d(calc(var(--lx)*.9),calc(var(--ly)*.45),0) rotate(150deg)}
+  38%{opacity:.95}
+  42%,100%{transform:translate3d(calc(var(--lx)*.35),var(--ly),0) rotate(330deg);opacity:0}
+}
+@keyframes fo-soar{
+  0%,100%{transform:translate3d(0,0,0) rotate(-4deg)}
+  50%{transform:translate3d(var(--ex),var(--ey),0) rotate(5deg)}
+}
+@keyframes fo-grow-new{
+  0%{transform:scale(var(--g0,.1));opacity:0}
+  10%{opacity:1}
+  62%{transform:scale(1.06)}
+  82%{transform:scale(.985)}
+  100%{transform:scale(1);opacity:1}
+}
+@keyframes fo-grow-old{0%{opacity:1}60%,100%{opacity:0}}
+@keyframes fo-grow-ring{0%{transform:scale(.25);opacity:0}22%{opacity:.75}100%{transform:scale(1.25);opacity:0}}
+
+.fo-m-full .fo-mist-a{animation:fo-drift 84s ease-in-out -20s infinite alternate;}
+.fo-m-full .fo-mist-b{animation:fo-drift 62s ease-in-out -41s infinite alternate-reverse;}
+.fo-m-full .fo-mist-c{animation:fo-drift 73s ease-in-out -9s infinite alternate;}
+.fo-m-full .fo-sway{animation:fo-sway 7s ease-in-out infinite;}
+.fo-m-full .fo-fern-l{transform-origin:12% 100%;animation:fo-fern 6.2s ease-in-out infinite;}
+.fo-m-full .fo-fern-r{transform-origin:88% 100%;animation:fo-fern 7.4s ease-in-out -3s infinite;}
+.fo-m-full .fo-tw{animation:fo-twinkle 4s ease-in-out infinite;}
+.fo-m-full .fo-ff{animation:fo-wander 14s ease-in-out infinite;}
+.fo-m-full .fo-ffi{animation:fo-blink 4.6s ease-in-out infinite;}
+.fo-m-full .fo-flock{animation:fo-fly 58s linear -8s infinite;}
+.fo-m-full .fo-bird{transform-origin:50% 62%;animation:fo-flap .62s ease-in-out infinite;}
+.fo-m-full .fo-leaf{animation:fo-fall 15s linear infinite;}
+.fo-m-full .fo-eagle{animation:fo-soar 46s ease-in-out infinite;}
+.fo-leaf{opacity:0;}
+.fo-grow-new{animation:fo-grow-new 1.2s cubic-bezier(.3,.7,.3,1) both;}
+.fo-grow-old{animation:fo-grow-old 1.2s ease-out both;}
+.fo-grow-ring{animation:fo-grow-ring 1.2s ease-out both;}
+
+/* ---- motion: reduced = a still picture, at most a slow mist ---- */
+.fo-m-reduced .fo-mist-a{animation:fo-drift 150s ease-in-out -40s infinite alternate;}
+.fo-m-reduced .fo-mist-b{animation:fo-drift 130s ease-in-out -70s infinite alternate-reverse;}
+
+/* ---- nothing moves while the page is hidden or the scene is off screen ---- */
+.fo-paused .fo-stage *{animation-play-state:paused !important;}
