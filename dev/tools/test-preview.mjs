@@ -5,6 +5,9 @@
 // Needs: python3 build.py --channel preview --out dist/next.html && python3 build.py --out dist/index.html
 import { open } from './harness.mjs';
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+// Usage: node tools/test-preview.mjs [--file dist/next.html] [--live dist/index.html]   (a preview build and a live build of the same parts)
+const argv = process.argv, argOf = (k, d) => { const i = argv.indexOf(k); return i > 0 ? argv[i + 1] : d; };
+const PREVIEW_FILE = argOf('--file', 'dist/next.html'), LIVE_FILE = argOf('--live', 'dist/index.html');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 let fail = 0;
 const ok = (name, cond, info) => { if (!cond) fail++; console.log((cond ? 'ok   ' : 'FAIL ') + name + (info !== undefined ? '  ' + info : '')); };
@@ -17,7 +20,7 @@ const liveSessions = JSON.parse(liveBefore['gymlog.v2']).sessions.length;
 
 // ---- 1. preview works on a copy
 {
-  const t = await open({ seed, file: 'dist/next.html', tz: 'Asia/Jerusalem' });
+  const t = await open({ seed, file: PREVIEW_FILE, tz: 'Asia/Jerusalem' });
   const a = await t.eval(() => ({ channel: CHANNEL, key: STORE_KEY, n: S.sessions.length, preview: S.meta.preview, schema: S.meta.schema, theme: S.settings.theme, season: S.settings.accent, stored: !!localStorage.getItem('gymlog.next'), kit: S.profile.homeKit }));
   ok('preview channel uses its own key', a.channel === 'preview' && a.key === 'gymlog.next' && a.stored, JSON.stringify({ key: a.key }));
   ok('preview starts from a copy of the live data', a.n === liveSessions && a.preview && a.preview.sessions === liveSessions, `${a.n} of ${liveSessions} workouts`);
@@ -42,7 +45,7 @@ const liveSessions = JSON.parse(liveBefore['gymlog.v2']).sessions.length;
 }
 // ---- 2. live build opens the data in place
 {
-  const t = await open({ seed, file: 'dist/index.html', tz: 'Asia/Jerusalem' });
+  const t = await open({ seed, file: LIVE_FILE, tz: 'Asia/Jerusalem' });
   const a = await t.eval(() => ({ channel: CHANNEL, key: STORE_KEY, n: S.sessions.length, schema: S.meta.schema, theme: S.settings.theme, next: localStorage.getItem('gymlog.next'), preview: S.meta.preview }));
   ok('live build reads the existing data in place', a.channel === 'live' && a.key === 'gymlog.v2' && a.n === liveSessions && a.next === null && a.preview === null, `${a.n} workouts`);
   ok('live data is migrated to schema 3 and follows the sun', a.schema === 3 && a.theme === 'sun');
@@ -51,7 +54,7 @@ const liveSessions = JSON.parse(liveBefore['gymlog.v2']).sessions.length;
 }
 // ---- 3. the look follows the sun (Jerusalem, 23 Dec 2026: sunrise 06:36, sunset 16:40 local = UTC+2)
 for (const [local, phase, scheme] of [['02:00', 'night', 'dark'], ['06:20', 'twilight', 'dark'], ['06:55', 'golden', 'light'], ['12:00', 'day', 'light'], ['16:20', 'golden', 'light'], ['16:55', 'twilight', 'dark'], ['18:30', 'night', 'dark']]) {
-  const t = await open({ seed, file: 'dist/next.html', tz: 'Asia/Jerusalem', now: `2026-12-23T${local}:00+02:00` });
+  const t = await open({ seed, file: PREVIEW_FILE, tz: 'Asia/Jerusalem', now: `2026-12-23T${local}:00+02:00` });
   const a = await t.eval(() => ({ phase: document.documentElement.dataset.phase, scheme: document.documentElement.dataset.theme, place: Theme.place().label, bar: document.querySelector('meta[name="theme-color"]').content, bg: getComputedStyle(document.body).backgroundColor }));
   ok(`Jerusalem ${local} -> ${phase}`, a.phase === phase && a.scheme === scheme && a.place === 'Jerusalem', `${a.phase}/${a.scheme} bar ${a.bar} bg ${a.bg}`);
   if (local === '12:00') {

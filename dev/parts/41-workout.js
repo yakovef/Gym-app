@@ -2242,7 +2242,7 @@
         if(start !== b.start) date = D.fromTs(start);
         dur = Math.round((end - start) / 1000);
       }
-      session = {id, tplId: b.tplId || null, name: b.name || 'Workout', date, start, end, dur, ex: exs, notes: (b.notes || '').trim(), rating: 0, improved: []};
+      session = {id, tplId: b.tplId || (b.forTpl && Tpl.get(b.forTpl) ? b.forTpl : null), name: b.name || 'Workout', date, start, end, dur, ex: exs, notes: (b.notes || '').trim(), rating: 0, improved: []};
       if(b.bonus) session.bonus = true;
       if(b.place === 'home') session.place = 'home';
       const bw = latestBodyweight(session.date);
@@ -2363,6 +2363,9 @@
       a.ex = c.ex.filter(r => r && Ex.exists(r.exId)).map(exFromRow);
       if(c.light) a.bonus = true;
       if(c.place === 'home') a.place = 'home';
+      /* a version of a routine built for today (its home version, a shorter one) counts as that routine's day:
+         the saved workout carries the routine's id; the routine itself is never changed from here */
+      if(c.tplId && Tpl.get(c.tplId)) a.forTpl = c.tplId;
     } else if(opts.fromSession){
       const s = Calc.getSession(opts.fromSession);
       if(s){

@@ -1527,7 +1527,20 @@ const Tpl = {
   },
   setCount(t){ return sum(t.ex, e => e.sets || 0); },
   /* rough duration estimate in minutes: 40 s per set + rest between sets */
-  estMin(t){ let sec = 0; t.ex.forEach(e => { const n = e.sets || 3; sec += n * 40 + Math.max(0, n - 1) * (isNum(e.rest) ? e.rest : Ex.restFor(e.exId)) + 60; }); return Math.max(10, Math.round(sec / 60 / 5) * 5); },
+  /* Seconds a list of routine rows takes: getting set up for each exercise, the sets, the rests between them; the first
+     two heavy bar lifts of a gym session also get a warm-up. The one formula for routines and for the workout builder. */
+  HEAVY_G: ['press_h', 'press_incline', 'press_decline', 'press_v', 'squat'], HEAVY_EQ: ['barbell', 'smith', 'trapbar'],
+  estSec(rows, place){
+    let sec = 0, mains = 0;
+    (rows || []).forEach(r => {
+      const e = r && Ex.get(r.exId); if(!e) return;
+      const n = r.sets || 3, rest = isNum(r.rest) ? r.rest : Ex.restFor(r.exId);
+      const main = place !== 'home' && e.t !== 't' && this.HEAVY_EQ.includes(e.eq) && (this.HEAVY_G.includes(e.g) || /^deadlift/.test(e.id || '')) && ++mains <= 2;
+      sec += (place === 'home' ? 75 : 120) + (main ? 120 : 0) + n * (e.t === 't' ? 55 : 45) + Math.max(0, n - 1) * rest;
+    });
+    return sec;
+  },
+  estMin(t){ return Math.max(5, Math.round(this.estSec(t.ex, t.place) / 300) * 5); },
   muscles(t, n){
     const m = {};
     t.ex.forEach(e => { const x = Ex.get(e.exId); if(x.missing) return; m[x.m] = (m[x.m] || 0) + (e.sets || 3); });
@@ -2615,7 +2628,13 @@ const Kit = {
   step(exId, w, dir, place){
     const cur = isNum(w) ? w : 0;
     const list = this.weights(exId, place);
-    if(!list){ const inc = Ex.inc(exId, cur) || (U.isLb() ? 5 * LB : 2.5); return Math.max(0, round2(cur + (dir < 0 ? -inc : inc))); }
+    if(!list){
+      /* step in the units on screen and land on a multiple of the step, so pounds stay round numbers (143.3 lb -> 145, not 148.3) */
+      const f = U.isLb() ? LB : 1, inc = (Ex.inc(exId, cur) || (U.isLb() ? 5 * LB : 2.5)) / f, v = cur / f;
+      const n = dir < 0 ? Math.ceil(v / inc - 1e-6) - 1 : Math.floor(v / inc + 1e-6) + 1;
+      const next = round2(n * inc * f);
+      return Ex.type(exId) === 'bw' ? next : Math.max(0, next);      /* a minus load on a bodyweight move is help (a band, a machine) */
+    }
     if(dir > 0){ const up = list.find(x => x > cur + 1e-6); return up == null ? list[list.length - 1] : up; }
     let down = null; for(const x of list) if(x < cur - 1e-6) down = x;
     return down == null ? list[0] : down;
@@ -2634,6 +2653,7 @@ const Kit = {
      the range first; and a gym weight that does not exist at home becomes "lighter, more reps".
      → same shape as Calc.suggest: {w, r, t, d, kind, msg} | null */
   suggest(exId, lo, hi, place, before, exclude){
+    if(place === 'home' && !this.canDo(exId, 'home')) return null;     /* "Not at home" and a target for it would contradict each other */
     const base = Calc.suggest(exId, lo, hi, before, exclude);
     const list = this.weights(exId, place);
     if(!list) return base;

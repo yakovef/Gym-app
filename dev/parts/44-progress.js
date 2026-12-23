@@ -1,7 +1,7 @@
 /* =====================================================================
-   PROGRESS (pg) — weekly overview & charts, records, body tracking and
-   the per-exercise detail page. Everything is derived from S on render.
-   Routes: progress {seg}, exercise {id}, records, body, muscles
+   PROGRESS (pg) — the Overview, Lifts and Body faces of the Progress tab, the pushed pages Records, Body and
+   Muscles, and the exercise page. Logbook voice. Everything is derived from S on render.
+   Routes: progress {seg}, exercise {id, tab}, records, body, muscles
    Interface: BodyUI.logWeight(), BodyUI.logMeasurements()
    ===================================================================== */
 (() => {
@@ -9,23 +9,19 @@
 
   const MINE = new Set(['progress', 'exercise', 'records', 'body', 'muscles']);
   const PR_LABEL = {e1rm:'Est. 1RM', weight:'Heaviest', reps:'Most reps', time:'Longest', distance:'Farthest'};
-  /* muscles usually trained indirectly / for maintenance — under 10 sets is never flagged as a warning */
+  /* muscles that also get plenty of work from bigger lifts: a low number is common for them */
   const SMALL_M = new Set(['calves', 'forearms', 'abs', 'traps', 'lowerback']);
   const TYPE_LABEL = {wr:'Weight × reps', bw:'Bodyweight reps', t:'Timed hold', cd:'Distance & time'};
   const TYPE_ICON = {wr:'layers', bw:'body', t:'timer', cd:'pulse'};
   const MEAS = [['waist', 'Waist'], ['chest', 'Chest'], ['arms', 'Arms'], ['thighs', 'Thighs'], ['hips', 'Hips'], ['neck', 'Neck'], ['shoulders', 'Shoulders'], ['calves', 'Calves']];
-  const NON_MUSCLE = new Set(['cardio', 'other', 'fullbody']);
   const MAX_PINS = 8;
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-  /* fun comparisons for lifetime volume (kg) */
-  const THINGS = [[450, 'grand piano', 'grand pianos'], [1500, 'car', 'cars'], [6000, 'elephant', 'elephants'], [12000, 'school bus', 'school buses'],
-    [150000, 'blue whale', 'blue whales'], [420000, 'space station', 'space stations'], [7300000, 'Eiffel Tower', 'Eiffel Towers']];
   const RANGE_DAYS = {'1m':30, '3m':91, '1y':365, all:0};
 
   /* ------------------------------------------------------------------
      module state (survives tab switches; not persisted)
      ------------------------------------------------------------------ */
-  const st = {seg:'overview', mb:'week', musc:'week', recQ:'', recSort:'recent', feedAll:false, bodyRange:'3m', bodyAll:false};
+  const st = {seg:'overview', mb:'week', wk:'count', musc:'week', recQ:'', recSort:'recent', feedAll:false, bodyRange:'3m', bodyAll:false};
   const exv = {id:null, tab:null, metric:null, range:'1y', histN:30};
   let lastRev = -1;          /* Store.rev of the last render of one of our routes */
   let lastEntry = null;      /* route entry we last rendered (animate only on a new entry) */
@@ -42,18 +38,13 @@
   function maxIn(arr, fn){ let m = null; for(const x of arr){ const v = fn ? fn(x) : x; if(isNum(v) && (m == null || v > m)) m = v; } return m; }
   function pctChange(cur, prev){ return (isNum(cur) && isNum(prev) && prev > 0) ? (cur - prev) / prev : null; }
   function blk(i, html, cls){ return `<div class="pg-blk${cls ? ' ' + cls : ''}${animOn ? ' rise' : ''}" style="--i:${i}">${html}</div>`; }
-  /* deltas — the same visual language as Home: ▲ green (more), ▼ neutral (less is information, not failure) */
+  /* deltas: ▲ in the accent (more), ▼ neutral (less is information, not a failure) */
   const UP = '▲', DOWN = '▼';
   function deltaPct(p){
     if(p == null || !isFinite(p)) return '';
     if(Math.abs(p) < 0.005) return `<span class="pg-d flat">Same</span>`;
     const up = p > 0, v = Math.min(999, Math.round(Math.abs(p) * 100));
     return `<span class="pg-d ${up ? 'up' : 'down'}">${up ? UP : DOWN} ${v}%</span>`;
-  }
-  function deltaAbs(d){
-    if(!isNum(d)) return '';
-    if(d === 0) return `<span class="pg-d flat">Same</span>`;
-    return `<span class="pg-d ${d > 0 ? 'up' : 'down'}">${d > 0 ? UP : DOWN} ${Math.abs(d)}</span>`;
   }
   /* F.vol ("10,215 kg", "318 t", "701k lb") split into number + unit for big-number tiles */
   function volParts(kg){
@@ -64,7 +55,6 @@
   const volDisp = (kg) => U.isLb() ? kg / LB : kg;
   const wFmt = (kg) => U.fmt(kg);
   const distFmt = (km) => F.n(U.distDisp(km), 2) + ' ' + U.distLabel();
-  function hourLabel(h){ try{ return new Date(2020, 0, 1, h).toLocaleTimeString(undefined, {hour:'numeric'}); }catch(e){ return h + ':00'; } }
   /* date labels are memoised: toLocaleDateString builds a new formatter on every call (slow on phones) */
   const dMemo = new Map();
   function dm(kind, key, fn){
@@ -88,32 +78,9 @@
     if(v === undefined){ if(wsMemo.size > 8000) wsMemo.clear(); v = D.weekStart(key); wsMemo.set(k, v); }
     return v;
   }
-  /* the user's start: first session or profile.createdAt (whichever is earlier) — the same rule as Home.
+  /* the day the owner started (first workout or profile creation, whichever is earlier): the same rule as Home.
      Weeks before it are never counted as missed or as zero weeks in averages. */
-  let skMemo = {rev: null, day: '', v: ''};
-  function startKey(){
-    const t = today();
-    if(skMemo.rev === Store.rev && skMemo.day === t) return skMemo.v;
-    let k = null;
-    for(const s of Calc.sessions()) if(s && validKey(s.date) && (!k || s.date < k)) k = s.date;
-    const c = [S.profile && S.profile.createdAt, S.meta && S.meta.created].find(x => isNum(x) && x > 0);
-    if(c){ const ck = D.fromTs(c); if(!k || ck < k) k = ck; }
-    const v = !k || k > t ? t : k;
-    skMemo = {rev: Store.rev, day: t, v};
-    return v;
-  }
-  /* weekly goal for a week that contains the user's start (pro-rated like Home), else the full target */
-  function weekGoalFor(wsKey, target, sk){
-    if(sk <= wsKey) return target;
-    const we = D.add(wsKey, 6);
-    if(sk > we) return 0;
-    if(wsKey === wsOf(today())){
-      const planned = Plan.mode() === 'week' ? Plan.week().filter(d => d.key >= sk && d.tpl && !d.tpl.light).length : 0;
-      const pro = Math.max(1, Math.round(target * (D.diff(we, sk) + 1) / 7));
-      return clamp(planned || pro, 1, target);
-    }
-    return clamp(Math.round(target * (D.diff(we, sk) + 1) / 7), 1, target);
-  }
+  const startKey = () => Calc.startKey();
   /* per-render cache of the heavier aggregates, keyed by data revision + everything they depend on */
   let agg = {key: null, v: {}};
   function cached(name, fn){
@@ -140,11 +107,6 @@
     });
   }
   function typing(){ const ae = document.activeElement; return !!(ae && ae.closest && ae.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)); }
-  function isSyntheticStart(s){
-    if(isNum(s.end) || isNum(s.dur)) return false;
-    const d = new Date(s.start);
-    return d.getHours() === 12 && d.getMinutes() === 0 && d.getSeconds() === 0;
-  }
   function sessLink(sid){ return attrs({to:'session', id: sid}); }
 
   /* the tab a sub-page belongs to = the tab of the screen it was opened from */
@@ -274,7 +236,7 @@
       if(Calc.counts(s)) out.count++;
       out.vol += x.vol; out.sets += x.sets; out.dur += x.dur || 0;
     }
-    /* THE PR number (exercises with a PR per session) — same rule as everywhere else */
+    /* the records number (exercises with a record per session): the same rule as everywhere else */
     out.prs = Math.max(0, Calc.prCount(fromKey) - Calc.prCount(D.add(toKey, 1)));
     return out;
   }
@@ -282,7 +244,7 @@
   function weeksSinceStart(){ return Math.max(0, Math.round(D.diff(wsOf(today()), wsOf(startKey())) / 7)); }
 
   /* ==================================================================
-     OVERVIEW
+     OVERVIEW — this week · muscles · insights · month · week by week · training days
      ================================================================== */
   function weekCard(){
     const t = today(), ws = wsOf(t), idx = D.diff(t, ws);
@@ -290,72 +252,231 @@
     const lws = D.add(ws, -7);
     const sk = startKey();
     const prev = sk <= D.add(lws, idx) ? statsBetween(lws, D.add(lws, idx)) : {all:0};
-    const st0 = streakC();
-    const target = weekGoalFor(ws, st0.target, sk);   /* pro-rated in the week the user started — same as Home */
-    const done = st0.thisWeek;
-    const left = Math.max(0, target - done);
-    const hit = done >= target;
-    const first = sk > ws;
-    const head = hit ? (done > target ? 'Target smashed — ' + plural(done, 'workout') : (first ? 'First week’s goal hit — nice work' : 'Weekly target hit — nice work'))
-      : done ? (left === 1 ? 'One more workout to hit your target' : left + ' more workouts to hit your target')
-      : first ? 'Your first week — let’s get going' : 'A fresh week — let’s get going';
+    const g = Calc.weekGoal();   /* the same goal Home shows (pro-rated in the week the owner started) */
+    const target = Math.max(1, g.goal), done = g.n;
+    const hasPrev = prev.all > 0 && cur.all > 0;   /* an empty week gets no row of "▼ 100%" */
+    const pips = target <= 7
+      ? `<div class="pg-pips" aria-hidden="true">${Array.from({length: target}, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</div>`
+      : UI.bar(done / target, 'pg-pipbar');
+    const line = done >= target ? 'Weekly target reached'
+      : g.first && target < g.target ? 'Started mid-week, so the target is ' + target + ' this week' : '';
     const v = volParts(cur.vol);
-    const cell = (label, valueHtml, deltaHtml) => `<div class="pg-wk-cell"><div class="pg-wk-l">${esc(label)}</div><div class="pg-wk-v num">${valueHtml}</div><div class="pg-wk-dl">${deltaHtml || '&nbsp;'}</div></div>`;
-    const hasPrev = prev.all > 0;
-    return `<section class="hero-card pg-week" aria-label="This week">
+    const cell = (label, valueHtml, deltaHtml) => `<div class="pg-wk-cell"><div class="pg-lbl">${esc(label)}</div><div class="pg-wk-v num">${valueHtml}</div><div class="pg-wk-dl">${deltaHtml || ''}</div></div>`;
+    const foot = hasPrev ? 'Change is against the same point last week' : !cur.all ? 'Nothing logged this week yet' : g.first ? 'Comparisons with last week start next week' : 'Nothing logged at this point last week';
+    return `<section class="card pg-week" aria-label="This week">
       <div class="pg-week-top">
-        ${UI.ring(target ? Math.min(1, done / target) : 0, {size:78, stroke:8, color: hit ? 'var(--success)' : null, label: `<span class="pg-ring-n num">${done}<small>/${target}</small></span><span class="pg-ring-l">${hit ? ic('check', 13) : 'done'}</span>`})}
-        <div class="grow">
-          <div class="pg-eyebrow">This week · ${esc(weekRange(ws))}</div>
-          <div class="pg-week-h">${esc(head)}</div>
-        </div>
+        <div class="pg-eyebrow">This week · ${esc(weekRange(ws))}</div>
+        ${cur.prs ? `<span class="pg-sunchip">${ic('star', 13)}${esc(plural(cur.prs, 'record'))}</span>` : ''}
       </div>
+      <div class="pg-week-h"><b class="num">${done}</b><span>of ${target} ${target === 1 ? 'workout' : 'workouts'}</span></div>
+      ${pips}
+      ${line ? `<div class="pg-week-line">${done >= target ? ic('check', 15) : ''}${esc(line)}</div>` : ''}
       <div class="pg-wk-grid">
         ${cell('Volume', `${esc(v.n)}<small>${esc(v.u)}</small>`, hasPrev ? deltaPct(pctChange(cur.vol, prev.vol)) : '')}
         ${cell('Sets', esc(F.int(cur.sets)), hasPrev ? deltaPct(pctChange(cur.sets, prev.sets)) : '')}
-        ${cell('Time', cur.dur ? esc(F.dur(cur.dur)) : (cur.all ? '<span class="faint">—</span>' : '0<small>min</small>'), hasPrev && prev.dur && cur.dur ? deltaPct(pctChange(cur.dur, prev.dur)) : '')}
-        ${cell('PRs', `<span class="${cur.prs ? 'pg-gold' : ''}">${cur.prs}</span>`, hasPrev ? deltaAbs(cur.prs - prev.prs) : '')}
+        ${cell('Time', cur.dur ? esc(F.dur(cur.dur)) : '<span class="faint">—</span>', hasPrev && prev.dur && cur.dur ? deltaPct(pctChange(cur.dur, prev.dur)) : '')}
       </div>
-      <div class="pg-foot">${hasPrev ? 'Compared with the same point last week' : first ? (target < st0.target ? 'Started mid-week, so this week’s goal is ' + plural(target, 'workout') + ' (normally ' + st0.target + ')' : 'Comparisons with last week start next week') : 'No workouts at this point last week'}</div>
+      ${foot ? `<div class="pg-foot">${esc(foot)}</div>` : ''}
     </section>`;
   }
 
-  function streakCard(){
-    const sk = streakC();
-    const wc = {}; weeks(12).forEach(w => { wc[w.start] = w.count; });   /* same rule as Calc.weekCounts, last 12 weeks only */
-    const ws = wsOf(today());
-    const start = wsOf(startKey());
-    const shown = Math.min(8, weeksSinceStart() + 1);   /* no dots for weeks before the user started */
-    let dots = '';
-    for(let i = shown - 1; i >= 0; i--){
-      const k = D.add(ws, -7 * i), n = wc[k] || 0, hit = n >= sk.target;
-      const cls = hit ? 'hit' : (i === 0 ? 'now' : (n || k === start) ? 'part' : 'miss');
-      dots += `<i class="pg-sd ${cls}" title="${esc('Week of ' + dShort(k) + ': ' + n + '/' + sk.target)}">${hit ? ic('check', 11) : ''}</i>`;
+  /* ---- muscles: hard sets per muscle on the figure ----
+     A hard set = a working set (warm-ups left out); the main muscle counts 1, helping muscles 0.5 (Calc.muscleSets).
+     The range to aim for is 8 to 20 hard sets per muscle a week. */
+  const MB_LO = 8, MB_HI = 20;
+  const V_LABEL = {high:'High', ok:'On target', low:'Low', none:'Not trained'};
+  const verdictOf = (v) => (v > MB_HI ? 'high' : v >= MB_LO ? 'ok' : v > 0 ? 'low' : 'none');
+  const setsN = (v) => F.n(v, Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1);
+  /* the muscle ids of the data (MUSCLES) and of the figure (BodyMap.muscles) are the same 13; cardio, fullbody and other
+     (and any id a custom exercise might carry) have no shape and are listed under the figure instead */
+  const onFigure = (m) => BodyMap.has(m);
+  const figMuscles = () => BodyMap.muscles.slice().sort((a, b) => Ex.muscleName(a).localeCompare(Ex.muscleName(b)));
+  /* finished weeks on record that an average can be taken over (up to 4) */
+  const avgWeeks = () => clamp(weeksSinceStart(), 0, 4);
+  function muscleRange(range){
+    const t = today(), ws = wsOf(t);
+    if(range === 'last') return {from: D.add(ws, -7), to: D.add(ws, -1), div: 1, full: true, note: 'Last week · ' + weekRange(D.add(ws, -7))};
+    if(range === 'avg4'){
+      const n = avgWeeks();
+      if(!n) return {from: ws, to: D.add(ws, -1), div: 1, full: true, none: true, note: 'The average appears after your first full week'};
+      return {from: D.add(ws, -7 * n), to: D.add(ws, -1), div: n, full: true, note: n === 4 ? 'Sets a week, average of the last 4 full weeks' : n === 1 ? 'Last week, your only full week so far' : 'Sets a week, average of your ' + n + ' full weeks so far'};
     }
-    const cur = sk.current;
-    return `<section class="card pg-streak" aria-label="Streak">
-      <div class="pg-streak-ic${cur ? '' : ' off'}">${ic('flame')}</div>
-      <div class="grow">
-        <div class="pg-streak-h">${cur ? `<span class="num">${cur}</span>-week streak` : 'No streak yet'}</div>
-        <div class="pg-streak-s">${esc(cur ? 'Weeks with ' + plural(sk.target, 'workout') + ' or more' : 'Hit ' + plural(sk.target, 'workout') + ' in a week to start one')}</div>
-        <div class="pg-sdots" aria-hidden="true">${dots}</div>
-      </div>
-      <div class="pg-streak-best"><div class="num">${sk.best}</div><div>Best</div></div>
-    </section>`;
+    return {from: ws, to: t, div: 1, full: false, note: 'This week so far · ' + weekRange(ws)};
+  }
+  function muscleData(range){
+    return cached('md:' + range, () => {
+      const r = muscleRange(range);
+      const m = r.none ? {} : Calc.muscleSets(r.from, r.to);
+      const by = {}, extra = [];
+      Object.keys(m).forEach(k => {
+        const v = m[k] / r.div;
+        if(!(v > 0)) return;
+        if(onFigure(k)) by[k] = v; else extra.push({k, v});
+      });
+      const rows = figMuscles().map(k => ({k, v: by[k] || 0})).sort((a, b) => b.v - a.v || Ex.muscleName(a.k).localeCompare(Ex.muscleName(b.k)));
+      const vals = {};
+      rows.forEach(x => { if(x.v > 0) vals[x.k] = clamp(x.v / MB_HI, 0.02, 1); });
+      return {r, rows, extra, vals, any: rows.some(x => x.v > 0)};
+    });
+  }
+  function extraLine(d){
+    if(!d.extra.length) return '';
+    return `<div class="pg-mb-extra">Not on the figure: ${d.extra.map(x => '<span class="nowrap">' + esc(Ex.muscleName(x.k)) + ' <b class="num">' + esc(setsN(x.v)) + '</b></span>').join(' <span class="pg-sep">·</span> ')}</div>`;
+  }
+  function figureHtml(d, h){
+    return `<div class="pg-fig">${BodyMap.svg(d.vals, {h, act:'pg:muscle', label:'Hard sets per muscle. Tap a muscle for details.'})}
+      ${BodyMap.legend('0', MB_HI + '+ sets')}</div>`;
+  }
+  const MB_SEG = [{v:'week', l:'This week'}, {v:'avg4', l:'4-week average'}];
+  function muscleCardInner(){
+    const d = muscleData(st.mb);
+    const on = d.rows.filter(x => x.v > 0), off = d.rows.filter(x => !(x.v > 0));
+    /* the six most trained as cells; the rest in words (every muscle is on the "All muscles" page) */
+    const chips = on.slice(0, 6).map(x => `<button class="pg-mchip" data-act="pg:muscle"${attrs({m: x.k})}><span>${esc(Ex.muscleName(x.k))}</span><b class="num">${esc(setsN(x.v))}</b></button>`).join('');
+    let rest = '';
+    if(d.r.none) rest = '';
+    else if(!d.any) rest = `<div class="pg-mb-rest">${esc(st.mb === 'week' ? 'No sets logged this week yet.' : 'No sets logged in these weeks.')}</div>`;
+    else {
+      if(on.length > 6) rest += `<div class="pg-mb-rest">Also: ${on.slice(6).map(x => '<span class="nowrap">' + esc(Ex.muscleName(x.k)) + ' <b class="num">' + esc(setsN(x.v)) + '</b></span>').join(' <span class="pg-sep">·</span> ')}</div>`;
+      if(off.length) rest += `<div class="pg-mb-rest">${esc((d.r.full ? 'Not trained: ' : 'Not yet this week: ') + off.map(x => Ex.muscleName(x.k)).join(', '))}</div>`;
+    }
+    return `${UI.seg('pg:mb', MB_SEG, st.mb)}
+      <div class="pg-mb-note">${esc(d.r.note)}</div>
+      ${figureHtml(d, 232)}
+      ${chips ? `<div class="pg-mchips">${chips}</div>` : ''}
+      ${rest}${extraLine(d)}`;
+  }
+  function muscleCard(){
+    return `${UI.sectionHd('Muscles', 'All muscles', 'nav:go', {to:'muscles'})}
+      <section class="card pg-mb" aria-label="Hard sets per muscle">
+        <div id="pg-mb-in">${muscleCardInner()}</div>
+        <div class="pg-mb-guide">Hard sets per muscle. ${MB_LO} to ${MB_HI} a week suits most people; helping muscles count as half a set. Tap a muscle for details.</div>
+      </section>`;
   }
 
-  /* weeks shown in the weekly charts: the last 12, trimmed to the weeks since the user started (min 4) */
+  /* everything the muscle sheet says about one muscle */
+  function muscleInfo(m){
+    const t = today(), ws = wsOf(t), n = avgWeeks();
+    const week = Calc.muscleSets(ws, t)[m] || 0;
+    const avg = n ? (Calc.muscleSets(D.add(ws, -7 * n), D.add(ws, -1))[m] || 0) / n : null;
+    const from = D.add(ws, -28);
+    const ex = {};
+    let last = null;
+    const ss = Calc.sessions();
+    for(let i = ss.length - 1; i >= 0; i--){
+      const s = ss[i];
+      if(!s || !Array.isArray(s.ex) || s.date > t) continue;
+      const inWin = s.date >= from;
+      if(!inWin && last) break;
+      for(const e of s.ex){
+        const def = Ex.get(e.exId), ty = def.t || 'wr';
+        const w = def.m === m ? 1 : (def.m2 || []).includes(m) ? 0.5 : 0;
+        if(!w) continue;
+        const c = e.sets.filter(x => Calc.isWork(x) && Calc.valid(x, ty)).length;
+        if(!c) continue;
+        if(!last || s.date > last.date) last = {date: s.date, exId: e.exId};
+        if(inWin){ const r = ex[e.exId] || (ex[e.exId] = {id: e.exId, n: 0, main: w === 1, last: s.date}); r.n += c * w; if(s.date > r.last) r.last = s.date; }
+      }
+    }
+    return {m, week, avg, n, last, ex: Object.keys(ex).map(k => ex[k]).sort((a, b) => b.n - a.n || Ex.name(a.id).localeCompare(Ex.name(b.id)))};
+  }
+  function verdictText(info){
+    const name = Ex.muscleName(info.m);
+    const range = MB_LO + ' to ' + MB_HI;
+    if(info.avg == null){
+      /* no finished week yet: say what is there, without a verdict on a week still running */
+      if(info.week >= MB_LO) return {k: verdictOf(info.week), text: plural(Math.round(info.week), 'hard set') + ' so far this week. ' + (info.week > MB_HI ? 'That is above the ' + range + ' range.' : 'That is inside the ' + range + ' range that suits most people.')};
+      return {k: '', text: (info.week > 0 ? setsN(info.week) + ' hard ' + (Math.abs(info.week - 1) < 0.05 ? 'set' : 'sets') + ' so far this week. ' : 'Nothing logged for it this week yet. ') + 'The range to aim for is ' + range + ' hard sets a week.'};
+    }
+    const k = verdictOf(info.avg);
+    const span = info.n === 4 ? 'over the last 4 weeks' : info.n === 1 ? 'last week' : 'over the last ' + info.n + ' weeks';
+    const about = 'About ' + setsN(info.avg) + ' hard ' + (Math.abs(info.avg - 1) < 0.05 ? 'set' : 'sets') + ' a week ' + span + '.';
+    if(k === 'high') return {k, text: about + ' That is above the ' + range + ' range. It can work if you recover well; if progress stalls or a joint complains, drop a set or two.'};
+    if(k === 'ok') return {k, text: about + ' That is inside the ' + range + ' range that suits most people.'};
+    if(k === 'low') return {k, text: about + ' That is under the ' + range + ' range. One more exercise for it each week would get you there.' + (SMALL_M.has(info.m) ? ' ' + name + ' also get' + (/s$/.test(name) ? '' : 's') + ' work from bigger lifts, so low is common here.' : '')};
+    return {k, text: 'Not trained ' + span + '. The range to aim for is ' + range + ' hard sets a week.'};
+  }
+  function muscleSheet(m){
+    if(!m) return null;
+    const info = muscleInfo(m);
+    const v = verdictText(info);
+    const basis = info.avg != null ? info.avg : info.week;
+    const max = Math.max(24, Math.ceil(Math.max(info.week, basis) / 4) * 4);
+    const pc = (x) => (clamp(x / max, 0, 1) * 100).toFixed(1) + '%';
+    const lastTxt = info.last ? dRel(info.last.date) + ' · ' + Ex.name(info.last.exId) : 'Not logged yet';
+    const rows = info.ex.map(x => `<button class="lrow pg-ms-ex" data-act="pg:mEx"${attrs({id: x.id})}>
+        <span class="lr-main"><span class="lr-title">${esc(Ex.name(x.id))}</span><span class="lr-sub">${esc((x.main ? 'Main muscle' : 'Helping muscle, counts half') + ' · ' + dRel(x.last))}</span></span>
+        <span class="pg-ms-n"><b class="num">${esc(setsN(x.n))}</b><small>${Math.abs(x.n - 1) < 0.05 ? 'set' : 'sets'}</small></span>
+        ${ic('chev-r', 16, 'pg-chev')}
+      </button>`).join('');
+    const body = `<div class="pg-ms-nums">
+        <div><div class="pg-lbl">This week</div><div class="pg-ms-v num">${esc(setsN(info.week))}<small>${Math.abs(info.week - 1) < 0.05 ? 'set' : 'sets'}</small></div></div>
+        <div><div class="pg-lbl">4-week average</div><div class="pg-ms-v num">${info.avg == null ? '<span class="faint">—</span>' : esc(setsN(info.avg)) + '<small>a week</small>'}</div></div>
+      </div>
+      <div class="pg-ms-range" aria-hidden="true">
+        <div class="pg-ms-track"><i class="pg-ms-band" style="left:${pc(MB_LO)};width:${pc(MB_HI - MB_LO)}"></i>${basis > 0 ? `<i class="pg-ms-dot" style="left:${pc(basis)}"></i>` : ''}</div>
+        <div class="pg-ms-scale"><span style="left:0">0</span><span style="left:${pc(MB_LO)}">${MB_LO}</span><span style="left:${pc(MB_HI)}">${MB_HI}</span></div>
+      </div>
+      <div class="pg-ms-verdict">${v.k ? `<span class="pg-ms-tag ${v.k}">${esc(V_LABEL[v.k])}</span>` : ''}<p>${esc(v.text)}</p></div>
+      <div class="pg-ms-last"><span class="pg-lbl">Last trained</span><span>${esc(lastTxt)}</span></div>
+      <div class="list-hd">Exercises in the last 4 weeks</div>
+      ${rows ? `<div class="list">${rows}</div>` : `<div class="pg-ms-none">${esc(info.last ? 'Nothing for it in the last 4 weeks.' : 'No exercise for it in your log yet.')}</div>`}
+      <p class="pg-fine">A hard set is a working set; warm-ups are left out. The main muscle of an exercise counts 1, helping muscles 0.5.</p>`;
+    return UI.sheet({title: Ex.muscleName(m), body, cls:'pg-sheet pg-msheet'});
+  }
+
+  /* ---- insights (Insights.list): what is going on, one thing to try ---- */
+  function insightsBlock(){
+    let cards = [];
+    try{ cards = Insights.list(3) || []; }catch(e){ logError(e, 'pg.insights'); }
+    if(!cards.length) return '';
+    const rows = cards.map(c => {
+      const tag = c.act ? 'button' : 'div';
+      return `<${tag} class="pg-ins${c.tone === 'sun' ? ' sun' : ''}"${c.act ? attrs(Object.assign({act: c.act}, c.data || {})) : ''}>
+        <span class="pg-ins-ic">${ic(c.icon || 'info')}</span>
+        <span class="pg-ins-main"><b>${esc(c.title || '')}</b>${c.text ? `<span>${esc(c.text)}</span>` : ''}</span>
+        ${c.act ? ic('chev-r', 16, 'pg-chev') : ''}
+      </${tag}>`;
+    }).join('');
+    return `${UI.sectionHd('Insights')}<div class="list pg-ins-list">${rows}</div>`;
+  }
+
+  /* ---- month: the running month (or the last one with a workout) → the recap sheet ---- */
+  function monthCard(){
+    let m = null;
+    try{
+      m = Insights.month(today());
+      if(!m && typeof Insights.months === 'function'){ const ms = Insights.months(); if(ms && ms.length) m = Insights.month(ms[0]); }
+    }catch(e){ logError(e, 'pg.month'); m = null; }
+    if(!m) return '';
+    const v = volParts(m.vol);
+    const cells = [`<div><div class="pg-mo-v num">${esc(F.int(m.workouts))}</div><div class="pg-lbl">${m.workouts === 1 ? 'Workout' : 'Workouts'}</div></div>`];
+    if(m.dur > 0) cells.push(`<div><div class="pg-mo-v num">${esc(F.dur(m.dur))}</div><div class="pg-lbl">Time</div></div>`);
+    cells.push(`<div><div class="pg-mo-v num">${esc(v.n)}<small>${esc(v.u)}</small></div><div class="pg-lbl">Volume</div></div>`);
+    cells.push(`<div><div class="pg-mo-v num${m.prCount ? ' pg-sun' : ''}">${esc(F.int(m.prCount || 0))}</div><div class="pg-lbl">${m.prCount === 1 ? 'Record' : 'Records'}</div></div>`);
+    let vs = '';
+    if(m.prev && m.delta && isNum(m.delta.workouts)){
+      const d = m.delta.workouts, pn = D.monthName(m.prev.key, true).split(' ')[0];
+      const at = m.partial ? ' at this point' : '';
+      vs = d === 0 ? 'As many workouts as ' + pn + at : (d > 0 ? plural(d, 'more workout') : Math.abs(d) + (d === -1 ? ' workout fewer' : ' workouts fewer')) + ' than ' + pn + at;
+    }
+    return `<button class="card tap pg-month" data-act="pg:recap"${attrs({key: m.key})} aria-label="${esc('Month recap, ' + m.label)}">
+      <span class="pg-month-top"><span class="pg-eyebrow">${esc(m.label + (m.partial ? ' · so far' : ''))}</span><span class="pg-month-go">Recap${ic('chev-r', 16)}</span></span>
+      <span class="pg-mo-grid n${cells.length}">${cells.join('')}</span>
+      ${vs ? `<span class="pg-foot">${esc(vs)}</span>` : ''}
+    </button>`;
+  }
+
+  /* ---- week by week: workouts or volume, one card ---- */
+  /* weeks shown: the last 12, trimmed to the weeks since the owner started (min 4) */
   function chartWeeks(){ return clamp(weeksSinceStart() + 1, 4, 12); }
-  /* full weeks (not this one) since the user's start, each with its goal (the signup week is pro-rated) */
+  /* full weeks (not this one) since the start, each with its goal (the first week is pro-rated) */
   function fullWeeks(ws, target){
     const sk = startKey();
-    return ws.slice(0, ws.length - 1).filter(w => w.end >= sk).map(w => Object.assign({goal: weekGoalFor(w.start, target, sk)}, w));
+    return ws.slice(0, ws.length - 1).filter(w => w.end >= sk).map(w => Object.assign({goal: Calc.goalFor(w.start, target)}, w));
   }
-  function freqCard(){
-    const n = chartWeeks();
-    const ws = weeks(n);
-    const target = streakC().target;
-    const last = ws.length - 1;
+  function weeksCount(){
+    const n = chartWeeks(), ws = weeks(n), target = streakC().target, last = ws.length - 1;
     const full = fullWeeks(ws, target);
     const goalOf = {}; full.forEach(w => { goalOf[w.start] = w.goal; });
     const items = ws.map((w, i) => ({l: dShort(w.start), v: w.count, on: i === last, color: i !== last && goalOf[w.start] && w.count >= goalOf[w.start] ? 'var(--pg-bar-hit)' : null,
@@ -364,43 +485,115 @@
     const hits = full.filter(w => w.count >= w.goal).length;
     const trimmed = full.length < n - 1;
     let note;
-    if(!full.length) note = 'Your average appears after your first full week';
-    else if(trimmed) note = full.length === 1 ? (hits ? 'You hit your target last week' : 'Last week: ' + full[0].count + ' of ' + full[0].goal + ' workouts') : `Hit your target in ${hits} of ${full.length} weeks since you started`;
-    else note = `Hit your target in ${hits} of the last ${full.length} weeks`;
-    return `<section class="card pg-chart-card" aria-label="Workouts per week">
-      <div class="pg-ch-hd"><div><h3>Workouts per week</h3><div class="pg-ch-sub">${esc((trimmed ? 'Since you started' : 'Last ' + n + ' weeks') + ' · target ' + target)}</div></div>
-        ${avg != null ? `<div class="pg-ch-kpi"><b class="num">${esc(F.n(avg, 1))}</b><span>avg / week</span></div>` : ''}</div>
-      ${Chart.bars(items, {h:150, w:320, min: target, target, maxLabels:6, fmt: (v) => F.int(v)})}
-      <div class="legend pg-legend"><span><i style="background:var(--accent)"></i>This week</span><span><i style="background:var(--pg-bar-hit)"></i>Hit target</span><span><i style="background:var(--surface-3)"></i>Below</span><span class="pg-lg-line"><b class="pg-dash ok"></b>Target</span></div>
-      <div class="pg-ch-note">${esc(note)}</div>
-    </section>`;
+    if(!full.length) note = 'The average appears after your first full week';
+    else if(full.length === 1) note = 'Last week: ' + full[0].count + ' of ' + full[0].goal + (full[0].goal === 1 ? ' workout' : ' workouts');
+    else note = 'On target in ' + hits + ' of ' + (trimmed ? 'your ' : 'the last ') + full.length + ' full weeks';
+    return {kpi: avg != null ? `<b class="num">${esc(F.n(avg, 1))}</b><span>a week</span>` : '',
+      chart: Chart.bars(items, {h:150, w:320, min: target, target, maxLabels:6, fmt: (v) => F.int(v)}),
+      legend: `<span><i class="pg-lg-now"></i>This week</span><span><i class="pg-lg-hit"></i>On target</span><span class="pg-lg-line"><b class="pg-dash"></b>Target ${target}</span>`, note: esc(note)};
   }
-
-  function volCard(){
-    const n = chartWeeks();
-    const ws = weeks(n);
-    const last = ws.length - 1;
-    if(sum(ws, w => w.vol) <= 0){
-      return `<section class="card pg-chart-card" aria-label="Weekly volume"><div class="pg-ch-hd"><div><h3>Weekly volume</h3><div class="pg-ch-sub">Weight × reps of working sets</div></div></div>
-        <div class="chart-empty">Volume shows up once you log weighted sets</div></section>`;
-    }
-    const items = ws.map((w, i) => ({l: dShort(w.start), v: volDisp(w.vol), on: i === last, color: i === last ? 'var(--c1)' : 'var(--pg-vol)',
+  function weeksVol(){
+    const n = chartWeeks(), ws = weeks(n), last = ws.length - 1;
+    if(sum(ws, w => w.vol) <= 0) return {kpi:'', chart:`<div class="chart-empty">Volume shows up once you log weighted sets</div>`, legend:'', note:''};
+    const items = ws.map((w, i) => ({l: dShort(w.start), v: volDisp(w.vol), on: i === last, color: i === last ? null : 'var(--pg-bar-hit)',
       tip: (i === last ? 'This week' : 'Week of ' + dShort(w.start)) + ' · ' + F.vol(w.vol)}));
     const full = fullWeeks(ws, 1);
     const avg = full.length ? sum(full, w => w.vol) / full.length : null;
-    /* 4 vs 4 weeks only when all 8 are weeks since the user started */
+    /* 4 against 4 weeks only when all 8 are weeks since the owner started */
     const p = full.length >= 8 ? pctChange(sum(full.slice(-4), w => w.vol), sum(full.slice(-8, -4), w => w.vol)) : null;
     const v = avg != null ? volParts(avg) : null;
-    const note = p != null ? `${deltaPct(p)} <span>last 4 weeks vs the 4 before</span>`
-      : `<span>${esc(full.length ? 'Dashed line = average of ' + (full.length < n - 1 ? 'your full weeks so far' : 'the last ' + full.length + ' full weeks') : 'Your average appears after your first full week')}</span>`;
-    return `<section class="card pg-chart-card pg-vol-card" aria-label="Weekly volume">
-      <div class="pg-ch-hd"><div><h3>Weekly volume</h3><div class="pg-ch-sub">Weight × reps of working sets</div></div>
-        ${v ? `<div class="pg-ch-kpi"><b class="num">${esc(v.n)}<small>${esc(v.u)}</small></b><span>avg / week</span></div>` : ''}</div>
-      ${Chart.bars(items, {h:150, w:320, target: avg ? volDisp(avg) : 0, maxLabels:6, color:'var(--c1)', fmt: (x) => F.compact(x)})}
-      <div class="pg-ch-note">${note}</div>
-    </section>`;
+    const note = p != null ? `${deltaPct(p)} <span>last 4 weeks against the 4 before</span>`
+      : esc(full.length ? 'Weight × reps of working sets' : 'The average appears after your first full week');
+    return {kpi: v ? `<b class="num">${esc(v.n)}<small>${esc(v.u)}</small></b><span>a week</span>` : '',
+      chart: Chart.bars(items, {h:150, w:320, target: avg ? volDisp(avg) : 0, maxLabels:6, fmt: (x) => F.compact(x)}),
+      legend: `<span><i class="pg-lg-now"></i>This week</span>${avg ? '<span class="pg-lg-line"><b class="pg-dash"></b>Average</span>' : ''}`, note};
+  }
+  const WK_SEG = [{v:'count', l:'Workouts'}, {v:'vol', l:'Volume'}];
+  function weeksCardInner(){
+    const c = st.wk === 'vol' ? weeksVol() : weeksCount();
+    return `<div class="pg-ch-hd">${UI.seg('pg:wk', WK_SEG, st.wk)}${c.kpi ? `<div class="pg-ch-kpi">${c.kpi}</div>` : ''}</div>
+      ${c.chart}
+      ${c.legend ? `<div class="legend pg-legend">${c.legend}</div>` : ''}
+      ${c.note ? `<div class="pg-ch-note">${c.note}</div>` : ''}`;
+  }
+  function weeksCard(){
+    return `${UI.sectionHd('Week by week')}<section class="card pg-chart-card" aria-label="Week by week" id="pg-wk-in">${weeksCardInner()}</section>`;
   }
 
+  /* ---- training days (heat map) with the all-time totals under it ---- */
+  let heatMemo = {key: null, html: ''}, heatH = 0, heatPending = false;
+  function heatData(){
+    const from = D.add(wsOf(today()), -7 * 25);
+    const counts = {}, bonus = new Set();
+    let n = 0, b = 0;
+    for(const s of Calc.sessions()){
+      if(!s || !(s.date >= from)) continue;
+      if(Calc.counts(s)){ counts[s.date] = (counts[s.date] || 0) + 1; n++; }
+      else { bonus.add(s.date); b++; }
+    }
+    const weeksN = clamp(weeksSinceStart() + 1, 16, 26);   /* no half-year of empty grid for a new log */
+    const key = today() + '|' + S.settings.weekStart + '|' + weeksN + '|' + JSON.stringify(counts) + '|' + Array.from(bonus).sort().join(',');
+    return {from, counts, bonus, n, b, weeksN, key, hasBonus: Array.from(bonus).some(k => !counts[k])};
+  }
+  function heatHtml(h){
+    if(heatMemo.key !== h.key) heatMemo = {key: h.key, html: Chart.heat(h.counts, {weeks: h.weeksN, act:'pg:day', bonus: h.bonus})};
+    return heatMemo.html;
+  }
+  /* Chart.heat formats a date label for every cell (slow on phones). It sits below the fold, so when it is not
+     memoised yet the grid is filled in right after the first paint instead of blocking the screen. */
+  function fillHeat(){
+    heatPending = false;
+    const slot = document.getElementById('pg-heat-slot');
+    if(!slot) return;
+    slot.outerHTML = heatHtml(heatData());
+    $$('.pg-heat .hm-scroll').forEach(el => { el.scrollLeft = el.scrollWidth; heatH = el.offsetHeight || heatH; });
+  }
+  function heatCard(){
+    const h = heatData();
+    let grid;
+    if(heatMemo.key === h.key) grid = heatMemo.html;
+    else {
+      grid = `<div class="pg-heat-slot" id="pg-heat-slot" style="height:${heatH || 150}px" aria-busy="true"></div>`;
+      if(!heatPending){ heatPending = true; requestAnimationFrame(() => setTimeout(fillHeat, 0)); }
+    }
+    const tot = Calc.totals(), sk = startKey();
+    const light = Calc.sessions().filter(s => !Calc.counts(s)).length;
+    const v = volParts(tot.vol);
+    const prs = Calc.prCount();
+    return `${UI.sectionHd('Training days')}
+      <section class="card pg-heat" aria-label="Training days">
+        ${grid}
+        <div class="pg-heat-lg"><span class="pg-heat-scale">Fewer<i class="hm-c"></i><i class="hm-c l2"></i><i class="hm-c l3"></i><i class="hm-c l4"></i>More</span>${h.hasBonus ? '<span class="pg-heat-scale"><i class="hm-c bonus"></i>Light session</span>' : ''}</div>
+        <div class="pg-tot">
+          <div class="pg-tot-hd"><span class="pg-eyebrow">All time</span><span class="pg-tot-since">${esc('Since ' + D.monthName(sk, true) + (light ? ' · ' + plural(light, 'light session') + ' included' : ''))}</span></div>
+          <div class="pg-mo-grid n4">
+            <div><div class="pg-mo-v num">${esc(F.int(tot.sessions))}</div><div class="pg-lbl">${tot.sessions === 1 ? 'Workout' : 'Workouts'}</div></div>
+            <div><div class="pg-mo-v num">${tot.dur ? esc(F.dur(tot.dur)) : '<span class="faint">—</span>'}</div><div class="pg-lbl">Time</div></div>
+            <div><div class="pg-mo-v num">${esc(v.n)}<small>${esc(v.u)}</small></div><div class="pg-lbl">Volume</div></div>
+            <div><div class="pg-mo-v num${prs ? ' pg-sun' : ''}">${esc(F.int(prs))}</div><div class="pg-lbl">${prs === 1 ? 'Record' : 'Records'}</div></div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function overviewEmpty(){
+    return `<div class="card pg-empty-card">${UI.empty({icon:'chart', title:'Nothing logged yet', text:'After your first workout this page shows your week, the muscles you trained and your records.', cta:{label:'Go to Train', act:'nav:tab', data:{tab:'train'}, icon:'dumbbell'}})}</div>
+      <button class="card tap pg-bw-teaser" data-act="pg:seg" data-v="body">
+        <span class="pg-tile">${ic('scale')}</span><span class="grow"><b>Bodyweight and measurements</b><span>These can be logged any time, with or without a workout.</span></span>${ic('chev-r', 18)}
+      </button>`;
+  }
+  function overview(){
+    if(!Calc.sessions().length) return blk(0, overviewEmpty());
+    let i = 0;
+    const ins = insightsBlock(), mo = monthCard();
+    return blk(i++, weekCard()) + blk(i++, muscleCard(), 'pg-sec') + (ins ? blk(i++, ins, 'pg-sec') : '') + (mo ? blk(i++, mo, 'pg-sec') : '')
+      + blk(i++, weeksCard(), 'pg-sec') + blk(i++, heatCard(), 'pg-sec');
+  }
+
+  /* ==================================================================
+     LIFTS — key lifts, every lift (best, trend, plateau flag), recent records
+     ================================================================== */
+  /* trend of one lift: its best in the last 4 weeks against the 4 weeks before */
   function keyLift(id){
     return cached('kl:' + id, () => {
       const t = Ex.type(id), metric = liftMetric(id);
@@ -413,12 +606,19 @@
       const cur4 = maxIn(ser.filter(p => p.date > k28), p => p[metric]);
       let base = maxIn(ser.filter(p => p.date > k56 && p.date <= k28), p => p[metric]);
       if(base == null){ const before = ser.filter(p => p.date <= k28); if(before.length) base = before[before.length - 1][metric]; }
-      const prs = Calc.prMap().byEx[id] || [];
-      const lastPr = prs.length ? prs[prs.length - 1] : null;
       return {id, name, t, metric, best: recent8 != null && recent8 > 0 ? recent8 : allBest, allTime: !(recent8 != null && recent8 > 0),
         change: cur4 != null ? pctChange(cur4, base) : null, idle: cur4 == null,
-        spark: ser.slice(-10).map(p => dispMetric(metric, p[metric])), prDate: lastPr ? lastPr.date : null, last: ser[ser.length - 1].date};
+        spark: ser.slice(-10).map(p => dispMetric(metric, p[metric])), last: ser[ser.length - 1].date};
     });
+  }
+  function plateauOf(id){ try{ return Insights.plateau(id) || null; }catch(e){ logError(e, 'pg.plateau'); return null; } }
+  function flatTag(p){ return p ? `<span class="pg-flat">${ic('trend-flat', 13)}${esc(p.msg || 'No new best lately')}</span>` : ''; }
+  /* the trend arrow of a lift row */
+  function trendHtml(k){
+    if(!k || k.none || k.idle) return '';
+    if(k.change == null) return '<span class="pg-d flat">New</span>';
+    if(Math.abs(k.change) < 0.005) return '<span class="pg-d flat">Steady</span>';
+    return deltaPct(k.change);
   }
   function liftValueParts(k){
     if(k.metric === 'e1rm') return {v: U.num(k.best), u: U.u, l:'Est. 1RM'};
@@ -437,272 +637,58 @@
         return `<button class="pg-kl" data-act="ex:open"${attrs({id})}><span class="pg-kl-main"><span class="pg-kl-n">${esc(k.name)}</span><span class="pg-kl-s">No sessions yet</span></span><span class="pg-kl-r faint">—</span></button>`;
       }
       const vp = liftValueParts(k);
-      const bits = [];
-      if(k.idle) bits.push('<span class="faint">Not trained lately</span>');
-      else if(k.change != null) bits.push(deltaPct(k.change));
-      else bits.push('<span class="faint">New</span>');
-      if(k.prDate) bits.push(`<span class="pg-kl-pr">${ic('star', 11)}PR ${esc(dRel(k.prDate))}</span>`);
+      const pl = plateauOf(id);
+      const sub = pl ? flatTag(pl) : k.idle ? '<span class="faint">Not trained in the last 4 weeks</span>' : trendHtml(k) + '<span class="pg-sep">·</span><span>' + esc(dRel(k.last)) + '</span>';
       if(k.allTime) anyOld = true;
       return `<button class="pg-kl" data-act="ex:open"${attrs({id})}>
-        <span class="pg-kl-main"><span class="pg-kl-n">${esc(k.name)}</span><span class="pg-kl-s">${bits.join('<span class="pg-sep">·</span>')}</span></span>
+        <span class="pg-kl-main"><span class="pg-kl-n">${esc(k.name)}</span><span class="pg-kl-s">${sub}</span></span>
         <span class="pg-kl-spark">${Chart.spark(k.spark, {w:62, h:28, color: k.idle ? 'var(--text-3)' : 'var(--accent)'})}</span>
         <span class="pg-kl-r"><span class="pg-kl-v num">${esc(vp.v)}${vp.u ? `<small>${esc(vp.u)}</small>` : ''}</span><span class="pg-kl-l">${esc(vp.l)}${k.allTime ? '<sup class="pg-kl-ast">*</sup>' : ''}</span></span>
       </button>`;
     }).join('');
     return `${UI.sectionHd('Key lifts', 'Edit', 'pg:pins')}<div class="list pg-kl-list">${rows}</div>
-      <p class="pg-fine">Best of the last 8 weeks${anyOld ? ' (* all-time best — not trained lately)' : ''}. Change = your best in the last 4 weeks vs the 4 before.</p>`;
+      <p class="pg-fine">Best of the last 8 weeks${anyOld ? ' (* all-time best, not trained lately)' : ''}.</p>`;
   }
 
-  /* ---- muscle balance ---- */
-  function muscleRange(range){
-    const t = today(), ws = wsOf(t);
-    if(range === 'last') return {from: D.add(ws, -7), to: D.add(ws, -1), div: 1, note: 'Last week · ' + weekRange(D.add(ws, -7))};
-    if(range === 'avg4') return {from: D.add(ws, -28), to: D.add(ws, -1), div: 4, note: 'Average of the last 4 full weeks'};
-    const day = D.diff(t, ws) + 1;
-    return {from: ws, to: t, div: 1, partial: day < 8, note: 'This week so far · ' + weekRange(ws) + ' · day ' + day + ' of 7'};
-  }
-  function muscleData(range){
-    return cached('md:' + range, () => {
-      const r = muscleRange(range);
-      const m = Calc.muscleSets(r.from, r.to);
-      const rows = Object.keys(m).filter(k => !NON_MUSCLE.has(k) && m[k] > 0).map(k => ({k, v: m[k] / r.div}))
-        .sort((a, b) => b.v - a.v || Ex.muscleName(a.k).localeCompare(Ex.muscleName(b.k)));
-      const all = (typeof MUSCLES !== 'undefined' && MUSCLES) ? Object.keys(MUSCLES) : [];
-      const zero = all.filter(k => !NON_MUSCLE.has(k) && !(m[k] > 0));
-      return {rows, zero, r};
-    });
-  }
-  /* zones: 10–20 sets/week is the target band. Under 10 is only a warning for a COMPLETED period and a
-     muscle you'd normally train directly — mid-week it is "so far", and small muscles are never flagged. */
-  function zone(v, r, k){
-    if(v > 20) return {cls:'high', l:'High', tag:'info'};
-    if(v >= 10) return {cls:'ok', l:'On target', tag:'success'};
-    if(r && r.partial) return {cls:'sofar', l:'', tag:''};
-    if(SMALL_M.has(k)) return {cls:'small', l:'Low', tag:''};
-    return {cls:'low', l:'Low', tag:'warn'};
-  }
-  function muscleBars(rows, r, contrib){
-    const max = Math.max(24, maxIn(rows, x => x.v) || 0);
-    const a = (10 / max * 100).toFixed(2), b = (20 / max * 100).toFixed(2);
-    const item = (x) => {
-      const z = zone(x.v, r, x.k);
-      return {l: Ex.muscleName(x.k), v: x.v, cls: 'pg-z-' + z.cls,
-        rightHtml: `<span class="pg-mb-n num">${esc(F.n(x.v, 1))}</span>${z.l ? `<span class="tag ${z.tag}">${esc(z.l)}</span>` : ''}`};
-    };
-    const html = contrib
-      ? rows.map(x => {
-          const c = contrib[x.k] || [];
-          return `<div class="pg-mb-row">${Chart.hbars([item(x)], {max})}${c.length ? `<div class="pg-mb-ex">${c.slice(0, 3).map(y => esc(Ex.name(y.id)) + ' <span class="num">' + esc(F.n(y.n, 1)) + '</span>').join('<span class="pg-sep">·</span>')}</div>` : ''}</div>`;
-        }).join('')
-      : Chart.hbars(rows.map(item), {max});
-    return `<div class="pg-mb-bars${r && r.partial ? ' pg-mb-partial' : ''}" style="--pg-a:${a}%;--pg-b:${b}%">
-      <div class="pg-mb-scale" aria-hidden="true"><span style="left:${a}%">10</span><span style="left:${b}%">20</span></div>
-      ${html}</div>`;
-  }
-  function muscleContrib(range){
-    const r = muscleRange(range);
-    const out = {};
-    for(const s of Calc.sessions()){
-      if(!(s.date >= r.from && s.date <= r.to)) continue;
-      for(const e of s.ex){
-        const ex = Ex.get(e.exId), t = ex.t || 'wr';
-        const n = e.sets.filter(x => Calc.isWork(x) && Calc.valid(x, t)).length;
-        if(!n) continue;
-        const add = (m, w) => { const map = out[m] = out[m] || {}; map[e.exId] = (map[e.exId] || 0) + n * w / r.div; };
-        add(ex.m, 1); (ex.m2 || []).forEach(mm => add(mm, 0.5));
-      }
-    }
-    const res = {};
-    Object.keys(out).forEach(m => { res[m] = Object.keys(out[m]).map(id => ({id, n: out[m][id]})).sort((a, b) => b.n - a.n); });
-    return res;
-  }
-  /* "Not trained (yet)" — only when something was trained in the period (never a list of all 13 muscles) */
-  function zeroLine(d){
-    if(!d.rows.length || !d.zero.length) return '';
-    return `<div class="pg-mb-zero">${ic('info', 14)}<span>${esc((d.r.partial ? 'Not trained yet: ' : 'Not trained: ') + d.zero.map(k => Ex.muscleName(k)).join(', '))}</span></div>`;
-  }
-  function muscleEmpty(range){
-    const txt = !Calc.sessions().length ? 'Finish a workout to see sets per muscle'
-      : range === 'week' ? 'No sets logged this week yet' : range === 'last' ? 'No sets logged last week' : 'No sets logged in the last 4 weeks';
-    return `<div class="chart-empty pg-mb-empty">${esc(txt)}</div>`;
-  }
-  const MB_SEG = [{v:'week', l:'This week'}, {v:'avg4', l:'4-week avg'}];
-  function muscleCardInner(){
-    const d = muscleData(st.mb);
-    const body = d.rows.length ? muscleBars(d.rows, d.r) : muscleEmpty(st.mb);
-    return `${UI.seg('pg:mb', MB_SEG, st.mb)}
-      <div class="pg-mb-note">${esc(d.r.note)}</div>
-      ${body}${zeroLine(d)}`;
-  }
-  function muscleCard(){
-    return `${UI.sectionHd('Muscle balance', 'Details', 'nav:go', {to:'muscles'})}
-      <section class="card pg-mb" aria-label="Muscle balance">
-        <div id="pg-mb-in">${muscleCardInner()}</div>
-        <div class="pg-mb-guide">${ic('target', 15)}<span><b>10–20 sets per muscle a week</b> is the sweet spot for most people. Secondary muscles count as half a set.</span></div>
-      </section>`;
-  }
-
-  /* ---- consistency heatmap ---- */
-  let heatMemo = {key: null, html: ''}, heatH = 0, heatPending = false;
-  function heatData(){
-    const from = D.add(wsOf(today()), -7 * 25);
-    const counts = {}, bonus = new Set();
-    let n = 0, b = 0;
-    for(const s of Calc.sessions()){
-      if(!s || !(s.date >= from)) continue;
-      if(Calc.counts(s)){ counts[s.date] = (counts[s.date] || 0) + 1; n++; }
-      else { bonus.add(s.date); b++; }
-    }
-    const weeksN = clamp(weeksSinceStart() + 1, 16, 26);   /* no half-year of empty grid for a brand-new user */
-    const key = today() + '|' + S.settings.weekStart + '|' + weeksN + '|' + JSON.stringify(counts) + '|' + Array.from(bonus).sort().join(',');
-    return {from, counts, bonus, n, b, weeksN, key, hasBonus: Array.from(bonus).some(k => !counts[k])};
-  }
-  function heatHtml(h){
-    if(heatMemo.key !== h.key) heatMemo = {key: h.key, html: Chart.heat(h.counts, {weeks: h.weeksN, act:'pg:day', bonus: h.bonus})};
-    return heatMemo.html;
-  }
-  /* Chart.heat formats a date label for every cell (slow on phones) — it's below the fold, so when it
-     isn't memoised yet the grid is filled in right after the first paint instead of blocking the screen */
-  function fillHeat(){
-    heatPending = false;
-    const slot = document.getElementById('pg-heat-slot');
-    if(!slot) return;
-    slot.outerHTML = heatHtml(heatData());
-    $$('.pg-heat .hm-scroll').forEach(el => { el.scrollLeft = el.scrollWidth; heatH = el.offsetHeight || heatH; });
-  }
-  function heatCard(){
-    const h = heatData();
-    let grid;
-    if(heatMemo.key === h.key) grid = heatMemo.html;
-    else {
-      grid = `<div class="pg-heat-slot" id="pg-heat-slot" style="height:${heatH || 150}px" aria-busy="true"></div>`;
-      if(!heatPending){ heatPending = true; requestAnimationFrame(() => setTimeout(fillHeat, 0)); }
-    }
-    const when = startKey() > h.from ? 'since you started' : 'in the last 6 months';
-    /* rest-day bonus sessions don't count toward the weekly target, so they're listed separately */
-    const head = plural(h.n, 'workout') + (h.b ? ' + ' + plural(h.b, 'rest-day session') : '') + ' ' + when;
-    return `${UI.sectionHd('Consistency')}
-      <section class="card pg-heat" aria-label="Consistency">
-        <div class="pg-ch-sub mb-3">${esc(head)}</div>
-        ${grid}
-        <div class="pg-heat-lg"><span class="pg-heat-scale">Less<i class="hm-c"></i><i class="hm-c l2"></i><i class="hm-c l3"></i><i class="hm-c l4"></i>More</span>${h.hasBonus ? '<span class="pg-heat-scale"><i class="hm-c bonus"></i>Rest-day bonus</span>' : ''}</div>
-      </section>`;
-  }
-
-  /* ---- all-time ---- */
-  function funVolume(kg){
-    let pick = null;
-    for(const th of THINGS) if(kg >= th[0]) pick = th;
-    if(!pick) return '';
-    const r = kg / pick[0];
-    const txt = r < 10 ? F.n(r, 1) : F.int(r);
-    return '≈ ' + txt + ' ' + (txt === '1' ? pick[1] : pick[2]);
-  }
-  function allTimeData(){
-    return cached('allTime', () => {
-      const ss = Calc.sessions();
-      const tot = Calc.totals();
-      const days = new Set(ss.map(s => s.date)).size;
-      const notCounted = ss.filter(s => !Calc.counts(s)).length;
-      /* favourite routine */
-      const cnt = new Map();
-      for(const s of ss){
-        if(s.bonus) continue;
-        const key = s.tplId ? 't:' + s.tplId : 'n:' + (s.name || 'Workout');
-        const c = cnt.get(key) || {n:0, tplId: s.tplId || null, name: s.name || 'Workout'};
-        c.n++; cnt.set(key, c);
-      }
-      let fav = null; cnt.forEach(c => { if(!fav || c.n > fav.n) fav = c; });
-      if(fav){ const tpl = fav.tplId ? Tpl.get(fav.tplId) : null; fav = {n: fav.n, name: tpl ? tpl.name : fav.name}; }
-      /* usual time + favourite weekday */
-      const hours = new Array(24).fill(0), dows = new Array(7).fill(0);
-      for(const s of ss){
-        if(validKey(s.date)) dows[(new Date(+s.date.slice(0, 4), +s.date.slice(5, 7) - 1, +s.date.slice(8, 10))).getDay()]++;
-        if(!isNum(s.start) || isSyntheticStart(s)) continue;
-        hours[new Date(s.start).getHours()]++;
-      }
-      let ph = -1; hours.forEach((c, h) => { if(c > 0 && (ph < 0 || c > hours[ph])) ph = h; });
-      let pd = -1; dows.forEach((c, d) => { if(c > 0 && (pd < 0 || c > dows[pd])) pd = d; });
-      const prEx = new Set(Calc.prMap().feed.map(r => r.exId)).size;
-      return {tot, days, notCounted, fav, ph, pd, pdN: pd >= 0 ? dows[pd] : 0, prs: Calc.prCount(), prEx};
-    });
-  }
-  function allTime(){
-    const a = allTimeData(), tot = a.tot;
-    const part = a.ph < 0 ? '' : a.ph < 5 ? 'Night owl' : a.ph < 12 ? 'Morning lifter' : a.ph < 17 ? 'Afternoon lifter' : a.ph < 22 ? 'Evening lifter' : 'Night owl';
-    const sinceKey = startKey();
-    const v = volParts(tot.vol);
-    const fun = funVolume(tot.vol);
-    const weeksSince = Math.max(0, Math.floor(D.diff(today(), sinceKey) / 7));
-    const stats = `<div class="stat-grid pg-at-grid">
-      ${UI.stat({label:'Workouts', icon:'calendar-check', value: F.int(tot.sessions), sub: a.notCounted ? 'incl. ' + plural(a.notCounted, 'rest-day session') : plural(a.days, 'active day')})}
-      ${UI.stat({label:'Volume', icon:'weight', valueHtml: `${esc(v.n)}<small>${esc(v.u)}</small>`, sub: fun || plural(tot.sets, 'working set')})}
-      ${UI.stat({label:'Time trained', icon:'clock', value: tot.dur ? F.dur(tot.dur) : '—', sub: tot.avgDur ? 'Avg ' + F.dur(tot.avgDur) + ' per workout' : 'No timed workouts yet'})}
-      ${UI.stat({label:'PRs', icon:'trophy', value: F.int(a.prs), sub: a.prs ? 'across ' + plural(a.prEx, 'exercise') : 'Your first workout sets the baseline'})}
-    </div>`;
-    const rows = [];
-    const row = (icon, cls, value, label, extra) => rows.push(UI.row({icon, iconCls: cls, titleHtml: esc(value), subHtml: esc(label) + (extra ? '<span class="pg-sep">·</span>' + esc(extra) : '')}));
-    if(a.fav) row('star', 'accent', a.fav.name, 'Favorite routine', a.fav.n === 1 ? 'once' : a.fav.n + ' times');
-    if(a.ph >= 0) row('clock', '', hourLabel(a.ph), 'Usual training time', part);
-    if(a.pd >= 0) row('calendar', '', D.dayName(a.pd, 'long'), 'Favorite day', plural(a.pdN, 'workout'));
-    row('medal', '', D.monthName(sinceKey, true), 'Member since', weeksSince < 1 ? 'this week' : plural(weeksSince, 'week') + ' ago');
-    return `${UI.sectionHd('All time')}${stats}<div class="list pg-at-list mt-3">${rows.join('')}</div>`;
-  }
-
-  function overviewEmpty(){
-    return `<div class="card pg-empty-card">${UI.empty({icon:'chart', title:'Your progress lives here', text:'Finish your first workout to unlock weekly stats, streaks, records and charts.', cta:{label:'Start a workout', act:'nav:tab', data:{tab:'train'}, icon:'play'}})}
-      <div class="pg-teasers">
-        <div>${ic('flame')}<span>Weekly streaks</span></div><div>${ic('trophy')}<span>Personal records</span></div><div>${ic('trend-up')}<span>Strength trends</span></div>
-      </div></div>
-      <button class="card tap pg-bw-teaser" data-act="pg:seg" data-v="body">
-        <span class="pg-bwt-ic">${ic('scale')}</span><span class="grow"><b>Track your bodyweight</b><span>Log weigh-ins and measurements to see the trend.</span></span>${ic('chev-r', 18)}
-      </button>`;
-  }
-  function overview(){
-    if(!Calc.sessions().length) return blk(0, overviewEmpty());
-    let i = 0;
-    return blk(i++, weekCard()) + blk(i++, streakCard(), 'pg-gap-s') + blk(i++, freqCard(), 'pg-gap') + blk(i++, volCard(), 'pg-gap-s')
-      + blk(i++, keyLiftsSection(), 'pg-sec') + blk(i++, muscleCard(), 'pg-sec') + blk(i++, heatCard(), 'pg-sec') + blk(i++, allTime(), 'pg-sec');
-  }
-
-  /* ==================================================================
-     RECORDS
-     ================================================================== */
-  let recCache = {rev:-1, u:'', rows:[]};
+  let recCache = {key:'', rows:[]};
   function recRows(){
-    if(recCache.rev === Store.rev && recCache.u === U.u) return recCache.rows;
+    const key = Store.rev + '|' + U.u + '|' + today();
+    if(recCache.key === key) return recCache.rows;
     const rows = Calc.usedExIds().map(id => {
       const r = recordsOf(id);
       if(!r.sessions) return null;
       const e = Ex.get(id);
-      return {id, name: e.name, hay: (e.name + ' ' + Ex.muscleName(e.m) + ' ' + (e.aka || '')).toLowerCase(), r, h: headline(r), last: r.last || ''};
+      return {id, name: e.name, hay: (e.name + ' ' + Ex.muscleName(e.m) + ' ' + (e.aka || '')).toLowerCase(), r, h: headline(r), last: r.last || '', k: keyLift(id), pl: plateauOf(id)};
     }).filter(Boolean);
-    recCache = {rev: Store.rev, u: U.u, rows};
+    recCache = {key, rows};
     return rows;
   }
+  const REC_SORT = [{v:'recent', l:'Recent'}, {v:'az', l:'A–Z'}];
   function recListHtml(){
     let rows = recRows();
     const q = st.recQ.trim().toLowerCase();
     if(q){ const terms = q.split(/\s+/); rows = rows.filter(x => terms.every(t => x.hay.includes(t))); }
-    rows = rows.slice().sort(st.recSort === 'az' ? ((a, b) => a.name.localeCompare(b.name)) : ((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.name.localeCompare(b.name))));
+    const byRecent = (a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.name.localeCompare(b.name));
+    rows = rows.slice().sort(st.recSort === 'az' ? ((a, b) => a.name.localeCompare(b.name)) : byRecent);
     if(!rows.length){
-      return q ? `<div class="pg-noresults">${ic('search', 22)}<b>No matches</b><span>${esc('Nothing matches “' + st.recQ.trim() + '”')}</span></div>`
-        : '';
+      return q ? `<div class="pg-noresults">${ic('search', 22)}<b>No matches</b><span>${esc('Nothing matches “' + st.recQ.trim() + '”')}</span></div>` : '';
     }
+    const flats = rows.filter(x => x.pl).length;
     return `<div class="list pg-rec-list">${rows.map(x => {
       const h = x.h;
+      const tr = x.pl ? '' : trendHtml(x.k);   /* a flagged lift shows its flag, not an arrow that says the opposite */
       const sub = [h && h.sub, h && h.date ? dRel(h.date) : (x.last ? dRel(x.last) : '')].filter(Boolean).join(' · ');
       return `<button class="lrow pg-rec" data-act="ex:open"${attrs({id: x.id})}>
-        <span class="lr-main"><span class="lr-title">${esc(x.name)}</span><span class="lr-sub">${esc(sub)}</span></span>
+        <span class="lr-main"><span class="lr-title">${esc(x.name)}</span><span class="lr-sub">${tr ? tr + '<span class="pg-sep">·</span>' : ''}${esc(sub)}</span>${x.pl ? flatTag(x.pl) : ''}</span>
         <span class="pg-rec-r">${h ? `<b class="num">${esc(h.v)}</b><small>${esc(h.l)}</small>` : '<small>—</small>'}</span>
         ${ic('chev-r', 16, 'pg-chev')}
       </button>`;
-    }).join('')}</div><div class="pg-count">${esc(plural(rows.length, 'exercise'))}</div>`;
+    }).join('')}</div><div class="pg-count">${esc(plural(rows.length, 'lift') + (flats ? ' · ' + flats + ' without a new best lately' : ''))}</div>`;
   }
-  /* the headline kind of a PR row: the most telling record first */
+  /* the headline kind of a record row: the most telling record first */
   const PR_PRI = {e1rm:0, weight:1, reps:2, time:3, distance:4};
   const pri = (k) => (k in PR_PRI ? PR_PRI[k] : 9);
-  /* one row per exercise per session (= one PR in Calc.prCount) */
+  /* one row per exercise per session (= one record in Calc.prCount) */
   function prGroups(){
     return cached('prGroups', () => {
       const feed = Calc.prMap().feed;
@@ -717,10 +703,11 @@
       return out;
     });
   }
-  function prFeedHtml(){
+  function prFeedHtml(first){
     const groups = prGroups();
     if(!groups.length) return '';
-    const n = st.feedAll ? Math.min(groups.length, 60) : 10;
+    const base = first ? 10 : 5;
+    const n = st.feedAll ? Math.min(groups.length, 60) : base;
     const items = groups.slice(0, n).map(g => {
       const r = g.top, t = Ex.type(r.exId);
       /* the big number always matches its own label; other records from the same session are small tags */
@@ -728,25 +715,34 @@
         .filter((x, i, arr) => arr.findIndex(y => y.kind === x.kind) === i)
         .map(x => `<span class="pg-pr-tag">${esc((PR_LABEL[x.kind] || 'Record') + ' ' + prValue(x))}</span>`).join('');
       return `<button class="lrow pg-pr" data-act="ex:open"${attrs({id: r.exId})}>
-        <span class="lr-icon pg-pr-ic">${ic('trophy')}</span>
+        <span class="lr-icon pg-pr-ic">${ic('star')}</span>
         <span class="lr-main"><span class="lr-title">${esc(Ex.name(r.exId))}</span><span class="lr-sub">${esc(dRel(r.date) + (r.set ? ' · ' + F.set(r.set, t) : ''))}</span>${also ? `<span class="pg-pr-tags">${also}</span>` : ''}</span>
         <span class="pg-rec-r"><b class="num">${esc(prValue(r))}</b><small>${esc(PR_LABEL[r.kind] || 'Record')}</small></span>
       </button>`;
     }).join('');
-    const more = groups.length > 10 ? `<button class="btn ghost block pg-more" data-act="pg:feedAll">${st.feedAll ? ic('chev-u') + 'Show less' : ic('chev-d') + 'Show more'}</button>` : '';
-    return `<div class="section-hd"><h2>Recent PRs</h2><span class="pg-hd-meta">${esc(plural(Calc.prCount(), 'PR'))}</span></div><div class="list pg-feed">${items}</div>${more}`;
+    const more = groups.length > base ? `<button class="btn ghost block pg-more" data-act="pg:feedAll">${st.feedAll ? ic('chev-u') + 'Show fewer' : ic('chev-d') + 'Show more'}</button>` : '';
+    return `<div class="section-hd"><h2>Recent records</h2><span class="pg-hd-meta">${esc(F.int(Calc.prCount()) + ' in all')}</span></div><div class="list pg-feed">${items}</div>${more}`;
   }
-  function recordsView(){
-    if(!recRows().length){
-      return blk(0, `<div class="card pg-empty-card">${UI.empty({icon:'trophy', title:'No records yet', text:'Your personal bests show up here after your first workout — every lift, rep and hold.', cta:{label:'Start a workout', act:'nav:tab', data:{tab:'train'}, icon:'play'}})}</div>`);
-    }
-    const feed = prFeedHtml();
-    return (feed ? blk(0, feed) : '') + blk(1, `${UI.sectionHd('All exercises')}
+  function liftsList(){
+    return `<div class="section-hd"><h2>All lifts</h2></div>
       <div class="pg-rec-tools">
-        <div class="search">${ic('search')}<input class="input" id="pg-rec-q" type="search" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(st.recQ)}" data-input="pg:recQ"></div>
-        ${UI.seg('pg:recSort', [{v:'recent', l:'Recent'}, {v:'az', l:'A–Z'}], st.recSort)}
+        <div class="search">${ic('search')}<input class="input" id="pg-rec-q" type="search" placeholder="Search lifts" aria-label="Search lifts" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" value="${esc(st.recQ)}" data-input="pg:recQ"></div>
+        ${UI.seg('pg:recSort', REC_SORT, st.recSort)}
       </div>
-      <div id="pg-rec-list">${recListHtml()}</div>`, feed ? 'pg-sec' : '');
+      <div id="pg-rec-list">${recListHtml()}</div>
+      <p class="pg-fine">▲ ▼ compare the best of the last 4 weeks with the 4 weeks before.</p>`;
+  }
+  /* recordsFirst: the pushed "Records" page leads with the records, the Lifts face with the lifts */
+  function recordsView(recordsFirst){
+    if(!recRows().length){
+      return blk(0, `<div class="card pg-empty-card">${UI.empty({icon:'trend-up', title:'No lifts yet', text:'After your first workout every lift shows up here with its best, its trend and its records.', cta:{label:'Go to Train', act:'nav:tab', data:{tab:'train'}, icon:'dumbbell'}})}</div>`);
+    }
+    const feedIn = prFeedHtml(recordsFirst);
+    const feed = feedIn ? `<div id="pg-feed"${attrs({first: recordsFirst ? 1 : 0})}>${feedIn}</div>` : '';
+    const kl = recordsFirst ? '' : keyLiftsSection();
+    const parts = recordsFirst ? [feed, liftsList()] : [kl, liftsList(), feed];
+    let i = 0;
+    return parts.filter(Boolean).map(h => blk(i, h, i++ ? 'pg-sec' : '')).join('');
   }
 
   /* ==================================================================
@@ -843,7 +839,7 @@
       return `<section class="card pg-bw-empty">
         <div class="pg-bw-empty-ic">${ic('scale')}</div>
         <h3>Track your bodyweight</h3>
-        <p>Weigh in once or twice a week. We’ll smooth out daily swings and show the real trend.</p>
+        <p>Weigh in once or twice a week. The trend line smooths out daily swings.</p>
         <button class="btn primary block" data-act="pg:logW">${ic('plus')}Log weight</button>
       </section>`;
     }
@@ -866,7 +862,7 @@
       </button>`;
     })();
     const trend = ws.length > 2 ? `<span class="pg-sep">·</span><span class="nowrap">Trend ${esc(U.fmt(ma[last.date], 1))}</span>` : '';
-    return `<section class="hero-card pg-bw">
+    return `<section class="card pg-bw">
       <div class="pg-bw-top">
         <div class="grow">
           <div class="pg-eyebrow">Bodyweight</div>
@@ -893,7 +889,7 @@
     return `<section class="card pg-chart-card pg-bf">
       <div class="pg-ch-hd"><div><h3>Body fat</h3><div class="pg-ch-sub">${esc(plural(es.length, 'entry', 'entries') + ' since ' + dShort(first.date))}</div></div>
         <div class="pg-ch-kpi"><b class="num">${esc(F.n(last.bf, 1))}<small>%</small></b><span>${Math.abs(d) < 0.05 ? 'No change' : `<span class="pg-d neu">${d > 0 ? UP : DOWN} ${esc(F.n(Math.abs(d), 1))} pts</span>`}</span></div></div>
-      ${Chart.line(pts, {h:130, w:320, color:'var(--c5)', yFmt: (v) => F.n(v, 1) + '%'})}
+      ${Chart.line(pts, {h:130, w:320, yFmt: (v) => F.n(v, 1) + '%'})}
     </section>`;
   }
   function measCard(){
@@ -903,7 +899,7 @@
     const keys = MEAS.filter(([k]) => lastBy[k]);
     if(!keys.length){
       return `<section class="card pg-meas-empty">
-        <div class="row-flex"><span class="pg-meas-ic">${ic('ruler')}</span><div class="grow"><b>Measurements</b><p>Waist, chest, arms and more — they show changes the scale misses.</p></div></div>
+        <div class="row-flex"><span class="pg-tile">${ic('ruler')}</span><div class="grow"><b>Measurements</b><p>Waist, chest, arms and more. They show changes the scale misses.</p></div></div>
         <button class="btn tinted block mt-3" data-act="pg:logM">${ic('plus')}Log measurements</button>
       </section>`;
     }
@@ -977,7 +973,7 @@
   function dateHint(key){
     const e = entryOn(key);
     if(!bs || bs.mode === 'edit') return '';
-    if(e && bs.mode === 'w' && isNum(e.w)) return 'You already logged ' + wFmt(e.w) + ' on this day — saving replaces it.';
+    if(e && bs.mode === 'w' && isNum(e.w)) return 'You already logged ' + wFmt(e.w) + ' on this day. Saving replaces it.';
     if(e && bs.mode === 'm' && e.m && Object.keys(e.m).length) return 'Adds to the measurements already logged on this day.';
     return '';
   }
@@ -1034,7 +1030,7 @@
     if(!gi || !gi.g || gi.g.doneAt || !gi.reached || gi.cur == null) return;
     gi.g.doneAt = Date.now();
     Store.commit();
-    UI.celebrate({title:'Goal reached!', msg:'You hit your goal weight of ' + U.fmt(gi.g.target) + '. Time to set the next one?', icon:'target', btn:'Awesome'});
+    UI.celebrate({title:'Goal weight reached', msg:'You are at ' + U.fmt(gi.cur) + '. The goal was ' + U.fmt(gi.g.target) + '.', icon:'target', btn:'Done', confetti:false});
   }
   async function bodySave(){
     if(!bs || bs.sheet.closed) return;
@@ -1053,14 +1049,14 @@
     let m = {};
     if(mode !== 'w'){
       const r = readMeas(el);
-      if(r.bad){ UI.toast('Check that measurement — it looks off', {type:'err'}); r.bad.focus(); return; }
+      if(r.bad){ UI.toast('Check that measurement, it looks off', {type:'err'}); r.bad.focus(); return; }
       m = r.m;
       if(mode === 'm' && !Object.keys(m).length){ UI.toast('Enter at least one measurement', {type:'err'}); return; }
     }
     if(!Array.isArray(S.body)) S.body = [];
     if(mode === 'edit'){
       const orig = bs.entry;
-      if(w == null && bf == null && !Object.keys(m).length){ UI.toast('This entry is empty — delete it instead', {type:'err'}); return; }
+      if(w == null && bf == null && !Object.keys(m).length){ UI.toast('This entry is empty. Delete it instead.', {type:'err'}); return; }
       const clash = date !== orig.date ? entryOn(date) : null;
       if(clash){
         const ok = await UI.confirm({title:'Replace that day?', msg:'There’s already an entry on ' + D.full(date) + '. Saving replaces it.', ok:'Replace', danger:true, icon:'calendar'});
@@ -1099,7 +1095,7 @@
     const ws = weighIns();
     const cur = ws.length ? ws[ws.length - 1].w : null;
     const sh = UI.sheet({title: open ? 'Goal weight' : 'Set a goal weight', cls:'pg-sheet', body: `
-      <p class="pg-f-p">${cur != null ? 'You’re at ' + esc(wFmt(cur)) + ' now. ' : ''}Pick a realistic target — about 0.5–1% of your bodyweight per week is a healthy pace.</p>
+      <p class="pg-f-p">${cur != null ? 'You’re at ' + esc(wFmt(cur)) + ' now. ' : ''}About 0.5 to 1% of your bodyweight a week is a steady pace.</p>
       ${UI.field('Target (' + U.u + ')', `<div class="input-suffix"><input class="input num" id="pg-g-t" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" value="${esc(open ? U.input(open.target) : '')}" placeholder="${esc(cur != null ? U.num(cur) : 'e.g. ' + (U.isLb() ? 155 : 70))}" data-enter="pg:goalSave" aria-label="Goal weight in ${esc(U.u)}"><span>${esc(U.u)}</span></div>`)}`,
       footer: (open ? `<button class="btn danger" data-act="pg:goalDel">${ic('trash')}Remove</button>` : '') + `<button class="btn primary" data-act="pg:goalSave">${ic('check')}Save goal</button>`});
     setTimeout(() => { const i = $('#pg-g-t', sh.el); if(i && !IS_IOS){ try{ i.focus(); }catch(e){} } }, 380);
@@ -1107,33 +1103,42 @@
   }
 
   /* ==================================================================
-     MUSCLES (detail page)
+     MUSCLES (pushed page): the figure and every muscle, for this week, last week or the 4-week average
      ================================================================== */
+  const MUSC_SEG = [{v:'week', l:'This week'}, {v:'last', l:'Last week'}, {v:'avg4', l:'4-week avg'}];
   function musclesView(){
+    if(!Calc.sessions().length){
+      return blk(0, `<div class="card pg-empty-card">${UI.empty({icon:'body', title:'Nothing logged yet', text:'After your first workout this page shows the hard sets per muscle, week by week.', cta:{label:'Go to Train', act:'nav:tab', data:{tab:'train'}, icon:'dumbbell'}})}</div>`);
+    }
     const d = muscleData(st.musc);
-    const contrib = muscleContrib(st.musc);
-    const partial = !!d.r.partial;
-    const counts = {low:0, ok:0, high:0};
-    /* "Low" counts only flagged muscles (small ones under 10 aren't a problem); mid-week it's a neutral "Under 10" */
-    d.rows.forEach(r => { const c = zone(r.v, d.r, r.k).cls; if(c === 'ok' || c === 'high') counts[c]++; else if(c === 'low' || c === 'sofar') counts.low++; });
-    /* mid-week the under-10 bucket is neutral "so far", not a warning */
-    const summary = d.rows.length ? `<div class="pg-mz">
-        <div class="pg-mz-c ${partial ? 'neu' : 'warn'}"><b class="num">${counts.low}</b><span>${partial ? 'Under 10' : 'Low'}</span></div>
-        <div class="pg-mz-c success"><b class="num">${counts.ok}</b><span>On target</span></div>
-        <div class="pg-mz-c info"><b class="num">${counts.high}</b><span>High</span></div></div>` : '';
-    return blk(0, `${UI.seg('pg:musc', [{v:'week', l:'This week'}, {v:'last', l:'Last week'}, {v:'avg4', l:'4-wk avg'}], st.musc)}
-      <div class="pg-mb-note mt-3">${esc(d.r.note)}</div>
-      ${partial && d.rows.length ? '<p class="pg-fine pg-mb-sofar">A running total — muscles fill up as the week goes on. Check <b>Last week</b> for the full picture.</p>' : ''}`)
-      + blk(1, `${summary}<section class="card pg-mb pg-mb-detail">${d.rows.length ? muscleBars(d.rows, d.r, contrib) : muscleEmpty(st.musc)}
-        ${zeroLine(d)}</section>`, 'pg-gap')
-      + blk(2, `<section class="card pg-guide">
-        <h3>${ic('target', 18)}How to read this</h3>
+    const max = Math.max(24, Math.ceil((maxIn(d.rows, x => x.v) || 0) / 4) * 4);
+    const a = (MB_LO / max * 100).toFixed(2), b = (MB_HI / max * 100).toFixed(2);
+    const rows = d.rows.map(x => {
+      /* a week still running is a running total: no verdict on it */
+      const k = d.r.full && !d.r.none ? verdictOf(x.v) : '';
+      return `<button class="pg-mrow" data-act="pg:muscle"${attrs({m: x.k})}>
+        <span class="pg-mrow-top"><span class="pg-mrow-n">${esc(Ex.muscleName(x.k))}</span>${k && k !== 'none' ? `<span class="pg-ms-tag ${k}">${esc(V_LABEL[k])}</span>` : ''}<b class="num${x.v > 0 ? '' : ' faint'}">${esc(setsN(x.v))}</b>${ic('chev-r', 16, 'pg-chev')}</span>
+        <span class="pg-mrow-bar"><i style="width:${(clamp(x.v / max, 0, 1) * 100).toFixed(1)}%"></i></span>
+      </button>`;
+    }).join('');
+    const counts = {low:0, ok:0, high:0, none:0};
+    d.rows.forEach(x => { counts[verdictOf(x.v)]++; });
+    const sum1 = d.r.none ? '' : !d.r.full ? 'A running total: muscles fill up as the week goes on.'
+      : counts.ok + ' of ' + d.rows.length + ' muscles on target' + (counts.low ? ' · ' + counts.low + ' low' : '') + (counts.high ? ' · ' + counts.high + ' high' : '') + (counts.none ? ' · ' + counts.none + ' not trained' : '');
+    return blk(0, `${UI.seg('pg:musc', MUSC_SEG, st.musc)}
+        <div class="pg-mb-note">${esc(d.r.note)}</div>`)
+      + blk(1, `<section class="card pg-mb">${figureHtml(d, 250)}${sum1 ? `<div class="pg-mb-sum">${esc(sum1)}</div>` : ''}</section>`, 'pg-gap')
+      + blk(2, `<section class="list pg-mrows" style="--pg-a:${a}%;--pg-b:${b}%" aria-label="Hard sets per muscle">
+          <div class="pg-mrow-scale" aria-hidden="true"><span style="left:${a}%">${MB_LO}</span><span style="left:${b}%">${MB_HI}</span></div>
+          ${rows}</section>${extraLine(d)}`, 'pg-gap')
+      + blk(3, `<section class="card pg-guide">
+        <h3>How to read this</h3>
         <ul>
-          <li><span class="tag success">On target</span> 10–20 hard sets per muscle a week is where most people grow best.</li>
-          <li><span class="tag warn">Low</span> Under 10 in a full week — add sets where you want growth. Fine for maintenance, and small muscles (abs, calves, forearms, traps, lower back) are never flagged.</li>
-          <li><span class="tag info">High</span> Over 20 can work, but watch recovery and joint aches.</li>
+          <li><span class="pg-ms-tag ok">On target</span><span>${MB_LO} to ${MB_HI} hard sets per muscle a week. This range suits most people.</span></li>
+          <li><span class="pg-ms-tag low">Low</span><span>Under ${MB_LO} in a full week. Fine for a muscle you only want to keep; add a set or an exercise where you want more.</span></li>
+          <li><span class="pg-ms-tag high">High</span><span>Over ${MB_HI}. It can work if you recover well; if a joint complains, drop a set or two.</span></li>
         </ul>
-        <p>Each working set counts fully for the main muscle and as half a set for helpers (e.g. triceps on bench press). Warm-ups don’t count. This week is a running total, so it’s never marked low.</p>
+        <p>A hard set is a working set; warm-ups are left out. The main muscle of an exercise counts 1, helping muscles 0.5. The shaded band on each bar is the ${MB_LO} to ${MB_HI} range.</p>
       </section>`, 'pg-gap');
   }
 
@@ -1201,18 +1206,32 @@
       summary = `<div class="pg-exs">
         <div><div class="pg-exs-l">First</div><div class="pg-exs-v num">${esc(fmtMetric(metric, first[metric], t))}</div><div class="pg-exs-s">${esc(dRel(first.date))}</div></div>
         <div><div class="pg-exs-l">Latest</div><div class="pg-exs-v num">${esc(fmtMetric(metric, lastP[metric], t))}</div><div class="pg-exs-s">${esc(dRel(lastP.date))}</div></div>
-        <div><div class="pg-exs-l">Best</div><div class="pg-exs-v num pg-gold-t">${esc(fmtMetric(metric, best[metric], t))}</div><div class="pg-exs-s">${esc(dRel(best.date))}</div></div>
+        <div><div class="pg-exs-l">Best</div><div class="pg-exs-v num pg-sun">${esc(fmtMetric(metric, best[metric], t))}</div><div class="pg-exs-s">${esc(dRel(best.date))}</div></div>
       </div>
       <div class="pg-exs-change"><span>Change ${esc(exv.range === 'all' ? 'all time' : 'in range')}</span><span class="num"><b class="pg-d ${inR.length < 2 || flat ? 'flat' : d > 0 ? 'up' : 'down'}">${esc(dTxt)}</b>${inR.length > 1 && p != null && !flat ? ` <span class="faint">(${d > 0 ? '+' : '−'}${esc(F.n(Math.abs(p) * 100, 0))}%)</span>` : ''}</span></div>
       ${inR.length === 1 ? '<div class="pg-ch-note"><span>Log this exercise again to see a trend line.</span></div>' : ''}`;
     }
     const metricSeg = ms.length > 1 ? `<div class="pg-ex-metric">${UI.seg('pg:exMetric', ms, metric)}</div>` : '';
-    return `<section class="card pg-ex-prog">
+    return `${plateauNote(id)}<section class="card pg-ex-prog">
       ${metricSeg}
       <div class="pg-ex-ch">${chart}</div>
       <div class="pg-ex-range">${UI.seg('pg:exRange', [{v:'3m', l:'3M'}, {v:'1y', l:'1Y'}, {v:'all', l:'All'}], exv.range)}</div>
       ${summary}
       ${metric === 'e1rm' ? '<div class="pg-ch-note"><span>Estimated 1-rep max from your best set each session (Epley formula).</span></div>' : ''}
+    </section>`;
+  }
+  /* a lift that Insights flags: what is going on, one thing to try, the set to aim for next time */
+  function plateauNote(id){
+    const p = plateauOf(id);
+    if(!p) return '';
+    const t = Ex.type(id);
+    let next = '';
+    if(p.target && isNum(p.target.r) && p.target.r > 0) next = p.target.w > 0 ? F.set({w: p.target.w, r: p.target.r}, t) : plural(p.target.r, 'rep');
+    /* the tip often names the set already: do not say it twice */
+    if(next && String(p.tip || '').includes(next)) next = '';
+    return `<section class="card pg-plat" aria-label="No new best lately">
+      <span class="pg-tile">${ic('trend-flat')}</span>
+      <div class="grow"><b>${esc(p.msg || 'No new best lately')}</b>${p.tip ? `<p>${esc(p.tip)}</p>` : ''}${next ? `<div class="pg-plat-next"><span class="pg-lbl">Next time</span><b class="num">${esc(next)}</b></div>` : ''}</div>
     </section>`;
   }
   function recTile(label, rec, valueTxt, sub, cls){
@@ -1295,7 +1314,7 @@
       const warm = e.sets.length - work.length;
       const kinds = prBy[s.id] || [];
       /* one exercise in one session = one PR (Calc.prCount rule), however many record kinds it set */
-      const badges = kinds.length ? `<span class="pg-h-prs" title="${esc(kinds.map(k => PR_LABEL[k] || k).join(' · '))}">${UI.prBadge('PR')}</span>` : '';
+      const badges = kinds.length ? `<span class="pg-sunchip" title="${esc(kinds.map(k => PR_LABEL[k] || k).join(' · '))}">${ic('star', 13)}Record</span>` : '';
       const best = Calc.best(work, t);
       return `<button class="pg-h" data-act="nav:go"${sessLink(s.id)}>
         <span class="pg-h-top"><span class="pg-h-date">${esc(dFull(s.date))}</span>${badges}</span>
@@ -1373,14 +1392,14 @@
     lastEntry = cur;
     lastRev = Store.rev;
   }
-  const SEGS = [{v:'overview', l:'Overview'}, {v:'records', l:'Records'}, {v:'body', l:'Body'}];
+  const SEGS = [{v:'overview', l:'Overview'}, {v:'records', l:'Lifts'}, {v:'body', l:'Body'}];
   /* tab-root eyebrow: "Week 14 of training" (weeks since the user started) */
   function eyebrow(){
-    if(!Calc.sessions().length) return 'Stats, records & body';
+    if(!Calc.sessions().length) return 'Training, lifts and body';
     const n = weeksSinceStart() + 1;
     return n <= 1 ? 'Your first week of training' : 'Week ' + n + ' of training';
   }
-  function segBody(){ return st.seg === 'records' ? recordsView() : st.seg === 'body' ? bodyView() : overview(); }
+  function segBody(){ return st.seg === 'records' ? recordsView(false) : st.seg === 'body' ? bodyView() : overview(); }
   function renderProgress(p){
     beginRender();
     if(p && SEGS.some(x => x.v === p.seg)) st.seg = p.seg;
@@ -1390,7 +1409,7 @@
   }
   function renderRecords(){
     beginRender();
-    return `<div class="pg-root">${UI.hdr({title:'Records', back:true})}<div class="pg-sub-pad">${recordsView()}</div></div>`;
+    return `<div class="pg-root">${UI.hdr({title:'Records', back:true})}<div class="pg-sub-pad">${recordsView(true)}</div></div>`;
   }
   function renderBody(){
     beginRender();
@@ -1399,7 +1418,7 @@
   }
   function renderMuscles(){
     beginRender();
-    return `<div class="pg-root">${UI.hdr({title:'Muscle balance', back:true})}<div class="pg-sub-pad">${musclesView()}</div></div>`;
+    return `<div class="pg-root">${UI.hdr({title:'Muscles', back:true})}<div class="pg-sub-pad">${musclesView()}</div></div>`;
   }
   function renderEx(p){ beginRender(); return `<div class="pg-root pg-exp">${renderExercise(p)}</div>`; }
 
@@ -1473,8 +1492,12 @@
       const bar = $('.pg-segbar');
       if(bar && window.scrollY > 0) window.scrollTo(0, 0);
     },
-    'pg:mb': (el) => { st.mb = el.dataset.v; patch('pg-mb-in', muscleCardInner()); },
-    'pg:musc': (el) => { st.musc = el.dataset.v; Router.refresh(); },
+    'pg:mb': (el) => { st.mb = el.dataset.v === 'avg4' ? 'avg4' : 'week'; haptic(6); patch('pg-mb-in', muscleCardInner()); },
+    'pg:wk': (el) => { st.wk = el.dataset.v === 'vol' ? 'vol' : 'count'; haptic(6); patch('pg-wk-in', weeksCardInner()); },
+    'pg:muscle': (el) => { const m = el.dataset.m; if(m){ haptic(6); muscleSheet(m); } },
+    'pg:mEx': (el) => { if(el.dataset.id) ExUI.open(el.dataset.id); },
+    'pg:recap': (el) => { HistoryUI.recap(el.dataset.key || today()); },
+    'pg:musc': (el) => { st.musc = MUSC_SEG.some(x => x.v === el.dataset.v) ? el.dataset.v : 'week'; haptic(6); Router.refresh(); },
     'pg:day': (el) => { if(el.dataset.date) HistoryUI.day(el.dataset.date); },
     'pg:pins': () => pinSheet(),
     'pg:pinRm': (el) => {
@@ -1500,7 +1523,7 @@
       const added = next.length - cur.length;
       S.pinned = next.slice(0, MAX_PINS);
       Store.commit();
-      UI.toast(next.length > MAX_PINS ? 'Pinned the first ' + (MAX_PINS - cur.length) + ' — max ' + MAX_PINS : 'Pinned ' + plural(added, 'lift'), {type:'ok'});
+      UI.toast(next.length > MAX_PINS ? 'Pinned the first ' + (MAX_PINS - cur.length) + ' (' + MAX_PINS + ' at most)' : 'Pinned ' + plural(added, 'lift'), {type:'ok'});
     },
     'pg:pinReset': () => {
       const before = (S.pinned || []).slice();
@@ -1513,7 +1536,7 @@
     /* records */
     'pg:recQ': (el) => { st.recQ = el.value; patch('pg-rec-list', recListHtml()); },
     'pg:recSort': (el) => { st.recSort = el.dataset.v === 'az' ? 'az' : 'recent'; patchSeg(el); patch('pg-rec-list', recListHtml()); },
-    'pg:feedAll': () => { st.feedAll = !st.feedAll; Router.refresh(); },
+    'pg:feedAll': () => { st.feedAll = !st.feedAll; const el = document.getElementById('pg-feed'); if(el) el.innerHTML = prFeedHtml(el.dataset.first === '1'); else Router.refresh(); },
 
     /* body */
     'pg:logW': () => logWeight(),
@@ -1700,7 +1723,7 @@
     const tA = Ex.type(id), tB = Ex.type(target);
     if(tA !== tB){
       const how = {wr:'weight × reps', bw:'bodyweight reps', t:'a timed hold', cd:'distance & time'};
-      await UI.alert({title:'Can’t merge these', msg: Ex.name(id) + ' is logged as ' + (how[tA] || 'something else') + ', but ' + Ex.name(target) + ' is logged as ' + (how[tB] || 'something else') + '. Pick an exercise that’s logged the same way — your history stays as it is.'});
+      await UI.alert({title:'Can’t merge these', msg: Ex.name(id) + ' is logged as ' + (how[tA] || 'something else') + ', but ' + Ex.name(target) + ' is logged as ' + (how[tB] || 'something else') + '. Pick an exercise that’s logged the same way. Your history stays as it is.'});
       return;
     }
     const touched = (S.sessions || []).filter(s => s && Array.isArray(s.ex) && s.ex.some(en => en && en.exId === id));

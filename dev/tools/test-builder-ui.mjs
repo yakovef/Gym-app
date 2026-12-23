@@ -280,7 +280,7 @@ const keys = (t) => t.eval(() => Object.keys(localStorage).filter(k => k !== '__
   ok(/Upper body on Saturday/.test(msg) && /No day is left this week for Lower body, so it is saved without a day/.test(msg), 'one day left: said plainly: ' + msg);
   await t.page.click('.dialog [data-dv="0"]'); await wait(t);
   await closeAll(t);
-  await t.eval(() => { const real = Calc.onDate; Calc.onDate = (k) => k === D.today() ? [{bonus: false}] : real.call(Calc, k); });      // today's workout is already logged
+  await t.eval(() => { const real = Calc.onDate; const one = S.sessions.find(x => !x.bonus); Calc.onDate = (k) => k === D.today() ? [one] : real.call(Calc, k); });      // today's workout is already logged
   const n0 = await t.eval(() => S.templates.length);
   await t.eval(() => Builder.open({days: 2}));
   await tap(t, '[data-act="bd:build"]'); await tap(t, '[data-act="bd:week"]');

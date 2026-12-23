@@ -1,7 +1,8 @@
 /* =====================================================================
-   TRAIN (tr) — start a workout, routines (list · detail · editor),
-   the weekly plan / rotation, preset programs, the exercise library,
-   and ExUI (exercise picker + custom-exercise editor) used app-wide.
+   TRAIN (tr) — the hub (build a workout · this week · my routines),
+   routines (detail · editor), the plan (fixed days / rotation), preset
+   programs, the exercise library, and ExUI (exercise picker +
+   custom-exercise editor) used app-wide.
    ===================================================================== */
 (() => {
   'use strict';
@@ -11,7 +12,6 @@
      ------------------------------------------------------------------ */
   const REST_OPTS = [30, 45, 60, 90, 120, 150, 180, 240, 300];
   const LEVEL = {beginner:'Beginner', intermediate:'Intermediate', advanced:'Advanced'};
-  const LEVEL_TONE = {beginner:'success', intermediate:'info', advanced:'warn'};
   const WHERE = {gym:'Full gym', basic:'Basic gym', home:'Home', bodyweight:'No equipment'};
   const GOAL = {strength:'Strength', muscle:'Build muscle', fatloss:'Fat loss', general:'General fitness'};
   const TYPES = [
@@ -20,11 +20,10 @@
     {v:'t',  l:'Time', s:'Holds like a plank', icon:'timer'},
     {v:'cd', l:'Cardio', s:'Distance and time', icon:'pulse'},
   ];
-  /* muscle → theme colour token (tiles in the library / picker) */
-  const TONE = {chest:'--c1', back:'--c2', traps:'--c2', lowerback:'--c6', shoulders:'--c5', biceps:'--c3', triceps:'--c3', forearms:'--c3',
-    abs:'--c6', glutes:'--c4', quads:'--c4', hamstrings:'--c4', calves:'--c4', cardio:'--accent', fullbody:'--accent'};
   const EQ_ICON = {barbell:'logo', ezbar:'logo', trapbar:'logo', smith:'logo', dumbbell:'dumbbell', kettlebell:'kettlebell', machine:'grid',
     cable:'weight', bodyweight:'body', band:'repeat', cardio:'pulse', other:'dumbbell'};
+  /* TPL_COLORS keys are storage names; these are what a screen reader says */
+  const COLOR_NAME = {ember:'Orange', blue:'Blue', teal:'Teal', violet:'Violet', rose:'Red', lime:'Green', gold:'Gold', slate:'Grey', cyan:'Cyan', pink:'Pink'};
   const REFRESH = new Set(['train', 'routine', 'plan', 'programs', 'program']);
   const FIRST_CHUNK = 70, CHUNK = 90;
   const DRAFT_KEY = STORE_KEY + '.trdraft';   /* unsaved routine-editor drafts (survive reloads / the OS killing the app) */
@@ -95,9 +94,8 @@
     return {date: l.date, text: F.setsShort(shown, t) + (work.length > shown.length ? ' +' + (work.length - shown.length) : '')};
   }
   function exTile(e){
-    const tone = TONE[e.m] || '--text-3';
     const icon = e.t === 't' ? 'timer' : e.t === 'cd' ? 'pulse' : (EQ_ICON[e.eq] || 'dumbbell');
-    return `<span class="tr-tile" style="--tr-t:var(${tone})">${ic(icon)}</span>`;
+    return `<span class="tr-tile">${ic(icon)}</span>`;
   }
   /* best record for the library row: "82.3 kg Est. 1RM", "15 reps", "1:30", "5 km" (same precision as Progress: U.fmt) */
   function recordHtml(e){
@@ -208,173 +206,149 @@
   }
 
   /* ==================================================================
-     TRAIN (tab root)
+     TRAIN (tab root): build a workout · this week · my routines · links
      ================================================================== */
-  function quickActions(){
-    return `<div class="tr-quick">
-      <button class="tr-qa" data-act="tr:empty">
-        <span class="tr-qa-ic accent">${ic('plus')}</span>
-        <span class="tr-qa-t">Empty workout</span><span class="tr-qa-s">Start from scratch</span>
-      </button>
-      <button class="tr-qa" data-act="tr:past">
-        <span class="tr-qa-ic">${ic('calendar')}</span>
-        <span class="tr-qa-t">Log past workout</span><span class="tr-qa-s">Add one you forgot</span>
-      </button>
-    </div>`;
+  const dot = (t) => `<i class="tr-dot" style="${cvar(t)}"></i>`;
+  const homeTag = (t) => (t && t.place === 'home' ? `<span class="tag tr-home">${ic('home')}Home</span>` : '');
+  /* "done today", "last Monday", "last Dec 15"; null when the routine was never done */
+  function lastShort(id){
+    const s = Tpl.lastDone(id);
+    if(!s) return null;
+    const dd = D.diff(D.today(), s.date);
+    return dd === 0 ? 'done today' : dd === 1 ? 'done yesterday' : 'last ' + D.rel(s.date);
   }
-  function upNextCard(up){
+  /* the one clear entry, and under it the two small ways to start without a routine */
+  function buildEntry(){
+    const alt = `<div class="tr-alt"><button class="link-btn" data-act="tr:empty">Empty workout</button><i></i><button class="link-btn" data-act="tr:past">Log a past workout</button></div>`;
+    if(Builder.open.isStub) return alt;
+    return `<button class="tr-build" data-act="tr:build">
+      <span class="tr-build-ic">${ic('wand')}</span>
+      <span class="grow"><span class="tr-build-t">Build a workout</span><span class="tr-build-s">Pick the place, the time and a focus</span></span>
+      ${ic('chev-r', 20, 'tr-build-chev')}
+    </button>` + alt;
+  }
+  /* what the plan says is next, with a start button (first line of the week card) */
+  function nextLine(up){
     if(!up) return '';
-    if(up.tpl){
-      const t = up.tpl;
-      const missed = up.reason === 'missed';
-      const day = up.day && up.day.key;
-      const lab = up.reason === 'today' ? 'Today' : up.reason === 'start' ? 'Day 1 · Start your plan'
-        : missed && day ? 'Missed · ' + relDay(day) : up.reason === 'next' && day ? 'Up next · ' + relDay(day)
-        : up.reason === 'rotation' ? 'Next in rotation' : 'Up next';
-      const icon = missed ? 'warn' : up.reason === 'rotation' ? 'repeat' : up.reason === 'start' ? 'rocket' : 'target';
-      const empty = !t.ex.length;
-      const live = isLive(t.id);
-      return `<div class="tr-next${missed && !live ? ' missed' : ''}" style="${cvar(t)}" data-act="tr:open"${attrs({id:t.id})} role="button" tabindex="0">
+    const rot = Plan.mode() === 'rotation';
+    const day = up.day && up.day.key;
+    let t = up.tpl, lab = '';
+    if(t){
+      const back = day ? D.diff(D.today(), day) : 0;
+      lab = up.reason === 'today' ? 'Today' : up.reason === 'start' ? 'First on your plan'
+        : up.reason === 'missed' && day ? 'Planned ' + (back === 1 ? 'yesterday' : D.dayName(D.dow(day), 'long'))
+        : up.reason === 'next' && day ? 'Next · ' + relDay(day) : up.reason === 'rotation' ? 'Next in rotation' : 'Next';
+    } else if(up.light && !Calc.onDate(D.today()).some(s => s.tplId === up.light.id)){
+      t = up.light; lab = 'Today · optional';
+    }
+    if(t){
+      const empty = !t.ex.length, live = isLive(t.id);
+      return `<div class="tr-nx" data-act="tr:open"${attrs({id: t.id})} role="button" tabindex="0">
         <div class="grow">
-          <div class="tr-eyebrow">${live ? '<span class="tr-live-dot"></span>In progress' : ic(icon) + esc(lab)}</div>
-          <div class="tr-next-name tr-clamp">${esc(t.name)}</div>
-          <div class="tr-next-sub">${esc(empty ? 'No exercises yet' : Tpl.summary(t))}</div>
+          <div class="tr-eyebrow">${esc(live ? 'In progress' : lab)}</div>
+          <div class="tr-nx-name">${dot(t)}<span class="tr-clamp">${esc(t.name)}</span>${homeTag(t)}</div>
+          <div class="tr-nx-sub">${esc(empty ? 'No exercises yet' : Tpl.summary(t))}</div>
         </div>
-        ${live ? `<button class="btn primary tr-next-go" data-act="app:resume">${ic('play')}Resume</button>`
-          : empty ? `<button class="btn tinted tr-next-go" data-act="tr:edit"${attrs({id:t.id})}>${ic('edit')}Edit</button>`
-                : `<button class="btn primary tr-next-go" data-act="tr:start"${attrs({id:t.id})}>${ic('play')}Start</button>`}
+        ${live ? `<button class="btn tinted tr-nx-go" data-act="app:resume">${ic('play')}Resume</button>`
+          : empty ? `<button class="btn tinted tr-nx-go" data-act="tr:edit"${attrs({id: t.id})}>${ic('plus')}Add</button>`
+                : `<button class="btn tinted tr-nx-go" data-act="tr:start"${attrs({id: t.id})} aria-label="${esc('Start ' + t.name)}">${ic('play')}Start</button>`}
       </div>`;
     }
     if(up.reason === 'weekDone'){
       const wg = Calc.weekGoal();
-      return `<div class="tr-next done">
-        <span class="tr-next-ic">${ic('check')}</span>
-        <div class="grow">
-          <div class="tr-next-name">${wg.hit ? 'Week complete' : 'Planned workouts done'}</div>
-          <div class="tr-next-sub">${esc(wg.hit ? plural(wg.n, 'workout') + ' done' + (up.light ? ' · rest day' : ' · enjoy the rest') : wg.n + ' of ' + wg.goal + ' · ' + plural(wg.left, 'more workout') + ' for your goal')}</div>
-        </div>
-        ${!wg.hit && Tpl.all().some(x => !x.light && x.ex.length) ? `<button class="btn tinted tr-next-go" data-act="tr:extra">${ic('plus')}Pick one</button>` : (up.light ? `<button class="btn tinted tr-next-go" data-act="tr:start"${attrs({id:up.light.id})} aria-label="${esc('Start ' + up.light.name)}">${ic('play')}Light</button>` : '')}
+      return `<div class="tr-nx plain">
+        <span class="tr-nx-ic ok">${ic('check')}</span>
+        <div class="grow"><div class="tr-nx-t">Planned workouts done</div><div class="tr-nx-sub">${esc(wg.n + ' of ' + wg.goal + ' this week')}</div></div>
       </div>`;
     }
-    return `<div class="tr-next none" data-act="nav:go" data-to="plan" role="button" tabindex="0">
-      <span class="tr-next-ic">${ic('calendar')}</span>
-      <div class="grow">
-        <div class="tr-next-name">Plan your week</div>
-        <div class="tr-next-sub">Schedule your routines to always know what’s next</div>
-      </div>
-      ${ic('chev-r', 20, 'tr-chev')}
+    if(rot) return `<div class="tr-nx plain" data-act="nav:go" data-to="plan" role="button" tabindex="0">
+        <span class="tr-nx-ic">${ic('repeat')}</span>
+        <div class="grow"><div class="tr-nx-t">Your rotation is empty</div><div class="tr-nx-sub">Add routines in the order you do them.</div></div>
+        ${ic('chev-r', 18, 'tr-chev')}
+      </div>`;
+    return `<div class="tr-nx plain">
+      <span class="tr-nx-ic">${ic('calendar')}</span>
+      <div class="grow"><div class="tr-nx-t">No days planned</div><div class="tr-nx-sub">Tap a day to give it a routine.</div></div>
     </div>`;
   }
-  function mtags(list){
-    return list.length ? `<div class="tr-mtags">${list.map(m => `<span class="tr-mtag">${esc(m)}</span>`).join('')}</div>` : '';
-  }
-  function routineCard(t, i){
-    const last = Tpl.lastDone(t.id);
-    const sched = schedText(t);
-    const muscles = tplMuscles(t, 3);
-    const empty = !t.ex.length;
-    return `<div class="tr-rc${t.light ? ' light' : ''} rise" style="--i:${Math.min(i, 8)};${cvar(t)}" data-act="tr:open"${attrs({id:t.id})} role="button" tabindex="0" aria-label="${esc(t.name)}">
-      <div class="tr-rc-top">
-        <div class="grow">
-          <div class="tr-rc-name tr-clamp">${esc(t.name)}</div>
-          <div class="tr-rc-sum">${esc(empty ? 'No exercises yet' : Tpl.summary(t))}</div>
-        </div>
-        ${isLive(t.id) ? `<span class="tag accent tr-up-tag"><span class="tr-live-dot"></span>Live</span>` : ''}
-        <button class="icon-btn tr-more" data-act="tr:more"${attrs({id:t.id, from:'list'})} aria-label="${esc('More options for ' + t.name)}">${ic('more')}</button>
-      </div>
-      ${mtags(muscles)}
-      <div class="tr-rc-ft">
-        <div class="tr-rc-meta">
-          ${sched ? `<span class="tr-meta">${ic('calendar')}<span class="ellipsis">${esc(sched)}</span></span>` : ''}
-          <span class="tr-meta">${ic('history')}<span class="ellipsis">${esc(last ? 'Last done ' + relLower(last.date) : 'Not done yet')}</span></span>
-        </div>
-        ${isLive(t.id) ? `<button class="btn tinted sm tr-go" data-act="app:resume">${ic('play')}Resume</button>`
-          : empty ? `<button class="btn outline sm tr-go" data-act="tr:edit"${attrs({id:t.id})}>${ic('plus')}Add exercises</button>`
-                : `<button class="btn tinted sm tr-go" data-act="tr:start"${attrs({id:t.id})} aria-label="${esc('Start ' + t.name)}">${ic('play')}Start</button>`}
-      </div>
-    </div>`;
-  }
+  /* seven days: date (a check once trained) and a dot in the colour of the planned routine. Week mode: tap a day to change it. */
   function weekStrip(){
-    const wk = Plan.week();
     const rot = Plan.mode() === 'rotation';
-    return `<div class="tr-wk">${wk.map(d => {
-      const t = rot ? null : d.tpl;
-      const did = d.sessions.length > 0;
-      const cls = (d.isToday ? ' today' : '') + (t ? ' has' : '') + (did ? ' did' : '') + (t && t.light ? ' light' : '') + (!t && !did && d.isPast ? ' past' : '');
-      return `<span class="tr-wk-d${cls}"${t ? ` style="${cvar(t)}"` : ''} title="${esc(D.dayName(d.dow, 'long') + (t ? ' · ' + t.name : ''))}"><b>${esc(D.dayName(d.dow, 'narrow'))}</b><i>${did ? ic('check') : ''}</i></span>`;
+    return `<div class="tr-wk">${Plan.week().map(d => {
+      const t = d.tpl;
+      const did = d.sessions.length > 0, counted = d.sessions.some(s => !s.bonus);
+      const cls = (d.isToday ? ' today' : '') + (did ? (counted ? ' did' : ' did soft') : '') + (t ? (t.light ? ' light' : ' has') : '') + (d.isPast && !did ? ' past' : '');
+      const label = D.dayName(d.dow, 'long') + (rot ? '' : ' · ' + (t ? t.name : 'Rest')) + (did ? ' · done' : '');
+      const inner = `<b>${esc(D.dayName(d.dow, 'narrow'))}</b><span class="tr-wd-c num">${did ? ic('check') : D.parse(d.key).getDate()}</span><i class="tr-wd-dot"${t ? ` style="${cvar(t)}"` : ''}></i>`;
+      return rot ? `<span class="tr-wd${cls}" title="${esc(label)}">${inner}</span>`
+        : `<button class="tr-wd${cls}" data-act="tr:planDay"${attrs({dow: d.dow})} aria-label="${esc(label)}">${inner}</button>`;
     }).join('')}</div>`;
   }
   function rotationStrip(nextId){
     const ord = rotation();
     if(!ord.length) return '';
-    return `<div class="tr-rot">${ord.map((t, i) => `${i ? `<span class="tr-rot-arrow">${ic('chev-r')}</span>` : ''}<span class="tr-rot-p${t.id === nextId ? ' next' : ''}" style="${cvar(t)}"><i></i>${esc(t.name)}</span>`).join('')}</div>`;
+    return `<div class="tr-rot">${ord.map((t, i) => `${i ? `<span class="tr-rot-arrow">${ic('chev-r')}</span>` : ''}<span class="tr-rot-p${t.id === nextId ? ' next' : ''}">${dot(t)}<span class="ellipsis">${esc(t.name)}</span></span>`).join('')}</div>`;
   }
-  function planCard(up){
+  function weekCard(){
+    const up = Plan.upNext();
     const rot = Plan.mode() === 'rotation';
-    return `<div class="card tap tr-plan" data-act="nav:go" data-to="plan" role="button" tabindex="0">
-      <div class="tr-plan-top">
-        <span class="tr-plan-ic">${ic(rot ? 'repeat' : 'calendar')}</span>
-        <div class="grow">
-          <div class="tr-plan-name ellipsis">${esc(planTitle())}</div>
-          <div class="tr-plan-sub">${esc((rot ? 'Rotation · ' : 'Weekly · ') + planDesc())}</div>
-        </div>
-        ${ic('chev-r', 20, 'tr-chev')}
-      </div>
-      ${rot ? rotationStrip(up && up.tpl ? up.tpl.id : null) : ''}
-      ${weekStrip()}
+    return `<div class="section">${UI.sectionHd('This week', 'Edit plan', 'nav:go', {to: 'plan'})}
+      <div class="card tr-week">${nextLine(up)}${rot ? rotationStrip(up && up.tpl ? up.tpl.id : null) : ''}${weekStrip()}</div>
+    </div>`;
+  }
+  /* compact row: colour dot, name, "6 exercises · ~40 min · last Monday"; tap opens, the round button starts */
+  function routineRow(t){
+    const empty = !t.ex.length, live = isLive(t.id);
+    const last = lastShort(t.id);
+    const sub = empty ? 'No exercises yet' : Tpl.summary(t) + (last ? ' · ' + last : '');
+    return `<div class="lrow tr-rr" data-act="tr:open"${attrs({id: t.id})} role="button" tabindex="0">
+      ${dot(t)}
+      <span class="lr-main">
+        <span class="tr-rr-t"><span class="lr-title">${esc(t.name)}</span>${homeTag(t)}${live ? '<span class="tag accent">In progress</span>' : ''}</span>
+        <span class="lr-sub">${esc(sub)}</span>
+      </span>
+      ${live ? `<button class="tr-play on" data-act="app:resume" aria-label="Resume workout">${ic('play')}</button>`
+        : empty ? `<button class="tr-play" data-act="tr:edit"${attrs({id: t.id})} aria-label="${esc('Add exercises to ' + t.name)}">${ic('plus')}</button>`
+              : `<button class="tr-play" data-act="tr:start"${attrs({id: t.id})} aria-label="${esc('Start ' + t.name)}">${ic('play')}</button>`}
     </div>`;
   }
   function emptyRoutines(){
-    const n = Ex.all().length;
-    return `<div class="tr-empty rise">
-      <div class="tr-empty-art">${ic('dumbbell')}<span class="tr-empty-dot a"></span><span class="tr-empty-dot b"></span></div>
-      <h3>Build your training plan</h3>
-      <p>Routines are your saved workouts. Start with a proven program in one tap, or create your own from ${esc(String(n))} exercises.</p>
-      <div class="tr-empty-btns">
-        <button class="btn primary block" data-act="nav:go" data-to="programs">${ic('layers')}Browse programs</button>
-        <button class="btn tinted block" data-act="tr:new">${ic('plus')}Create routine</button>
+    return `<div class="card tr-none">
+      <h3>No routines yet</h3>
+      <p>A routine is a workout you save and repeat. Add a ready-made program, or put your own together.</p>
+      <div class="btn-row">
+        <button class="btn tinted" data-act="nav:go" data-to="programs">${ic('layers')}Programs</button>
+        <button class="btn outline" data-act="tr:new">${ic('plus')}New routine</button>
       </div>
     </div>`;
   }
-  function discover(hasRoutines){
-    const n = Ex.all().length;
-    return `<div class="section">
-      <div class="section-hd"><h2>Explore</h2></div>
-      <div class="list">
-        ${hasRoutines ? UI.row({icon:'layers', iconCls:'accent', title:'Browse programs', sub:'Proven plans for every level', chev:true, act:'nav:go', data:{to:'programs'}}) : ''}
-        ${UI.row({icon:'book', iconCls:'tr-ic-info', title:'Exercise library', sub:'How-tos and your records', right:`<span class="num tr-count">${n}</span>`, chev:true, act:'nav:go', data:{to:'library'}})}
-      </div>
-    </div>`;
+  function hubLinks(hasRoutines){
+    const np = programs().length, nx = Ex.all().length;
+    return `<div class="section"><div class="list tr-links">
+      ${np && hasRoutines ? UI.row({icon:'layers', title:'Programs', sub: plural(np, 'ready-made plan'), chev:true, act:'nav:go', data:{to:'programs'}}) : ''}
+      ${UI.row({icon:'book', title:'Exercise library', sub: nx + ' exercises, how-tos and your bests', chev:true, act:'nav:go', data:{to:'library'}})}
+    </div></div>`;
   }
   function renderTrain(){
     rendRev = Store.rev;
     const all = Tpl.all();
     const main = all.filter(t => !t.light), light = all.filter(t => t.light);
-    const up = all.length ? Plan.upNext() : null;
     const st = S.sessions.length ? Calc.streak() : null;
-    /* eyebrow: weekly progress once there's history; never a "0 of 3" for someone who hasn't trained yet */
-    const sub = st ? (st.thisWeek >= st.target ? 'Weekly goal reached · ' + plural(st.thisWeek, 'workout') : st.thisWeek + ' of ' + st.target + ' workouts this week')
-      : all.length ? 'Ready for your first workout' : 'Let’s get you started';
     let h = `<div class="tr-root tr-train">`;
-    h += UI.largeTitle('Train', sub, `<button class="icon-btn filled tr-lt-btn" data-act="nav:go" data-to="library" aria-label="Search exercises">${ic('search')}</button>`);
-    h += quickActions();
+    h += UI.largeTitle('Train', st ? st.thisWeek + ' of ' + st.target + ' workouts this week' : '');
+    h += buildEntry();
     h += draftCards();
     if(!all.length){
       h += emptyRoutines();
     } else {
-      h += `<div class="tr-gap">${upNextCard(up)}</div>`;
+      h += weekCard();
       h += `<div class="section"><div class="section-hd"><h2>My routines</h2><button class="link-btn tr-new" data-act="tr:new">${ic('plus', 16)}New</button></div>`;
-      h += main.length ? main.map((t, i) => routineCard(t, i)).join('')
-        : `<div class="tr-hint">${ic('info')}<span>Only rest-day routines so far. Create a main routine for your training days.</span></div>`;
+      h += main.length ? `<div class="list">${main.map(routineRow).join('')}</div>`
+        : `<div class="tr-hint">${ic('info')}<span>Only rest-day routines so far. Add a routine for your training days.</span></div>`;
+      if(light.length) h += `<div class="list-hd">Rest-day routines</div><div class="list">${light.map(routineRow).join('')}</div>`;
       h += `</div>`;
-      if(light.length){
-        h += `<div class="section"><div class="section-hd"><h2>Rest-day routines</h2></div>
-          <p class="tr-sec-note">Light sessions for off days${S.settings.bonusCounts ? '' : ' — they don’t count toward your weekly goal'}.</p>
-          ${light.map((t, i) => routineCard(t, i + main.length)).join('')}</div>`;
-      }
-      h += `<div class="section"><div class="section-hd"><h2>Your plan</h2><button class="link-btn" data-act="nav:go" data-to="plan">Edit</button></div>${planCard(up)}</div>`;
     }
-    h += discover(all.length > 0);
+    h += hubLinks(all.length > 0);
     h += `</div>`;
     return h;
   }
@@ -401,6 +375,12 @@
     else if(st.sets) bits.push(plural(st.sets, 'set'));
     return bits.join(' · ');
   }
+  /* the same routine rebuilt for the home kit (builder module), or null */
+  function homeVersion(t){
+    if(!t || t.place === 'home' || !t.ex.length || Builder.open.isStub) return null;
+    try{ const b = Builder.homeVersion(t.id); return b && Array.isArray(b.ex) && b.ex.length ? b : null; }
+    catch(e){ logError(e, 'tr.homeVersion'); return null; }
+  }
   function renderRoutine(p){
     rendRev = Store.rev;
     const t = Tpl.get(p.id);
@@ -413,53 +393,56 @@
     const ss = supersetFlags(t.ex);
     const sets = Tpl.setCount(t);
     const empty = !t.ex.length;
-    let h = `<div class="tr-root tr-detail" style="${cvar(t)}">`;
+    const hv = homeVersion(t);
+    const fact = (v, l) => `<div><b class="num">${esc(v)}</b><span>${esc(l)}</span></div>`;
+    let h = `<div class="tr-root tr-detail">`;
     h += UI.hdr({title: t.name, back: true, actions: `<button class="icon-btn" data-act="tr:more"${attrs({id:t.id, from:'detail'})} aria-label="More options">${ic('more')}</button>`});
-    h += `<section class="tr-hero rise">
-      <div class="tr-eyebrow">${ic(t.light ? 'zzz' : prog ? 'layers' : 'dumbbell')}${esc(t.light ? 'Rest-day routine' : prog ? prog.name : 'Routine')}</div>
+    h += `<section class="tr-hero">
+      <div class="tr-eyebrow">${dot(t)}<span class="ellipsis">${esc(t.light ? 'Rest-day routine' : prog ? prog.name : 'Routine')}</span>${homeTag(t)}</div>
       <h1 class="tr-hero-name tr-clamp" title="${esc(t.name)}">${esc(t.name)}</h1>
+      ${muscles.length ? `<p class="tr-hero-m">${esc(muscles.join(' · '))}</p>` : ''}
       ${t.note ? `<p class="tr-hero-note">${esc(t.note)}</p>` : ''}
-      ${mtags(muscles)}
-      <div class="tr-hero-stats">
-        <div><b class="num">${t.ex.length}</b><span>${t.ex.length === 1 ? 'exercise' : 'exercises'}</span></div>
-        <div><b class="num">${sets}</b><span>${sets === 1 ? 'set' : 'sets'}</span></div>
-        <div><b class="num">${empty ? '—' : '~' + Tpl.estMin(t)}</b><span>minutes</span></div>
-        <div><b class="num">${times}</b><span>${times === 1 ? 'time done' : 'times done'}</span></div>
+      <div class="tr-facts">
+        ${fact(t.ex.length, t.ex.length === 1 ? 'exercise' : 'exercises')}
+        ${fact(sets, sets === 1 ? 'set' : 'sets')}
+        ${fact(empty ? '–' : '~' + Tpl.estMin(t), 'minutes')}
+        ${fact(times, times === 1 ? 'time done' : 'times done')}
       </div>
       ${isLive(t.id) ? `<button class="btn primary lg block" data-act="app:resume">${ic('play')}Resume workout</button>`
         : empty ? `<button class="btn primary lg block" data-act="tr:edit"${attrs({id:t.id})}>${ic('plus')}Add exercises</button>`
               : `<button class="btn primary lg block" data-act="tr:start"${attrs({id:t.id})}>${ic('play')}Start workout</button>`}
     </section>`;
-    /* schedule + last done */
-    h += `<div class="list tr-info rise" style="--i:1">
-      ${UI.row({icon: Plan.mode() === 'rotation' ? 'repeat' : 'calendar', iconCls:'tr-ic-c', title: sched || 'Not in your plan', sub: sched ? planTitle() : 'Add it to a day or your rotation', right: `<span class="tr-link">${sched ? 'Change' : 'Schedule'}</span>`, act:'nav:go', data:{to:'plan'}})}
-      ${UI.row({icon:'history', title: last ? 'Last done ' + relLower(last.date) : 'Not done yet', sub: last ? lastSub(last) : 'Your first session sets the baseline'})}
+    /* plan, last time, home version */
+    h += `<div class="list tr-info">
+      ${UI.row({icon: Plan.mode() === 'rotation' ? 'repeat' : 'calendar', title: sched || 'Not on your plan', sub: sched ? planTitle() : 'Give it a day or a place in your rotation', chev: true, act:'nav:go', data:{to:'plan'}})}
+      ${UI.row({icon:'history', title: last ? 'Last done ' + relLower(last.date) : 'Not done yet', sub: last ? lastSub(last) : 'The first session sets your starting point'})}
+      ${hv ? UI.row({icon:'home', title:'Home version', sub: plural(hv.ex.length, 'exercise') + ' · ~' + (hv.est || hv.minutes) + ' min with your kit', chev: true, act:'tr:homeVer', data:{id: t.id}}) : ''}
     </div>`;
     /* exercises */
-    h += `<div class="section"><div class="section-hd"><h2>Exercises</h2><button class="link-btn" data-act="tr:edit"${attrs({id:t.id})}>Edit</button></div>`;
+    h += `<div class="section"><div class="section-hd"><h2>Exercises</h2>${empty ? '' : `<button class="link-btn" data-act="tr:edit"${attrs({id:t.id})}>Edit</button>`}</div>`;
     if(empty){
-      h += `<div class="tr-hint">${ic('info')}<span>This routine has no exercises yet. Tap Edit to add some.</span></div>`;
+      h += `<div class="tr-hint">${ic('info')}<span>This routine has no exercises yet.</span></div>`;
     } else {
       h += `<div class="tr-exl">${t.ex.map((row, i) => {
         const ex = Ex.get(row.exId);
         const lt = ex.missing ? null : lastText(row.exId);
         const rest = isNum(row.rest) ? row.rest : Ex.restFor(row.exId);
-        const tgt = target(row) + (rest > 0 ? ' · Rest ' + F.rest(rest) : '') + (isNum(row.w) && row.w !== 0 && (ex.t === 'wr' || ex.t === 'bw') ? ' · Start ' + (ex.t === 'bw' && row.w > 0 ? '+' : '') + U.fmt(row.w) : '');
+        const tgt = target(row) + (rest > 0 ? ' · rest ' + F.rest(rest) : '') + (isNum(row.w) && row.w !== 0 && (ex.t === 'wr' || ex.t === 'bw') ? ' · start ' + (ex.t === 'bw' && row.w > 0 ? '+' : '') + U.fmt(row.w) : '');
         const tag = ex.missing ? 'div' : 'button';
         return `${ss[i] === 'start' ? `<div class="tr-ss-label">${ic('link')}Superset</div>` : ''}
         <${tag} class="tr-exr${ss[i] ? ' ss ss-' + ss[i] : ''}"${ex.missing ? '' : ` data-act="tr:exOpen"${attrs({id:row.exId})}`}>
-          <span class="tr-exr-n num">${i + 1}</span>
+          <span class="tr-num num">${i + 1}</span>
           <span class="tr-exr-main">
             <span class="tr-exr-name">${esc(ex.name)}</span>
-            <span class="tr-exr-tgt">${esc(ex.missing ? 'This exercise was removed — swap it in Edit' : tgt)}</span>
+            <span class="tr-exr-tgt num">${esc(ex.missing ? 'This exercise was removed. Swap it in Edit.' : tgt)}</span>
             ${row.note ? `<span class="tr-exr-note">${esc(row.note)}</span>` : ''}
-            ${ex.missing ? '' : lt ? `<span class="tr-exr-last">${ic('history')}<span><span class="faint">${esc(D.rel(lt.date))}</span> · <span class="num">${esc(lt.text)}</span></span></span>` : `<span class="tr-exr-last faint">${ic('sparkle')}<span>First time — start light</span></span>`}
+            ${ex.missing ? '' : lt ? `<span class="tr-exr-last"><span>${esc(D.rel(lt.date))}</span> · <span class="num">${esc(lt.text)}</span></span>` : `<span class="tr-exr-last">Not logged yet</span>`}
           </span>
           ${ex.missing ? '' : ic('chev-r', 18, 'tr-chev')}
         </${tag}>`;
       }).join('')}</div>`;
     }
-    h += `<button class="btn tinted block mt-3" data-act="tr:edit"${attrs({id:t.id})}>${ic('edit')}Edit routine</button></div>`;
+    h += `</div>`;
     /* recent sessions */
     const recent = recentSessions(t.id, 3);
     if(recent.length){
@@ -467,8 +450,8 @@
         const st = Calc.sstats(s);
         const bits = [plural(st.sets, 'set')];
         if(st.vol > 0) bits.push(F.vol(st.vol));
-        if(st.prs) bits.push(plural(st.prs, 'PR'));
-        return UI.row({icon:'calendar-check', iconCls:'tr-ic-c', title: listDate(s.date), sub: bits.join(' · '), right: st.dur ? `<span class="num">${esc(F.dur(st.dur))}</span>` : '', chev:true, act:'nav:go', data:{to:'session', id:s.id}});
+        if(st.prs) bits.push(plural(st.prs, 'record'));
+        return UI.row({icon:'calendar-check', title: listDate(s.date), sub: bits.join(' · '), right: st.dur ? `<span class="num">${esc(F.dur(st.dur))}</span>` : '', chev:true, act:'nav:go', data:{to:'session', id:s.id}});
       }).join('')}</div></div>`;
     }
     h += `</div>`;
@@ -509,10 +492,10 @@
     const opts = [
       {value:'edit', label:'Edit routine', icon:'edit'},
       {value:'dup', label:'Duplicate', icon:'copy'},
-      {value:'plan', label: schedText(t) ? 'Change schedule' : 'Add to plan', icon:'calendar'},
+      {value:'plan', label: schedText(t) ? 'Change its day' : 'Add to plan', icon:'calendar'},
     ];
-    if(fromList && gi > 0) opts.push({value:'up', label:'Move up', icon:'arrow-up'});
-    if(fromList && gi >= 0 && gi < grp.length - 1) opts.push({value:'down', label:'Move down', icon:'arrow-down'});
+    if(gi > 0) opts.push({value:'up', label:'Move up in my routines', icon:'arrow-up'});
+    if(gi >= 0 && gi < grp.length - 1) opts.push({value:'down', label:'Move down in my routines', icon:'arrow-down'});
     opts.push({value:'del', label:'Delete routine', icon:'trash', danger:true});
     const v = await UI.choose({title: short(t.name, 48), options: opts});
     if(v === undefined || !Tpl.get(t.id)) return;
@@ -524,7 +507,11 @@
       if(fromList) Router.refresh(); else Router.replace('routine', {id: c.id});
       UI.toast('Routine duplicated', {type:'ok', action:{label:'Edit', fn: () => { if(Tpl.get(c.id)) Router.go('routine-edit', {id: c.id}); }}});
     }
-    else if(v === 'up' || v === 'down'){ moveTpl(t.id, v === 'up' ? -1 : 1); Router.refresh(); }
+    else if(v === 'up' || v === 'down'){
+      moveTpl(t.id, v === 'up' ? -1 : 1);
+      Router.refresh();
+      if(!fromList){ const g2 = Tpl.all().filter(x => !!x.light === !!t.light); UI.toast('Now ' + (g2.indexOf(t) + 1) + ' of ' + g2.length + ' in your list', {type:'ok'}); }
+    }
     else if(v === 'del'){
       if(await confirmDelete(t)){ if(fromList) Router.refresh(); else Router.back(); }
     }
@@ -587,6 +574,7 @@
     return {params: p, id: t.id, isNew, orig: JSON.stringify(base), draft, saved: false, cancelled: false, restored: !!stored && JSON.stringify(draft) !== JSON.stringify(base)};
   }
   const edDirty = () => !!ed && JSON.stringify(ed.draft) !== ed.orig;
+  const edHome = () => { const t = ed && Tpl.get(ed.id); return !!(t && t.place === 'home'); };
 
   /* ---- draft persistence (localStorage STORE_KEY + '.trdraft' → {v, items:[{id, isNew, draft, at}]}, newest first) ---- */
   function draftsAll(){
@@ -658,23 +646,18 @@
     const name = dr.name.trim() || (!d.isNew && t ? t.name : 'New routine');
     return {name, n: dr.ex.length};
   }
-  /* Train tab: unsaved routines get a card with Continue / Discard */
+  /* Train hub: an unsaved routine gets one row with Continue / Discard */
   function draftCards(){
     const items = draftsAll().filter(d => (!ed || ed.id !== d.id) && draftUseful(d));
     return items.map(d => {
       const l = draftLabel(d);
-      return `<div class="tr-draft rise">
-        <div class="tr-draft-top">
-          <span class="tr-draft-ic">${ic('edit')}</span>
-          <div class="grow">
-            <div class="tr-draft-t">${d.isNew ? 'Unsaved routine' : 'Unsaved changes'}</div>
-            <div class="tr-draft-s"><span class="tr-draft-n">${esc(l.name)}</span><span> · ${esc(plural(l.n, 'exercise'))}</span></div>
-          </div>
+      return `<div class="tr-draft">
+        <div class="grow">
+          <div class="tr-eyebrow">${d.isNew ? 'Unsaved routine' : 'Unsaved changes'}</div>
+          <div class="tr-draft-s"><span class="tr-draft-n">${esc(l.name)}</span><span> · ${esc(plural(l.n, 'exercise'))}</span></div>
         </div>
-        <div class="tr-draft-btns">
-          <button class="btn ghost sm" data-act="tr:draftDiscard"${attrs({id: d.id})}>Discard</button>
-          <button class="btn tinted sm" data-act="tr:draftResume"${attrs({id: d.id})}>${ic('edit')}Continue editing</button>
-        </div>
+        <button class="btn ghost sm" data-act="tr:draftDiscard"${attrs({id: d.id})}>Discard</button>
+        <button class="btn tinted sm" data-act="tr:draftResume"${attrs({id: d.id})}>Continue</button>
       </div>`;
     }).join('');
   }
@@ -693,10 +676,10 @@
     const linked = row.link && i < n - 1;
     return `<div class="tr-er${linked ? ' linked' : ''}${ex.missing ? ' missing' : ''}" id="tr-er-${i}">
       <div class="tr-er-hd">
-        <span class="tr-er-n num">${i + 1}</span>
+        <span class="tr-num num">${i + 1}</span>
         <div class="grow">
           <div class="tr-er-name">${esc(ex.name)}</div>
-          <div class="tr-er-sub">${esc(ex.missing ? 'Not in your library — swap or remove it' : Ex.muscleName(ex.m) + ' · ' + Ex.equipName(ex.eq))}</div>
+          <div class="tr-er-sub">${esc(ex.missing ? 'Not in your library. Swap or remove it.' : Ex.muscleName(ex.m) + ' · ' + Ex.equipName(ex.eq))}</div>
         </div>
       </div>
       <div class="tr-er-grid">
@@ -737,7 +720,7 @@
   }
   function edListHtml(){
     const ex = ed.draft.ex;
-    if(!ex.length) return `<div class="tr-ed-empty">${ic('dumbbell')}<div><b>No exercises yet</b><span>Add a few to build this routine.</span></div></div>`;
+    if(!ex.length) return `<div class="tr-ed-empty">${ic('dumbbell')}<div><b>No exercises yet</b><span>Add the ones you want in this routine.</span></div></div>`;
     return ex.map((r, i) => edRowHtml(r, i, ex.length)).join('');
   }
   function edRenderList(focusIdx){
@@ -758,8 +741,8 @@
     if(!ed || ed.params !== p) ed = edInit(p);
     if(!ed) return notFound('Routine not found');
     const d = ed.draft;
-    const swatches = Object.keys(TPL_COLORS).map(k => `<button class="tr-sw${d.color === k ? ' on' : ''}" data-act="tr:edColor"${attrs({v:k})} style="--tr-c:${esc(TPL_COLORS[k])}" role="radio" aria-checked="${d.color === k}" aria-label="${esc(k.charAt(0).toUpperCase() + k.slice(1))}"><i>${ic('check')}</i></button>`).join('');
-    return `<div class="tr-root tr-ed" style="--tr-c:${esc(TPL_COLORS[d.color] || TPL_COLORS.slate)}">
+    const swatches = Object.keys(TPL_COLORS).map(k => `<button class="tr-sw${d.color === k ? ' on' : ''}" data-act="tr:edColor"${attrs({v:k})} style="--tr-c:${esc(TPL_COLORS[k])}" role="radio" aria-checked="${d.color === k}" aria-label="${esc(COLOR_NAME[k] || k)}"><i></i></button>`).join('');
+    return `<div class="tr-root tr-ed">
       <header class="hdr tr-ed-hdr">
         <button class="btn ghost sm tr-hbtn" data-act="tr:edCancel">Cancel</button>
         <div class="grow hdr-title tr-ed-title">${ed.isNew ? 'New routine' : 'Edit routine'}</div>
@@ -768,12 +751,13 @@
       ${ed.restored ? `<div class="tr-ed-restored">${ic('refresh')}<span class="grow">Unsaved changes restored</span><button class="link-btn" data-act="tr:edDiscardDraft">Discard</button></div>` : ''}
       <div class="tr-ed-id">
         <input class="tr-ed-name" id="tr-ed-name" type="text" maxlength="60" placeholder="Routine name" aria-label="Routine name" value="${esc(d.name)}" data-input="tr:edName" autocomplete="off" enterkeyhint="done">
+        <div class="tr-ed-lab">Colour</div>
         <div class="tr-sws" role="radiogroup" aria-label="Colour">${swatches}</div>
-        <textarea class="input tr-ed-note" rows="2" maxlength="300" placeholder="Note — focus, cues, how to warm up (optional)" aria-label="Routine note" data-input="tr:edNote">${esc(d.note)}</textarea>
+        <textarea class="input tr-ed-note" rows="2" maxlength="300" placeholder="Note: focus, cues, how to warm up (optional)" aria-label="Routine note" data-input="tr:edNote">${esc(d.note)}</textarea>
       </div>
       <div class="tr-ed-opt">
         <span class="tr-ed-opt-ic">${ic('zzz')}</span>
-        <div class="grow"><div class="tr-ed-opt-t">Rest-day routine</div><div class="tr-ed-opt-s">A light session for off days. ${S.settings.bonusCounts ? 'Counts toward your weekly goal.' : 'Doesn’t count toward your weekly goal.'}</div></div>
+        <div class="grow"><div class="tr-ed-opt-t">Rest-day routine</div><div class="tr-ed-opt-s">A light session for off days. ${S.settings.bonusCounts ? 'Counts toward your weekly target.' : 'Does not count toward your weekly target.'}</div></div>
         ${UI.switch('tr:edLight', d.light)}
       </div>
       <div class="section-hd tr-ed-sec"><h2>Exercises</h2><span class="muted small num" id="tr-ed-count">${esc(edCountText())}</span></div>
@@ -875,7 +859,7 @@
     if(v === undefined || ed !== e || e.draft.ex[i] !== row) return;
     let id = v;
     if(v === '__search'){
-      const ids = await ExUI.pick({multi:false, title:'Swap exercise', exclude:[row.exId]});
+      const ids = await pickEx({multi:false, title:'Swap exercise', exclude:[row.exId]}, edHome());
       if(!ids || !ids.length || ed !== e || e.draft.ex[i] !== row) return;
       id = ids[0];
     }
@@ -888,7 +872,7 @@
   async function edAdd(){
     if(!ed) return;
     const e = ed;
-    const ids = await ExUI.pick({multi:true, title:'Add exercises', exclude: e.draft.ex.map(r => r.exId)});
+    const ids = await pickEx({multi:true, title:'Add exercises', exclude: e.draft.ex.map(r => r.exId)}, edHome());
     if(ed !== e || !ids || !ids.length) return;
     const start = e.draft.ex.length;
     ids.forEach(id => {
@@ -905,52 +889,48 @@
     rendRev = Store.rev;
     const rot = Plan.mode() === 'rotation';
     const all = Tpl.all();
-    let h = `<div class="tr-root tr-planpg">` + UI.hdr({title:'Your plan', back:true});
-    h += `<button class="tr-pn" data-act="tr:planName">
-      <span class="tr-pn-l">Plan name</span>
-      <span class="tr-pn-v">${esc(planTitle())}</span>
-      <span class="tr-pn-e">${ic('edit')}</span>
-    </button>`;
-    h += `<div class="tr-mode">${UI.seg('tr:planMode', [{v:'week', l:'Weekly schedule'}, {v:'rotation', l:'Rotation'}], rot ? 'rotation' : 'week')}
-      <p class="tr-mode-x">${rot ? 'Do your routines in order, whenever you train. Miss a day and nothing breaks — you just pick up where you left off.' : 'Give each routine a fixed day. Great when your week is predictable.'}</p></div>`;
+    let h = `<div class="tr-root tr-planpg">` + UI.hdr({title:'Plan', back:true});
+    h += `<div class="list tr-pn">${UI.row({title: planTitle(), sub:'Plan name', right: ic('edit', 18, 'tr-chev'), act:'tr:planName'})}</div>`;
+    h += `<div class="tr-mode">${UI.seg('tr:planMode', [{v:'week', l:'Fixed days'}, {v:'rotation', l:'Rotation'}], rot ? 'rotation' : 'week')}
+      <p class="tr-mode-x">${rot ? 'Do your routines in order, whenever you train. After a break you carry on where you stopped.' : 'Each routine has its own day of the week.'}</p></div>`;
     if(!all.length){
-      h += `<div class="card">${UI.empty({icon:'calendar', title:'No routines yet', text:'Add a program or create a routine, then schedule it here.', cta:{label:'Browse programs', act:'nav:go', data:{to:'programs'}, icon:'layers'}})}</div>`;
+      h += `<div class="card">${UI.empty({icon:'calendar', title:'No routines yet', text:'Add a program or make a routine, then plan it here.', cta:{label:'Programs', act:'nav:go', data:{to:'programs'}, icon:'layers', cls:'tinted'}})}</div>`;
     } else if(!rot){
       const today = D.dow(D.today());
       const done = new Set(Plan.week().filter(d => d.sessions.length).map(d => d.dow));
       h += `<div class="list tr-days">${weekOrder().map(dow => {
         const t = Plan.tplForDow(dow);
-        return `<button class="lrow tr-day${t ? '' : ' rest'}" data-act="tr:planDay"${attrs({dow})}${t ? ` style="${cvar(t)}"` : ''}>
+        return `<button class="lrow tr-day${t ? '' : ' rest'}" data-act="tr:planDay"${attrs({dow})}>
           <span class="tr-day-n"><b>${esc(D.dayName(dow, 'long'))}</b>${dow === today ? '<span class="tag accent">Today</span>' : ''}${done.has(dow) ? `<span class="tr-day-ok" title="Done this week">${ic('check')}</span>` : ''}</span>
-          <span class="tr-day-r">${t ? `<i class="tr-dot"></i><span class="ellipsis">${esc(t.name)}</span>` : `<span class="faint">Rest</span>`}</span>
+          <span class="tr-day-r">${t ? `${dot(t)}<span class="ellipsis">${esc(t.name)}</span>` : `<span>Rest</span>`}</span>
           ${ic('chev-r', 18, 'lr-chev')}
         </button>`;
       }).join('')}</div>`;
       const c = planCounts();
-      h += `<p class="tr-foot">${esc(c.main || c.light ? plural(c.main, 'training day') + (c.light ? ' · ' + plural(c.light, 'rest-day routine') : '') : 'Tap a day to schedule a routine.')}</p>`;
+      h += `<p class="tr-foot">${esc(c.main || c.light ? plural(c.main, 'training day') + (c.light ? ' · ' + plural(c.light, 'rest-day routine') : '') : 'Tap a day to give it a routine.')}</p>`;
     } else {
       const ord = S.plan.order.map((id, idx) => ({t: Tpl.get(id), idx})).filter(x => x.t);
       const up = Plan.upNext();
       const firstIdx = {};
       ord.forEach((x, k) => { if(firstIdx[x.t.id] == null) firstIdx[x.t.id] = k; });
       h += ord.length ? `<div class="list tr-rotl">${ord.map((x, k) => `
-        <div class="lrow tr-rotr" style="${cvar(x.t)}">
-          <span class="tr-rotr-n num">${k + 1}</span>
-          <span class="lr-main"><span class="lr-title">${esc(x.t.name)}</span><span class="lr-sub">${up.tpl && up.tpl.id === x.t.id && k === firstIdx[x.t.id] ? '<span class="tr-next-chip">Next up</span>' : ''}<span class="ellipsis">${esc(x.t.ex.length ? Tpl.summary(x.t) : 'No exercises yet')}</span></span></span>
+        <div class="lrow tr-rotr">
+          <span class="tr-num num">${k + 1}</span>
+          <span class="lr-main"><span class="tr-rr-t">${dot(x.t)}<span class="lr-title">${esc(x.t.name)}</span></span><span class="lr-sub">${up.tpl && up.tpl.id === x.t.id && k === firstIdx[x.t.id] ? '<span class="tr-next-chip">Next</span>' : ''}<span class="ellipsis">${esc(x.t.ex.length ? Tpl.summary(x.t) : 'No exercises yet')}</span></span></span>
           <span class="tr-rotr-acts">
             <button class="icon-btn sm" data-act="tr:rotMove"${attrs({i:x.idx, d:-1})} aria-label="Move up"${k === 0 ? ' disabled' : ''}>${ic('arrow-up')}</button>
             <button class="icon-btn sm" data-act="tr:rotMove"${attrs({i:x.idx, d:1})} aria-label="Move down"${k === ord.length - 1 ? ' disabled' : ''}>${ic('arrow-down')}</button>
             <button class="icon-btn sm" data-act="tr:rotRemove"${attrs({i:x.idx})} aria-label="Remove from rotation">${ic('x')}</button>
           </span>
         </div>`).join('')}</div>`
-        : `<div class="tr-hint">${ic('info')}<span>Your rotation is empty. Add routines in the order you want to do them.</span></div>`;
+        : `<div class="tr-hint">${ic('info')}<span>Your rotation is empty. Add routines in the order you do them.</span></div>`;
       h += `<button class="btn tinted block mt-3" data-act="tr:rotAdd">${ic('plus')}Add routine</button>`;
     }
-    /* weekly goal */
+    /* weekly target */
     const wt = clamp(S.profile.weeklyTarget || 3, 1, 7);
     const c = planCounts();
-    const hint = !rot && c.main && c.main !== wt ? `Your schedule has ${plural(c.main, 'training day')} — set your goal to match.` : 'Hit this many workouts in a week to keep your streak going.';
-    h += `<div class="section"><div class="section-hd"><h2>Weekly goal</h2></div>
+    const hint = !rot && c.main && c.main !== wt ? 'Your plan has ' + plural(c.main, 'training day') + ' a week.' : 'How many workouts you aim for in a week.';
+    h += `<div class="section"><div class="section-hd"><h2>Weekly target</h2></div>
       <div class="card tr-goal">
         <div class="tr-goal-row">
           <button class="tr-goal-b" data-act="tr:target" data-d="-1" aria-label="Fewer workouts"${wt <= 1 ? ' disabled' : ''}>${ic('minus')}</button>
@@ -964,9 +944,9 @@
   }
   async function planDay(dow){
     const cur = S.plan.week[String(dow)];
-    const opts = Tpl.all().map(t => ({value: t.id, label: short(t.name, 60), sub: t.light ? 'Rest-day routine' : (t.ex.length ? Tpl.summary(t) : 'No exercises yet'), icon: t.light ? 'zzz' : 'dumbbell'}));
-    opts.push({value:'', label:'Rest', sub:'No workout planned', icon:'moon'});
-    const v = await UI.choose({title: D.dayName(dow, 'long'), options: opts, value: cur && Tpl.get(cur) ? cur : ''});
+    const opts = Tpl.all().map(t => ({value: t.id, label: short(t.name, 60), sub: (t.place === 'home' ? 'Home · ' : '') + (t.light ? 'Rest-day routine' : (t.ex.length ? Tpl.summary(t) : 'No exercises yet')), icon: t.light ? 'zzz' : 'dumbbell'}));
+    opts.push({value:'', label:'Rest', sub:'Nothing planned', icon:'moon'});
+    const v = await UI.choose({title: D.dayName(dow, 'long'), options: opts, value: cur && Tpl.get(cur) ? cur : '', footnote: 'Applies to every ' + D.dayName(dow, 'long') + '.'});
     if(v === undefined) return;
     if(v) S.plan.week[String(dow)] = v; else delete S.plan.week[String(dow)];
     Store.commit(); Router.refresh();
@@ -1023,42 +1003,39 @@
     return best;
   }
   const isAdded = (p) => S.templates.some(t => t.prog === p.id);
-  function progColors(p){ const d = progDays(p).filter(x => !x.light); return (d.length ? d : progDays(p)).map(x => TPL_COLORS[x.color] || TPL_COLORS.slate); }
-  function progTags(p, rec, brief){
-    const tags = [];
-    if(brief && isAdded(p)) tags.push(UI.tag('Added', 'success', 'check'));
-    if(rec) tags.push(UI.tag('Recommended', 'accent', 'sparkle'));
-    if(LEVEL[p.level]) tags.push(UI.tag(LEVEL[p.level], LEVEL_TONE[p.level]));
-    if(p.perWeek) tags.push(UI.tag(p.perWeek + '× / week', '', 'calendar'));
-    if(WHERE[p.where]) tags.push(UI.tag(WHERE[p.where]));
-    if(!brief && GOAL[p.goal]) tags.push(UI.tag(GOAL[p.goal]));
-    return tags.join('');
+  /* "Intermediate · 4 a week · Full gym" */
+  function progMeta(p, goal){
+    const bits = [];
+    if(LEVEL[p.level]) bits.push(LEVEL[p.level]);
+    if(p.perWeek) bits.push(p.perWeek + ' a week');
+    if(WHERE[p.where]) bits.push(WHERE[p.where]);
+    if(goal && GOAL[p.goal]) bits.push(GOAL[p.goal]);
+    return bits.join(' · ');
   }
-  function progTile(p, big){
-    const cols = progColors(p).slice(0, 6);
-    return `<span class="tr-pg-tile${big ? ' big' : ''}">${cols.map(c => `<i style="background:${esc(c)}"></i>`).join('')}</span>`;
+  function progTags(p, rec){
+    return (rec ? UI.tag('Suggested for you', 'accent') : '') + (isAdded(p) ? UI.tag('Added', '', 'check') : '');
   }
+  const dayDot = (d) => `<i class="tr-dot" style="--tr-c:${esc(TPL_COLORS[d.color] || TPL_COLORS.slate)}"></i>`;
   function renderPrograms(){
     rendRev = Store.rev;
     const rec = recommendedId();
     const list = programs().slice().sort((a, b) => (a.id === rec ? -1 : b.id === rec ? 1 : 0));
     let h = `<div class="tr-root tr-progs">` + UI.hdr({title:'Programs', back:true});
-    h += `<div class="tr-intro"><h1>Pick a proven plan</h1><p>Each program adds ready-made routines with sets, rep ranges and rest times. Everything stays fully editable.</p></div>`;
-    if(!list.length) h += UI.empty({icon:'layers', title:'No programs available', text:'Create your own routine instead.', cta:{label:'Create routine', act:'tr:new', icon:'plus'}});
-    h += list.map((p, i) => {
-      return `<div class="tr-pg rise${p.id === rec ? ' rec' : ''}" style="--i:${i}" data-act="nav:go" data-to="program"${attrs({id:p.id})} role="button" tabindex="0">
-        <div class="tr-pg-top">
-          ${progTile(p)}
-          <div class="grow">
-            <div class="tr-pg-name">${esc(p.name)}</div>
-            <div class="tr-pg-short">${esc(p.short || '')}</div>
-          </div>
-        </div>
-        <p class="tr-pg-desc">${esc(p.desc || '')}</p>
-        <div class="tr-pg-tags">${progTags(p, p.id === rec, true)}</div>
-      </div>`;
-    }).join('');
-    h += `<div class="tr-diy">${ic('edit')}<div class="grow"><b>Prefer your own?</b><span>Build a routine exercise by exercise.</span></div><button class="btn tinted sm" data-act="tr:new">Create</button></div>`;
+    h += `<p class="tr-intro">Ready-made routines with sets, rep ranges and rest times. You can change everything after adding one.</p>`;
+    if(!list.length) h += UI.empty({icon:'layers', title:'No programs here', text:'Make your own routine instead.', cta:{label:'New routine', act:'tr:new', icon:'plus'}});
+    else h += `<div class="list tr-pgl">${list.map(p => {
+      const tags = progTags(p, p.id === rec);
+      return `<button class="lrow tr-pg" data-act="nav:go" data-to="program"${attrs({id:p.id})}>
+        <span class="lr-main">
+          <span class="tr-pg-name">${esc(p.name)}</span>
+          <span class="tr-pg-short">${esc(p.short || '')}</span>
+          <span class="tr-pg-meta">${esc(progMeta(p))}</span>
+          ${tags ? `<span class="tr-pg-tags">${tags}</span>` : ''}
+        </span>
+        ${ic('chev-r', 18, 'lr-chev')}
+      </button>`;
+    }).join('')}</div>`;
+    h += `<div class="list tr-pg-own">${UI.row({icon:'plus', title:'Make your own routine', sub:'Add exercises one by one', chev:true, act:'tr:new'})}</div>`;
     h += `</div>`;
     return h;
   }
@@ -1070,41 +1047,42 @@
     const main = days.filter(d => !d.light), light = days.filter(d => d.light);
     const rec = recommendedId() === pg.id;
     const added = isAdded(pg);
-    const accent = TPL_COLORS[(main[0] || days[0] || {}).color] || TPL_COLORS.ember;
     let how;
     if((pg.mode || 'week') === 'week'){
       const dows = main.map(d => d.dow).filter(isNum);
       const order = weekOrder().filter(d => dows.includes(d));
-      how = `<div class="tr-how-wk">${weekOrder().map(dow => { const d = days.find(x => x.dow === dow); return `<span class="tr-wk-d${d ? ' has' : ''}${d && d.light ? ' light' : ''}"${d ? ` style="--tr-c:${esc(TPL_COLORS[d.color] || TPL_COLORS.slate)}"` : ''}><b>${esc(D.dayName(dow, 'narrow'))}</b><i></i></span>`; }).join('')}</div>
-        <p>Fixed days: <b>${esc(order.map(d => D.dayName(d, 'short')).join(', ') || '—')}</b>. ${light.length ? 'Optional light routines fill ' + plural(light.length, 'rest day') + '.' : 'Rest on the other days.'}</p>`;
+      how = `<div class="tr-how-wk">${weekOrder().map(dow => { const d = days.find(x => x.dow === dow); return `<span class="tr-hd${d ? (d.light ? ' light' : ' has') : ''}"><b>${esc(D.dayName(dow, 'narrow'))}</b>${d ? dayDot(d) : '<i class="tr-dot none"></i>'}</span>`; }).join('')}</div>
+        <p>Fixed days: <b>${esc(order.map(d => D.dayName(d, 'short')).join(', ') || '–')}</b>. ${light.length ? 'Optional light routines for ' + plural(light.length, 'rest day') + '.' : 'Rest on the other days.'}</p>`;
     } else {
-      const letters = main.map(d => d.name);
-      how = `<div class="tr-rot">${main.map((d, i) => `${i ? `<span class="tr-rot-arrow">${ic('chev-r')}</span>` : ''}<span class="tr-rot-p" style="--tr-c:${esc(TPL_COLORS[d.color] || TPL_COLORS.slate)}"><i></i>${esc(d.name)}</span>`).join('')}<span class="tr-rot-arrow">${ic('repeat')}</span></div>
-        <p>Do the workouts in order — ${esc(letters.join(', '))}, then repeat — whenever you train. Aim for <b>${pg.perWeek || 3} a week</b>.</p>`;
+      how = `<div class="tr-rot">${main.map((d, i) => `${i ? `<span class="tr-rot-arrow">${ic('chev-r')}</span>` : ''}<span class="tr-rot-p">${dayDot(d)}<span class="ellipsis">${esc(d.name)}</span></span>`).join('')}<span class="tr-rot-arrow">${ic('repeat')}</span></div>
+        <p>Do the workouts in order (${esc(main.map(d => d.name).join(', '))}), then start again, whenever you train. About <b>${pg.perWeek || 3} a week</b>.</p>`;
     }
     const addedNote = !added ? '' : pg.id === 'classic4'
-      ? 'These routines are already in your list — adding again only sets up the schedule.'
-      : 'You’ve added this program before. Adding it again creates a fresh copy of its routines.';
-    let h = `<div class="tr-root tr-prog tr-detail" style="--tr-c:${esc(accent)}">` + UI.hdr({title: pg.name, back: true});
-    h += `<section class="tr-hero rise">
-      <div class="tr-hero-top">${progTile(pg, true)}<div class="grow"><div class="tr-eyebrow">${ic('layers')}Program</div><h1 class="tr-hero-name">${esc(pg.name)}</h1></div></div>
+      ? 'These routines are already in your list. Adding again only sets up the plan.'
+      : 'You added this program before. Adding it again makes a fresh copy of its routines.';
+    const addLabel = added && pg.id === 'classic4' ? 'Use as my plan' : 'Add program';
+    const tags = rec ? UI.tag('Suggested for you', 'accent') : '';
+    let h = `<div class="tr-root tr-prog tr-detail">` + UI.hdr({title: pg.name, back: true});
+    h += `<section class="tr-hero">
+      <div class="tr-eyebrow"><span>Program</span>${tags}</div>
+      <h1 class="tr-hero-name">${esc(pg.name)}</h1>
+      <p class="tr-hero-m">${esc(progMeta(pg, true))}</p>
       <p class="tr-hero-note">${esc(pg.desc || '')}</p>
-      <div class="tr-pg-tags">${progTags(pg, rec)}</div>
       ${added ? `<div class="tr-added">${ic('check')}<span>${esc(addedNote)}</span></div>` : ''}
-      <button class="btn primary lg block" data-act="tr:addProg"${attrs({id:pg.id})}>${ic('plus')}${added && pg.id === 'classic4' ? 'Use as my plan' : 'Add program'}</button>
+      <button class="btn primary lg block" data-act="tr:addProg"${attrs({id:pg.id})}>${ic('plus')}${addLabel}</button>
     </section>`;
     h += `<div class="section"><div class="section-hd"><h2>How it works</h2></div><div class="card tr-how">${how}</div></div>`;
-    const dayCard = (d, i) => `<div class="tr-pday rise" style="--i:${Math.min(i, 6)};--tr-c:${esc(TPL_COLORS[d.color] || TPL_COLORS.slate)}">
+    const dayCard = (d) => `<div class="tr-pday">
       <div class="tr-pday-hd">
-        <span class="tr-pday-dot"></span>
+        ${dayDot(d)}
         <div class="grow"><div class="tr-pday-name">${esc(d.name)}</div><div class="tr-pday-sub">${esc((isNum(d.dow) && (pg.mode || 'week') === 'week' ? D.dayName(d.dow, 'long') + ' · ' : '') + plural(d.ex.length, 'exercise') + ' · ~' + Tpl.estMin({ex: d.ex}) + ' min')}</div></div>
       </div>
       ${d.note ? `<p class="tr-pday-note">${esc(d.note)}</p>` : ''}
       <div class="tr-pday-list">${d.ex.map(r => `<div class="tr-pday-ex"><span class="tr-pday-exn">${esc(Ex.name(r.exId))}${r.note ? `<small>${esc(r.note)}</small>` : ''}</span><span class="num">${esc(target(r))}</span></div>`).join('')}</div>
     </div>`;
     h += `<div class="section"><div class="section-hd"><h2>${main.length === 1 ? 'The workout' : plural(main.length, 'workout')}</h2></div>${main.map(dayCard).join('')}</div>`;
-    if(light.length) h += `<div class="section"><div class="section-hd"><h2>Rest-day routines</h2></div>${light.map((d, i) => dayCard(d, i + main.length)).join('')}</div>`;
-    h += `<button class="btn primary lg block mt-6" data-act="tr:addProg"${attrs({id:pg.id})}>${ic('plus')}${added && pg.id === 'classic4' ? 'Use as my plan' : 'Add program'}</button>`;
+    if(light.length) h += `<div class="section"><div class="section-hd"><h2>Rest-day routines</h2></div>${light.map(dayCard).join('')}</div>`;
+    h += `<button class="btn tinted lg block mt-6" data-act="tr:addProg"${attrs({id:pg.id})}>${ic('plus')}${addLabel}</button>`;
     h += `</div>`;
     return h;
   }
@@ -1127,9 +1105,15 @@
   /* ==================================================================
      EXERCISE LIBRARY
      ================================================================== */
-  const lib = {q:'', m:'', eq:''};
+  const lib = {q:'', m:'', eq:'', home:false};
+  const fitsHome = (e) => { try{ return Kit.canDo(e.id, 'home'); }catch(err){ return false; } };
+  const homeChip = (act, on) => `<button class="chip tr-homechip${on ? ' on' : ''}" data-act="${act}" aria-pressed="${on ? 'true' : 'false'}">${ic('home')}Works at home</button>`;
   function libGroups(){
     const q = lib.q.trim();
+    if(lib.home){
+      const res = Ex.search(q, {m: lib.m || undefined, eq: lib.eq || undefined}).filter(fitsHome);
+      return res.length ? [{hd: plural(res.length, q ? 'result' : 'exercise') + ' at home', items: res}] : [];
+    }
     if(!q && !lib.m && !lib.eq){
       const used = Calc.useCounts();
       const all = Ex.all();
@@ -1155,17 +1139,17 @@
     const q = lib.q.trim();
     if(!groups.length){
       box._trTok = null;
-      const elsewhere = q && (lib.m || lib.eq) ? Ex.search(q).length : 0;
+      const elsewhere = q && (lib.m || lib.eq || lib.home) ? Ex.search(q).length : 0;
       /* matches exist outside the filters → showing them is the main action; creating a near-duplicate is secondary */
       const cta = elsewhere ? {label:'Show ' + plural(elsewhere, 'match', 'matches'), act:'tr:libClearF', icon:'search'}
         : q ? {label:'Create “' + short(q, 24) + '”', act:'tr:libNewQ', icon:'plus'} : {label:'Clear filters', act:'tr:libClear', cls:'tinted'};
       box.innerHTML = `<div class="tr-noresults">${UI.empty({icon:'search', title: q ? 'No match for “' + short(q, 30) + '”' : 'Nothing here yet',
-        text: elsewhere ? plural(elsewhere, 'match', 'matches') + ' without your filters.' : q ? 'Check the spelling, or add it as your own exercise.' : 'Try another muscle or equipment filter.', cta})}${elsewhere ? `<button class="link-btn tr-noresults-alt" data-act="tr:libNewQ">${ic('plus', 16)}Create “${esc(short(q, 24))}” instead</button>` : ''}</div>`;
+        text: elsewhere ? plural(elsewhere, 'match', 'matches') + ' without your filters.' : q ? 'Check the spelling, or add it as your own exercise.' : lib.home ? 'Nothing for this filter fits your home kit.' : 'Try another muscle or equipment.', cta})}${elsewhere ? `<button class="link-btn tr-noresults-alt" data-act="tr:libNewQ">${ic('plus', 16)}Create “${esc(short(q, 24))}” instead</button>` : ''}</div>`;
       return;
     }
     /* shells first, rows streamed in */
-    box.innerHTML = groups.map((g, gi) => `<div class="list-hd tr-lhd">${esc(g.hd)}</div><div class="list tr-xlist" data-g="${gi}"></div>`).join('')
-      + `<div class="tr-lib-foot">${hiddenRow()}<button class="tr-diy" data-act="tr:libNewQ">${ic('plus')}<div class="grow"><b>Can’t find an exercise?</b><span>Create your own in a few seconds.</span></div>${ic('chev-r', 18, 'tr-chev')}</button></div>`;
+    box.innerHTML = (lib.home ? kitLine() : '') + groups.map((g, gi) => `<div class="list-hd tr-lhd">${esc(g.hd)}</div><div class="list tr-xlist" data-g="${gi}"></div>`).join('')
+      + `<div class="tr-lib-foot">${hiddenRow()}<div class="list">${UI.row({icon:'plus', title:'Add your own exercise', sub:'For anything the library does not have', chev:true, act:'tr:libNewQ'})}</div></div>`;
     const lists = $$('.tr-xlist', box);
     let want = FIRST_CHUNK;
     if(initial){ const c = Router.cur(); if(c && c.scroll) want = Math.max(want, Math.ceil(c.scroll / 60) + 30); }
@@ -1175,8 +1159,12 @@
       want = Math.max(10, want - g.items.length);
     });
   }
+  /* what "home" means here: the kit from Me */
+  function kitLine(){
+    return `<div class="tr-kit">${ic('home')}<span class="grow">${esc(Kit.label())}</span>${Router.defs.profile ? `<button class="link-btn" data-act="tr:kit">Edit kit</button>` : ''}</div>`;
+  }
   function hiddenRow(){
-    if(lib.q || lib.m || lib.eq) return '';
+    if(lib.q || lib.m || lib.eq || lib.home) return '';
     const hidden = Object.values(S.customEx || {}).filter(e => e && e.archived);
     if(!hidden.length) return '';
     return `<button class="tr-hidden" data-act="tr:libHidden">${ic('eye')}<span class="grow">${esc(plural(hidden.length, 'hidden exercise'))}</span>${ic('chev-r', 18, 'tr-chev')}</button>`;
@@ -1188,6 +1176,7 @@
         <button class="tr-clear${lib.q ? '' : ' hidden'}" data-act="tr:libClearQ" aria-label="Clear search">${ic('x')}</button></div>
       <div class="chips tr-lib-chips">
         <button class="chip tr-eqchip${lib.eq ? ' on' : ''}" data-act="tr:libEq">${ic('filter')}${esc(lib.eq ? Ex.equipName(lib.eq) : 'Equipment')}${ic('chev-d')}</button>
+        ${homeChip('tr:libHome', lib.home)}
         <span class="tr-chip-sep"></span>
         ${muscleChips('tr:libM', lib.m)}
       </div>
@@ -1203,6 +1192,8 @@
     $$('[data-act="tr:libM"]', chips).forEach(b => b.classList.toggle('on', (b.dataset.v || '') === (lib.m || '')));
     const eq = $('.tr-eqchip', chips);
     if(eq){ eq.classList.toggle('on', !!lib.eq); eq.innerHTML = ic('filter') + esc(lib.eq ? Ex.equipName(lib.eq) : 'Equipment') + ic('chev-d'); }
+    const hc = $('.tr-homechip', chips);
+    if(hc){ hc.classList.toggle('on', lib.home); hc.setAttribute('aria-pressed', lib.home ? 'true' : 'false'); }
     const cl = $('.tr-lib .tr-clear'); if(cl) cl.classList.toggle('hidden', !lib.q);
   }
   const libSearchSoon = debounce(() => { libRenderResults(); }, 110);
@@ -1213,7 +1204,7 @@
     const id = await ExUI.editCustom(null, {name, m: lib.m || undefined, eq: lib.eq || undefined});
     if(!id || Router.cur().name !== 'library') return;
     /* show the new exercise: search for it, filters off */
-    lib.q = Ex.name(id); lib.m = ''; lib.eq = '';
+    lib.q = Ex.name(id); lib.m = ''; lib.eq = ''; lib.home = false;
     const i = $('#tr-lib-q'); if(i) i.value = lib.q;
     libSyncTools(); libRenderResults();
   }
@@ -1250,6 +1241,10 @@
   }
   function pkGroups(st){
     const q = st.q.trim();
+    if(st.home){
+      const res = Ex.search(q, {m: st.m || undefined}).filter(fitsHome);
+      return res.length ? [{hd: plural(res.length, q ? 'result' : 'exercise') + ' at home', items: res}] : [];
+    }
     if(!q && !st.m){
       const rec = recentIds(8).map(id => Ex.get(id));
       const az = Ex.all().slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -1264,15 +1259,15 @@
     const q = st.q.trim();
     if(!groups.length){
       box._trTok = null;
-      const elsewhere = q && st.m ? Ex.search(q).length : 0;
-      const cta = elsewhere ? {label:'Show ' + plural(elsewhere, 'match', 'matches'), act:'tr:pkM', data:{v:''}, icon:'search'}
+      const elsewhere = q && (st.m || st.home) ? Ex.search(q).length : 0;
+      const cta = elsewhere ? {label:'Show ' + plural(elsewhere, 'match', 'matches'), act:'tr:pkClearF', icon:'search'}
         : q ? {label:'Create “' + short(q, 24) + '”', act:'tr:pkNew', icon:'plus'} : null;
       box.innerHTML = `<div class="tr-noresults">${UI.empty({icon:'search', title: q ? 'No match for “' + short(q, 30) + '”' : 'No exercises',
-        text: elsewhere ? plural(elsewhere, 'match', 'matches') + ' in other muscles.' : q ? 'Add it as your own exercise — it takes a few seconds.' : 'Try another muscle.', cta})}${elsewhere ? `<button class="link-btn tr-noresults-alt" data-act="tr:pkNew">${ic('plus', 16)}Create “${esc(short(q, 24))}” instead</button>` : ''}</div>`;
+        text: elsewhere ? plural(elsewhere, 'match', 'matches') + ' without your filters.' : q ? 'You can add it as your own exercise.' : st.home ? 'Nothing for this muscle fits your home kit.' : 'Try another muscle.', cta})}${elsewhere ? `<button class="link-btn tr-noresults-alt" data-act="tr:pkNew">${ic('plus', 16)}Create “${esc(short(q, 24))}” instead</button>` : ''}</div>`;
       return;
     }
     box.innerHTML = groups.map((g, gi) => `<div class="list-hd tr-lhd">${esc(g.hd)}</div><div class="list tr-xlist" data-g="${gi}"></div>`).join('')
-      + `<button class="tr-diy tr-pk-create" data-act="tr:pkNew">${ic('plus')}<div class="grow"><b>${q && !Ex.findByName(q) ? 'Create “' + esc(short(q, 30)) + '”' : 'Create custom exercise'}</b><span>Can’t find it? Add your own.</span></div>${ic('chev-r', 18, 'tr-chev')}</button>`;
+      + `<div class="list tr-pk-create">${UI.row({icon:'plus', title: q && !Ex.findByName(q) ? 'Add “' + short(q, 30) + '”' : 'Add your own exercise', sub:'For anything the library does not have', chev:true, act:'tr:pkNew'})}</div>`;
     const lists = $$('.tr-xlist', box);
     let want = FIRST_CHUNK;
     groups.forEach((g, gi) => { chunked(lists[gi], g.items.map(e => pkRow(st, e)), want); want = Math.max(10, want - g.items.length); });
@@ -1291,14 +1286,15 @@
     });
     st.sheet.setFooter(pkFooter(st));
   }
-  function pick(o){
+  /* home: start with the "Works at home" filter on (our own editor asks for it when the routine is a home routine) */
+  function pickEx(o, home){
     o = o || {};
     return new Promise((resolve) => {
-      const st = {q:'', m: isMuscle(o.m) ? o.m : '', multi: !!o.multi, sel: [], exclude: new Set((o.exclude || []).filter(Boolean)), result: null, sheet: null};
+      const st = {q:'', m: isMuscle(o.m) ? o.m : '', home: !!home, multi: !!o.multi, sel: [], exclude: new Set((o.exclude || []).filter(Boolean)), result: null, sheet: null};
       const body = `<div class="tr-pk-top">
           <div class="search tr-search">${ic('search')}<input class="input tr-pk-q" type="search" placeholder="Search exercises" aria-label="Search exercises" data-input="tr:pkQ" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
             <button class="tr-clear hidden" data-act="tr:pkClearQ" aria-label="Clear search">${ic('x')}</button></div>
-          <div class="chips tr-pk-chips">${muscleChips('tr:pkM', st.m)}</div>
+          <div class="chips tr-pk-chips">${homeChip('tr:pkHome', st.home)}<span class="tr-chip-sep"></span>${muscleChips('tr:pkM', st.m)}</div>
         </div>
         <div class="tr-pk-res"></div>`;
       const sheet = UI.sheet({title: o.title || (st.multi ? 'Add exercises' : 'Choose exercise'), full: true, cls: 'tr-pick', body,
@@ -1309,6 +1305,7 @@
       pkRender(st);
     });
   }
+  const pick = (o) => pickEx(o, false);
   const pkSearchSoon = debounce((st) => { if(st && !st.sheet.closed) pkRender(st); }, 110);
 
   /* ==================================================================
@@ -1418,7 +1415,7 @@
     const dup = Ex.findByName(name);
     if(dup && dup !== st.id){
       const d = Ex.get(dup);
-      cxError(st, d.archived ? 'You have a hidden exercise with this name — restore it from the library.' : 'You already have an exercise called “' + d.name + '”.');
+      cxError(st, d.archived ? 'A hidden exercise has this name. Bring it back from the library.' : 'You already have an exercise called “' + d.name + '”.');
       return;
     }
     const def = {name, m: f.m, m2: f.m2.filter(x => x !== f.m), eq: f.eq, t: f.t, cue: String(f.cue || '').trim()};
@@ -1469,7 +1466,7 @@
     if(u.sessions) where.push(plural(u.sessions, 'workout'));
     if(u.routines) where.push(plural(u.routines, 'routine'));
     if(u.active) where.push('your current workout');
-    const ok = await UI.confirm({icon:'eye', title:'Hide from library?', msg:'It’s used in ' + (where.length > 1 ? where.slice(0, -1).join(', ') + ' and ' + where[where.length - 1] : where[0]) + ', so it can’t be deleted. Hiding removes it from the library and pickers — your history' + (u.goals ? ' and goals stay.' : ' stays.'), ok:'Hide exercise'});
+    const ok = await UI.confirm({icon:'eye', title:'Hide from library?', msg:'It’s used in ' + (where.length > 1 ? where.slice(0, -1).join(', ') + ' and ' + where[where.length - 1] : where[0]) + ', so it can’t be deleted. Hiding takes it out of the library and pickers. Your history' + (u.goals ? ' and goals stay.' : ' stays.'), ok:'Hide exercise'});
     if(!ok || !S.customEx[id]) return;
     S.customEx[id].archived = true;
     Store.commit();
@@ -1494,6 +1491,8 @@
      ================================================================== */
   const ACTIONS = {
     /* train + routine */
+    'tr:build': () => Builder.open(),
+    'tr:homeVer': (el) => { if(Tpl.get(el.dataset.id)) Builder.open({fromTpl: el.dataset.id, place: 'home'}); },
     'tr:empty': () => Workout.start({empty: true}),
     'tr:past': () => logPast(),
     'tr:new': () => newRoutine(),
@@ -1509,8 +1508,7 @@
     'tr:edColor': (el) => {
       if(!ed || !TPL_COLORS[el.dataset.v]) return;
       ed.draft.color = el.dataset.v;
-      $$('.tr-sw').forEach(b => b.classList.toggle('on', b.dataset.v === ed.draft.color));
-      const root = $('.tr-ed'); if(root) root.style.setProperty('--tr-c', TPL_COLORS[ed.draft.color]);
+      $$('.tr-sw').forEach(b => { const on = b.dataset.v === ed.draft.color; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
       haptic(8);
     },
     'tr:edLight': (el) => { if(ed) ed.draft.light = !!el.checked; },
@@ -1669,8 +1667,10 @@
       if(Router.cur().name !== 'library') return;
       libSyncTools(); libRenderResults(); window.scrollTo(0, 0);
     },
-    'tr:libClearF': () => { lib.m = ''; lib.eq = ''; libSyncTools(); libRenderResults(); },
-    'tr:libClear': () => { lib.q = ''; lib.m = ''; lib.eq = ''; const i = $('#tr-lib-q'); if(i) i.value = ''; libSyncTools(); libRenderResults(); },
+    'tr:libHome': () => { lib.home = !lib.home; haptic(6); libSyncTools(); libRenderResults(); window.scrollTo(0, 0); },
+    'tr:kit': () => Router.go('profile', {sec: 'kit'}),
+    'tr:libClearF': () => { lib.m = ''; lib.eq = ''; lib.home = false; libSyncTools(); libRenderResults(); },
+    'tr:libClear': () => { lib.q = ''; lib.m = ''; lib.eq = ''; lib.home = false; const i = $('#tr-lib-q'); if(i) i.value = ''; libSyncTools(); libRenderResults(); },
     'tr:libOpen': (el) => ExUI.open(el.dataset.id),
     'tr:libEdit': async (el) => { await ExUI.editCustom(el.dataset.id); if(Router.cur().name === 'library') libRenderResults(); },
     'tr:libNew': () => libCreate(false),
@@ -1697,6 +1697,21 @@
       pkRender(st);
       const body = st.sheet.body; if(body) body.scrollTop = 0;
     },
+    'tr:pkHome': (el) => {
+      const st = pst(el); if(!st) return;
+      st.home = !st.home;
+      el.classList.toggle('on', st.home); el.setAttribute('aria-pressed', st.home ? 'true' : 'false');
+      haptic(6);
+      pkRender(st);
+      const body = st.sheet.body; if(body) body.scrollTop = 0;
+    },
+    'tr:pkClearF': (el) => {
+      const st = pst(el); if(!st) return;
+      st.m = ''; st.home = false;
+      $$('[data-act="tr:pkM"]', st.sheet.el).forEach(b => b.classList.toggle('on', !(b.dataset.v || '')));
+      const hc = $('.tr-homechip', st.sheet.el); if(hc){ hc.classList.remove('on'); hc.setAttribute('aria-pressed', 'false'); }
+      pkRender(st);
+    },
     'tr:pkTap': (el) => {
       const st = pst(el); if(!st) return;
       const id = el.dataset.id;
@@ -1715,7 +1730,8 @@
       if(!id || st.sheet.closed) return;
       if(!st.multi){ st.result = [id]; st.sheet.close(); return; }
       if(!st.sel.includes(id)) st.sel.push(id);
-      st.q = Ex.name(id); st.m = '';
+      st.q = Ex.name(id); st.m = ''; st.home = false;
+      const hc = $('.tr-homechip', st.sheet.el); if(hc){ hc.classList.remove('on'); hc.setAttribute('aria-pressed', 'false'); }
       const i = $('.tr-pk-q', st.sheet.el); if(i) i.value = st.q;
       const cl = $('.tr-clear', st.sheet.el); if(cl) cl.classList.remove('hidden');
       $$('[data-act="tr:pkM"]', st.sheet.el).forEach(b => b.classList.toggle('on', !(b.dataset.v || '')));
@@ -1778,12 +1794,6 @@
       return r;
     };
   });
-  /* planned routines done but the weekly goal isn't: pick any routine for an extra session */
-  ACTIONS['tr:extra'] = async () => {
-    const list = Tpl.all().filter(x => !x.light && x.ex.length).sort((a, b) => { const la = Tpl.lastDone(a.id), lb = Tpl.lastDone(b.id); return (la ? la.start : 0) - (lb ? lb.start : 0); });
-    const id = await UI.choose({title:'Extra workout', footnote:'Least recently done first', options: list.map(t => { const ld = Tpl.lastDone(t.id); return {value: t.id, label: t.name, sub: Tpl.summary(t) + (ld ? ' · last ' + D.rel(ld.date) : ''), icon:'dumbbell'}; })});
-    if(id) Workout.start({tplId: id});
-  };
   Act.on(ACTIONS);
 
   /* ==================================================================

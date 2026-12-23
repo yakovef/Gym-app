@@ -300,6 +300,7 @@ input[type=date].input,input[type=time].input{min-height:48px;}
 
 /* ---- switch ---- */
 .switch{position:relative;width:51px;height:31px;flex:none;display:inline-block;}
+.switch::before{content:"";position:absolute;inset:-7px -4px;}      /* 44px touch area around the 31px switch */
 .switch input{opacity:0;width:0;height:0;position:absolute;}
 .switch .knob{position:absolute;inset:0;border-radius:99px;background:var(--surface-3);border:1px solid var(--border-2);transition:background-color var(--dur-2) ease;}
 .switch .knob::after{content:"";position:absolute;top:2px;left:2px;width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3);transition:transform var(--dur-2) var(--ease-spring);}
@@ -310,6 +311,8 @@ input[type=date].input,input[type=time].input{min-height:48px;}
 .seg{display:flex;padding:3px;gap:2px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);}
 .seg button{flex:1 1 0;min-height:38px;border-radius:9px;font-size:13.5px;font-weight:650;color:var(--text-2);transition:background-color var(--dur-2) ease,color var(--dur-2) ease;padding:0 8px;white-space:nowrap;}
 .seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-1), 0 0 0 1px var(--border);}
+.seg button{position:relative;}
+.seg button::after{content:"";position:absolute;inset:-4px 0;}      /* touch area = the full height of the control (44px) */
 :root[data-theme="dark"] .seg button.on{background:var(--surface-3);}
 
 /* ---- chips ---- */
@@ -445,9 +448,10 @@ body.has-resume:not(.no-tabbar) .toast-wrap{bottom:calc(var(--tabbar-h) + var(--
 .toast svg{width:18px;height:18px;}
 .toast.ok svg{color:var(--success);}
 .toast.err{background:var(--danger);color:#fff;}
-.toast .t-act{color:var(--accent-ink);font-weight:800;padding:0 12px;min-height:40px;display:inline-flex;align-items:center;border-radius:8px;position:relative;}
+.toast .t-act{color:#8fe3ad;font-weight:800;padding:0 12px;min-height:40px;display:inline-flex;align-items:center;border-radius:8px;position:relative;}
 .toast .t-act::after{content:"";position:absolute;inset:-4px -2px;}
-:root[data-theme="dark"] .toast .t-act{color:var(--accent);}
+/* the toast is inverted (dark by day, light at night), so its action needs the other theme's green */
+:root[data-theme="dark"] .toast .t-act{color:#0a5a36;}
 .toast:not(:has(.t-act)){padding-right:16px;}
 
 /* ---- celebration ---- */

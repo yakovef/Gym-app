@@ -355,10 +355,7 @@
     return out;
   }
   /* seconds for finished rows (also used after the owner swaps or removes a line) */
-  function rowsSec(rows, place){
-    let mains = 0;
-    return sum(rows, r => { const e = Ex.get(r.exId); let kind = kindOf(e, place); if(kind === 'main' && ++mains > 2) kind = 'comp'; return cost({e, kind, sets: r.sets, rest: r.rest}, place); });
-  }
+  function rowsSec(rows, place){ return Tpl.estSec(rows, place); }      /* the core's formula (the same as cost() above), so a saved routine shows the same time */
 
   /* ------------------------------------------------------------------
      5. Coach's pick
@@ -817,6 +814,7 @@
     if(tid && Tpl.get(tid)) return Workout.start({tplId: tid});
     const custom = {name: b.name, ex: b.ex.map(startRow), place: b.place};
     if(b.light) custom.light = true;
+    if(b.tplId && Tpl.get(b.tplId)) custom.tplId = b.tplId;      /* counts as that routine's day (plan tick, "last done") */
     return Workout.start({custom});
   }
   function save(){

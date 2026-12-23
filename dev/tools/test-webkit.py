@@ -74,16 +74,34 @@ try:
         d.save_screenshot(os.path.join(OUT, '05-workout.png'))
         step('workout', route=js("return Router.cur().name"), active=js("return !!S.active"), errs=js("var e=__errs.slice(); __errs.length=0; return e"),
              overflowX=js("return document.scrollingElement.scrollWidth - innerWidth"))
-        js("var a=S.active; a.ex.forEach(function(e,i){ e.sets.forEach(function(s){ if(i<3){ s.w=s.w||40; s.r=s.r||8; s.done=true; s.at=Date.now(); } }); }); Store.saveActiveSoon(); Router.refresh();"); time.sleep(0.6)
+        # the one-tap path of the focus screen, if this build has it: Done logs the set and starts the rest
+        tapped = js("var b=document.querySelector('[data-act=\"wk:fDone\"]'); if(!b) return null; var n0=S.active.ex.reduce(function(a,e){return a+e.sets.filter(function(s){return s.done}).length},0); b.click(); return n0;")
+        if tapped is not None:
+            time.sleep(0.9)
+            step('focus Done', before=tapped, after=js("return S.active.ex.reduce(function(a,e){return a+e.sets.filter(function(s){return s.done}).length},0)"),
+                 rest=js("return !!S.active.restEnd"), errs=js("var e=__errs.slice(); __errs.length=0; return e"))
+            d.save_screenshot(os.path.join(OUT, '05b-focus-rest.png'))
+        js("var a=S.active; a.ex.forEach(function(e,i){ e.sets.forEach(function(s){ if(i<3){ if(Ex.type(e.exId)!=='bw') s.w=s.w||40; s.r=s.r||8; s.done=true; s.at=Date.now(); } }); }); Store.saveActiveSoon(); Router.refresh();"); time.sleep(0.6)
         js("document.querySelector('[data-act=\"wk:finish\"]').click()"); time.sleep(0.9)
         d.save_screenshot(os.path.join(OUT, '06-finish-sheet.png'))
-        js("var b=[].slice.call(document.querySelectorAll('button')).filter(function(x){return /Finish & save/.test(x.textContent)})[0]; b.click();"); time.sleep(2.2)
+        js("var b=document.querySelector('.dialog [data-dv=\"1\"]') || [].slice.call(document.querySelectorAll('button')).filter(function(x){return /Finish/.test(x.textContent) && !x.matches('[data-act=\"wk:finish\"]')})[0]; if(b) b.click();"); time.sleep(2.2)
         d.save_screenshot(os.path.join(OUT, '07-summary.png'))
         step('summary', route=js("return Router.cur().name"), sessions=js("return S.sessions.length"), active=js("return !!S.active"), errs=js("var e=__errs.slice(); __errs.length=0; return e"))
         js("Router.tab('home')"); time.sleep(1.0)
         js("var c=document.querySelector('.hm-chip'); if(c) c.click();"); time.sleep(0.9)
         d.save_screenshot(os.path.join(OUT, '08-level-sheet.png'))
         step('level sheet', sheet=js("var s=document.querySelector('.sheet'); return s ? s.innerText.replace(/\\s+/g,' ').slice(0,90) : null"), animalSvgs=js("var s=document.querySelector('.sheet'); return s ? s.querySelectorAll('svg').length : 0"), errs=js("return __errs.slice()"))
+        js("var o=Router.overlays(); for(var i=0;i<o.length;i++) history.back();"); time.sleep(0.6)
+        # the workout builder (a sheet): inputs, then a built workout
+        if js("return typeof Builder!=='undefined' && !Builder.open.isStub"):
+            js("Router.tab('home'); Builder.open();"); time.sleep(0.9)
+            d.save_screenshot(os.path.join(OUT, '09-builder-inputs.png'))
+            js("var b=document.querySelector('[data-act=\"bd:build\"]'); if(b) b.click();"); time.sleep(1.0)
+            d.save_screenshot(os.path.join(OUT, '10-builder-preview.png'))
+            step('builder', sheet=js("var s=document.querySelector('.sheet.show')||document.querySelector('.sheet'); return s ? s.innerText.replace(/\\s+/g,' ').slice(0,90) : null"),
+                 rows=js("return document.querySelectorAll('[data-act=\"bd:swap\"]').length"), figure=js("var s=document.querySelector('.sheet.show')||document.querySelector('.sheet'); return s ? s.querySelectorAll('svg path').length : 0"),
+                 errs=js("var e=__errs.slice(); __errs.length=0; return e"))
+            js("var o=Router.overlays(); for(var i=0;i<o.length;i++) history.back();"); time.sleep(0.6)
         js("localStorage.setItem('__probe','1'); return 1"); d.get(url); time.sleep(1.6)
         step('reload', sessions=js("return S.sessions.length"), route=js("return Router.cur().name"), errs=js("return __errs.slice()"))
     except Exception as e:

@@ -32,7 +32,10 @@ for (const c of combos) {
         const txt = document.getElementById('view').innerText;
         const bad = (txt.match(/\bNaN\b|\bundefined\b|\bInfinity\b|\[object Object\]|\bnull\b/g) || []).slice(0, 3);
         const over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
-        const wide = [...document.querySelectorAll('#view *')].filter(el => { const r = el.getBoundingClientRect(); return r.right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed' && !el.closest('.chips,.hm-scroll,[data-scroll-x]'); }).slice(0, 3).map(el => el.tagName + '.' + (el.className && el.className.baseVal === undefined ? el.className : '') + ' w=' + Math.round(el.getBoundingClientRect().right));
+        /* an element past the right edge is only a problem when nothing clips it: shapes of the forest scene, a glow inside
+           a rounded card and the like are cut off by an ancestor that itself ends inside the screen */
+        const clipped = (el) => { for(let p = el.parentElement; p && p !== document.body; p = p.parentElement){ const cs = getComputedStyle(p); if((cs.overflowX !== 'visible' || (cs.contain || '').includes('paint')) && p.getBoundingClientRect().right <= innerWidth + 1) return true; } return false; };
+        const wide = [...document.querySelectorAll('#view *')].filter(el => { const r = el.getBoundingClientRect(); return r.right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed' && !el.closest('.chips,.hm-scroll,[data-scroll-x]') && !clipped(el); }).slice(0, 3).map(el => el.tagName + '.' + (el.className && el.className.baseVal === undefined ? el.className : '') + ' w=' + Math.round(el.getBoundingClientRect().right));
         return { bad, over, wide, route: Router.cur().name };
       });
       if (info.bad.length) problems.push(`[${c.seed}/${c.width}/${c.theme}] ${name}: bad text ${JSON.stringify(info.bad)}`);
@@ -40,6 +43,25 @@ for (const c of combos) {
       if (SHOTS) await t.shot(`all-${c.seed}-${c.width}-${c.theme}-${name}`, true);
     } catch (e) { problems.push(`[${c.seed}] ${name}: EXCEPTION ${e.message.split('\n')[0]}`); }
     if (t.errors.length > before) problems.push(`[${c.seed}/${c.width}/${c.theme}] ${name}: console ${JSON.stringify(t.errors.slice(before)).slice(0, 600)}`);
+  }
+  /* the workout builder is a sheet, not a route: open it plain and as the home version of the first routine */
+  if (await t.eval(() => typeof Builder !== 'undefined' && !Builder.open.isStub)) {
+    for (const how of ['plain', 'home version']) {
+      const before = t.errors.length;
+      try {
+        const opened = await t.eval((how) => { Router.tab('home'); const tpl = S.templates.find(x => !x.light); if (how !== 'plain' && !tpl) return 'skip'; Builder.open(how === 'plain' ? undefined : { fromTpl: tpl.id, place: 'home' }); return 'ok'; }, how);
+        if (opened === 'skip') continue;
+        await t.page.waitForTimeout(500);
+        const info = await t.eval(() => { const sh = document.querySelector('.sheet.show, .sheet'); if (!sh) return { none: true };
+          const txt = sh.innerText; const bad = (txt.match(/\bNaN\b|\bundefined\b|\bInfinity\b|\[object Object\]|\bnull\b/g) || []).slice(0, 3);
+          const wide = [...sh.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > innerWidth + 1).length; return { bad, wide, len: txt.length }; });
+        if (info.none || info.len < 20) problems.push(`[${c.seed}/${c.width}/${c.theme}] builder (${how}): no sheet`);
+        else { if (info.bad.length) problems.push(`[${c.seed}/${c.width}/${c.theme}] builder (${how}): bad text ${JSON.stringify(info.bad)}`); if (info.wide) problems.push(`[${c.seed}/${c.width}/${c.theme}] builder (${how}): ${info.wide} elements past the right edge`); }
+        await t.eval(() => { const o = Router.overlays ? Router.overlays() : []; for (let i = 0; i < o.length; i++) history.back(); });
+        await t.page.waitForTimeout(450);
+      } catch (e) { problems.push(`[${c.seed}] builder (${how}): EXCEPTION ${e.message.split('\n')[0]}`); }
+      if (t.errors.length > before) problems.push(`[${c.seed}/${c.width}/${c.theme}] builder (${how}): console ${JSON.stringify(t.errors.slice(before)).slice(0, 600)}`);
+    }
   }
   await t.close();
 }
