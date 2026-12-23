@@ -3,14 +3,16 @@
    writes into the host; this file only holds layout and motion. Every animation moves transform
    or opacity only, runs on its own small layer, and stops when .fo-paused is set. */
 .fo-scene{
-  position:relative;display:block;overflow:hidden;width:100%;
-  height:58vh;height:58svh;min-height:300px;max-height:620px;
+  position:relative;display:block;overflow:hidden;
   contain:layout paint style;isolation:isolate;
   background:#0b1f1a;
   -webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;
   touch-action:pan-y;
 }
+/* the default size, only for a host the page has not sized itself (the engine adds .fo-auto) */
+.fo-scene.fo-auto{width:100%;height:58vh;height:58svh;min-height:300px;max-height:620px;}
 .fo-stage{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
+.fo-animal{display:inline-block;vertical-align:middle;flex:none;}
 .fo-stage svg,.fo-stage .fo-g{position:absolute;display:block;pointer-events:none;}
 .fo-stage svg{overflow:hidden;}
 .fo-fauna-l{overflow:visible;}

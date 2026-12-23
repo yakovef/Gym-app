@@ -129,7 +129,7 @@ The owner logs sets between efforts, one-handed, a little out of breath. Cut tap
 3. Keep everything Train does today (routine screen and editor, plan modes week/rotation, programs, library with search and
    filters, custom exercises, exercise how-to). The exercise library gets a "Works at home" filter.
 
-### W3 · Progress + Log + insights (`44-progress.js/.css` `pg`; `43-history.js/.css` `hi`; new `48-insights.js/.css` `ins`)
+### W3 · Progress + Log + insights (`44-progress.js/.css` `pg`; `43-history.js/.css` `hi`; `48-insights.js` `ins`, written by the lead)
 1. **One strip** on every face: `<div class="pg-segbar">${UI.hub('progress', key, 'pg:seg')}</div>` (already wired:
    Overview, Lifts, Body in `progress`; Log = `history`). `records`, `body`, `muscles` routes keep working as pushed pages.
 2. **Overview**, top to bottom: this week (workouts vs target, volume, sets, time vs the same point last week); **muscle
@@ -149,8 +149,10 @@ The owner logs sets between efforts, one-handed, a little out of breath. Cut tap
    Exercise page: strength trend (est. 1RM), best sets, rep records, history; add a plateau note when flagged.
 5. **Log** (history): keep list and calendar, filters, the session page, edit/delete/repeat; restyle to the new look; show
    a small "Home" tag on sessions with `place === 'home'`.
-6. **Monthly recap**: a sheet with the month's numbers, the muscle figure for the month, records list, and the trees that
-   grew that month (`Grove.weeks()` rows inside the month: stage dots are enough, no scene needed).
+6. **Monthly recap** (history module; `HistoryUI.recap(key)`, data from `Insights.month(key)`): a sheet with the month's
+   numbers against the month before, the muscle figure for the month, the records list, the biggest improvement, and the
+   trees that grew that month (`month.weeks`: stage dots are enough, no scene needed). Step to the previous / next month
+   inside the sheet. Progress opens it from its month card; the Log opens it from each month heading.
 
 ### W4 · Me: one page, light rewards, onboarding (`45-profile.js/.css`, prefix `pf`)
 1. **Me is one page** (route `profile`), sections top to bottom: who (name, since) with the level (`Grove.level()`: name,

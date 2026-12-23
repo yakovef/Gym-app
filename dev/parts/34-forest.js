@@ -9,6 +9,10 @@
      c.palette                 { skyTop, skyBottom, horizon, ambient, ground, ink } current colours
      c.toPNG(width, height)    Promise of a PNG Blob (a still picture, works offline)
      c.destroy()
+   Extras: opts.headroom (0.04..0.4, default 0.19: the share of the height the sun and moon never
+   enter, for a header laid over the sky), c.stats(), c.hitAt(x, y), c.el, Forest.animal(name, px)
+   (inline <svg> in currentColor), Forest.animalSvg(name, px) (in colour), Forest.animals,
+   Forest.oakStages, Forest.skyFromHour(h).
 
    How it is drawn: a stack of absolutely positioned <svg> layers (the still picture) plus a few
    small sprite elements whose CSS animations only touch transform and opacity. Every colour sits
@@ -110,30 +114,30 @@ function lchTo(c, dl, cm, ht, k) {
    A: opacities (mist, glow, hz horizon glow, cloud, rim, shade, pool) and haze strength */
 const KEYS = {
     night: { s0: '#06131c', s1: '#0c2631', s2: '#1a434f', gl: '#bfe6e0', su: '#fff0c8', mi: '#2e5e66', li: '#b8e6e0',
-        r1: '#163b47', m2: '#061a21', g1: '#103436', g2: '#09262a', pa: '#28525c', fd: '#05171c', fl: '#11383b',
+        r1: '#163b47', m2: '#061a21', g1: '#17403f', g2: '#0c2b2f', pa: '#28525c', fd: '#05171c', fl: '#0f3236',
         tk: '#040e11', f1: '#020c0d', rm: '#86bcbc', c1: '#1b414d', c2: '#2a5762', bl: '#9fc6cc', bk: '#5f8c9c',
         an: '#020a0c', aw: '#0c1c20', ar: '#1c2224', al: '#8fb8bc',
-        A: { mist: 0.45, glow: 0, hz: 0, cloud: 0.45, rim: 0.3, shade: 0.3, pool: 0.32, haze: 0.5 } },
+        A: { mist: 0.45, glow: 0, hz: 0, cloud: 0.45, rim: 0.2, shade: 0.3, pool: 0.32, haze: 0.5 } },
     dawn: { s0: '#8a8ec6', s1: '#e8bac7', s2: '#ffd5ab', gl: '#ffc9a2', su: '#fff3d6', mi: '#e6dbe9', li: '#ffe2c6',
-        r1: '#bbb5d4', m2: '#294c59', g1: '#5e8c7f', g2: '#3a6658', pa: '#d8cbd2', fd: '#1c4141', fl: '#417667',
+        r1: '#bbb5d4', m2: '#294c59', g1: '#6a9486', g2: '#3f6b5c', pa: '#b5b4bd', fd: '#1c4141', fl: '#417667',
         tk: '#243037', f1: '#112b30', rm: '#ffcaa2', c1: '#ffdcc6', c2: '#ffc2a6', bl: '#ffe3e6', bk: '#ec9fb4',
         an: '#111f24', aw: '#3a3f42', ar: '#7a4a40', al: '#f0d8d0',
-        A: { mist: 0.95, glow: 0.75, hz: 0.8, cloud: 0.85, rim: 0.6, shade: 0.2, pool: 0.45, haze: 0.9 } },
+        A: { mist: 0.95, glow: 0.75, hz: 0.8, cloud: 0.85, rim: 0.4, shade: 0.2, pool: 0.45, haze: 0.9 } },
     day: { s0: '#7fbdd0', s1: '#b3dcd8', s2: '#e6f1dc', gl: '#fff7d6', su: '#fffbe8', mi: '#e6f2e4', li: '#fff6d0',
         r1: '#a5ccc9', m2: '#2b6950', g1: '#b9cf80', g2: '#84ac58', pa: '#e4dba8', fd: '#2a6644', fl: '#6ea550',
         tk: '#4b3d30', f1: '#163d2b', rm: '#f2f7a8', c1: '#ffffff', c2: '#f4fbf4', bl: '#ffe4ea', bk: '#ef9cb6',
         an: '#2e2a26', aw: '#8a6a48', ar: '#c8703c', al: '#f4ecd8',
         A: { mist: 0.5, glow: 0.55, hz: 0.25, cloud: 0.5, rim: 0.22, shade: 0.22, pool: 0.5, haze: 0.75 } },
     gold: { s0: '#7ea4ba', s1: '#eed9ae', s2: '#f9bd74', gl: '#ffd27a', su: '#fff1c4', mi: '#f8d79c', li: '#ffdf9a',
-        r1: '#d4b58c', m2: '#3b4f2e', g1: '#cfbc5c', g2: '#86923c', pa: '#f5dda6', fd: '#364c27', fl: '#a39c38',
+        r1: '#d4b58c', m2: '#3b4f2e', g1: '#cbbd60', g2: '#84943e', pa: '#f0d8a2', fd: '#34502a', fl: '#8e9c3c',
         tk: '#43301f', f1: '#1f2d1b', rm: '#ffd070', c1: '#ffe6b4', c2: '#ffc98a', bl: '#ffe9d2', bk: '#f3a487',
         an: '#2a211a', aw: '#8a5f38', ar: '#d9712f', al: '#ffe6b8',
         A: { mist: 0.65, glow: 0.85, hz: 0.8, cloud: 0.8, rim: 0.95, shade: 0.3, pool: 0.55, haze: 0.8 } },
     dusk: { s0: '#383b6e', s1: '#9c6c97', s2: '#f4a189', gl: '#ff9d7a', su: '#ffd0a8', mi: '#c996a8', li: '#ffb9a0',
-        r1: '#94799f', m2: '#173742', g1: '#2e5a58', g2: '#1c4044', pa: '#7c7896', fd: '#132f36', fl: '#2a5652',
+        r1: '#94799f', m2: '#173742', g1: '#3f686c', g2: '#26484f', pa: '#6f7190', fd: '#112a32', fl: '#234b4b',
         tk: '#16242a', f1: '#0b1f25', rm: '#f2a690', c1: '#f6a48e', c2: '#ffc4a0', bl: '#e3b3c6', bk: '#b97a9c',
         an: '#0b181d', aw: '#2a3038', ar: '#5a3a3c', al: '#b9a0b0',
-        A: { mist: 0.55, glow: 0.7, hz: 0.85, cloud: 0.8, rim: 0.6, shade: 0.25, pool: 0.35, haze: 0.7 } }
+        A: { mist: 0.55, glow: 0.7, hz: 0.85, cloud: 0.8, rim: 0.42, shade: 0.25, pool: 0.35, haze: 0.7 } }
 };
 const BASE = ['s0', 's1', 's2', 'gl', 'su', 'mi', 'li', 'r1', 'm2', 'g1', 'g2', 'pa', 'fd', 'fl', 'tk', 'f1', 'rm', 'c1', 'c2', 'bl', 'bk', 'an', 'aw', 'ar', 'al'];
 const SCAL = ['mist', 'glow', 'hz', 'cloud', 'rim', 'shade', 'pool', 'haze'];
@@ -156,6 +160,7 @@ const MOON = hexLab('#f6f1d6'), STAR = hexLab('#f1f8ff'), FIREFLY = hexLab('#eaf
    (all optional). Without it a plausible sky is derived from opts.hour (or the clock). */
 function skyOf(o) {
     let h = o.hour;
+    if ((h == null || isNaN(h)) && o.sky && o.sky.hour != null) h = +o.sky.hour;
     if (h == null || isNaN(h)) { const d = new Date(); h = d.getHours() + d.getMinutes() / 60; }
     h = ((h % 24) + 24) % 24;
     const alt = 62 * sin((h - 6) / 24 * TAU);
@@ -196,7 +201,7 @@ function paletteAt(sky, season) {
     } else if (season === 'summer') {
         q.g1 = lch(q.g1, 0.02, 0.95, -22); q.g2 = lch(q.g2, 0.01, 0.95, -16); q.fd = lch(q.fd, -0.012, 1.05, 0); q.s0 = lch(q.s0, -0.01, 1.12, 0); q.pa = lch(q.pa, 0.01, 1.1, 0);
     } else if (season === 'autumn') {
-        q.g1 = lch(q.g1, 0, 0.9, -34); q.g2 = lch(q.g2, -0.01, 0.9, -28); q.mi = lch(q.mi, 0, 1, -8); sc.mist = min(1, sc.mist + 0.08); oakTo = [0.035, 1.5, 62, 0.86];
+        q.g1 = lch(q.g1, 0, 0.9, -34); q.g2 = lch(q.g2, -0.01, 0.9, -28); q.mi = lch(q.mi, 0, 1, -8); sc.mist = min(1, sc.mist + 0.08); oakTo = [0.02, 1.12, 64, 0.86];
     } else if (season === 'winter') {
         q.s0 = lch(q.s0, 0.015, 0.7, 0); q.s1 = lch(q.s1, 0.015, 0.7, 0); q.s2 = lch(q.s2, 0.015, 0.75, 0);
         q.g1 = lch(q.g1, 0.07, 0.4, 20); q.g2 = lch(q.g2, 0.06, 0.45, 20); q.fl = lch(q.fl, 0.01, 0.72, 10); q.fd = lch(q.fd, 0, 0.8, 10);
@@ -212,23 +217,23 @@ function paletteAt(sky, season) {
     c.h4 = mix(c.m1, q.mi, 0.7 * hz); c.h5 = mix(q.m2, q.mi, 0.4 * hz);
     c.mh = mix(q.m2, q.fl, 0.42);
     c.hg = q.gl; c.mo = MOON; c.md = mix(q.s0, MOON, 0.14); c.st = STAR; c.ff = FIREFLY;
-    c.g3 = mix(q.g2, q.f1, 0.5); c.ga = mix(q.g1, q.g2, 0.2); c.gb = mix(q.g1, q.g2, 0.5); c.gc = mix(q.g1, q.g2, 0.8); c.pb = mix(q.pa, q.mi, 0.45); c.gt = mix(q.g2, q.fd, 0.5); c.fw = mix(q.bl, q.li, 0.3);
+    c.g3 = mix(q.g2, q.f1, 0.5); c.ga = mix(q.g1, q.g2, 0.2); c.gb = mix(q.g1, q.g2, 0.5); c.gc = mix(q.g1, q.g2, 0.8); c.pa = mix(q.pa, q.g2, 0.2); c.pb = mix(mix(q.pa, q.mi, 0.45), q.g1, 0.3); c.gt = mix(q.g2, q.fd, 0.5); c.fw = mix(q.bl, q.li, 0.3);
     c.rk = lch(mix(q.mi, q.m2, 0.5), 0, 0.5, 0); c.rl = mix(c.rk, q.li, 0.45);
     c.sh = mix(q.f1, q.g2, 0.25); c.po = q.li;
     c.tl = mix(q.tk, q.li, 0.28); c.so = lch(q.tk, 0.03, 1.1, 0);
     c.f2 = mix(q.f1, q.fd, 0.6); c.bi = mix(q.m2, q.s0, 0.3);
     c.ed = mix(mix(q.fd, q.fl, 0.25), q.m2, 0.45); c.el = mix(q.fl, q.m2, 0.4);
-    let od = mix(q.fd, q.fl, 0.3), om = lch(q.fl, 0.0, 1.0, -6), ol = lch(q.fl, 0.085, 1.12, -14);
+    let od = mix(q.fd, q.fl, 0.36), om = lch(q.fl, 0.0, 1.0, -5), ol = lch(q.fl, 0.062, 1.08, -11);
     if (oakTo) { od = lchTo(od, oakTo[0] * 0.3, oakTo[1], oakTo[2] - 22, oakTo[3]); om = lchTo(om, oakTo[0], oakTo[1], oakTo[2], oakTo[3]); ol = lchTo(ol, oakTo[0], oakTo[1], oakTo[2] + 14, oakTo[3]); }
     const sp = {
         pd: q.fd, pl: q.fl,
         cd: lch(q.fd, -0.015, 1, 10), cl: lch(mix(q.fd, q.fl, 0.5), 0, 1, 8),
         od, om, ol,
-        vd: lch(mix(q.fd, q.fl, 0.4), 0.03, 0.5, 6), vl: lch(q.fl, 0.09, 0.42, 14),
+        vd: lch(mix(q.fd, q.fl, 0.4), 0.03, 0.78, 6), vl: lch(q.fl, 0.07, 0.72, 10),
         sp: lch(q.fl, 0.09, 1.25, -18), tk: q.tk
     };
     const gh = mix(q.mi, q.g1, 0.5);                       // ground haze: receding rows drift towards it
-    Object.keys(sp).forEach((k) => { for (let d = 0; d < 4; d++) c[k + d] = d ? mix(sp[k], gh, d * 0.14) : sp[k]; });
+    Object.keys(sp).forEach((k) => { for (let d = 0; d < 4; d++) c[k + d] = d ? mix(sp[k], gh, d * 0.09) : sp[k]; });
 
     const hex = {};
     Object.keys(c).forEach((k) => { hex[k] = labHex(c[k]); });
@@ -329,7 +334,7 @@ function blade(x0, y0, len, ang, w, curl) {
 /* ---------- trees of the grove: { tr trunk, cb crown, cl lit pads, cx, cy, rx, ry, top } ---------- */
 function gPine(x, y, h, r, full) {                          // stone pine: bare stem, dense umbrella crown
     const lean = (r() - 0.5) * 0.22 * h, cw = h * (0.78 + r() * 0.18) * (full ? 1.1 : 1), ch = h * (0.36 + r() * 0.06);
-    const by = y - h + ch, cx = x + lean, tw = max(1.4, h * 0.062), fx = x + lean * 0.6, fy = y - (h - ch) * 0.7;
+    const by = y - h + ch, cx = x + lean, tw = max(1.5, h * 0.072), fx = x + lean * 0.6, fy = y - (h - ch) * 0.68;
     const tr = limb(x, y, fx, fy, tw * 1.4, tw * 0.9, lean * 0.2)
         + limb(fx, fy, cx - cw * 0.26, by - ch * 0.2, tw * 0.8, tw * 0.35, -h * 0.015)
         + limb(fx, fy, cx + cw * 0.24, by - ch * 0.2, tw * 0.8, tw * 0.35, h * 0.015)
@@ -366,11 +371,18 @@ function gOlive(x, y, h, r, full) {                         // olive: low, wide,
     A.forEach((a) => { cl += cloud(a[0] - cw * 0.03, a[1] - hh * 0.05, cw * a[2] * 0.82, hh * a[3] * 0.74, a[4], r, 0.4); });
     return { tr, cb, cl, cx: x, cy: y - hh * 0.68, rx: cw / 2, ry: hh * 0.34, top: y - hh * 1.02 };
 }
-function gSapling(x, y, h, r) {
-    const lean = (r() - 0.5) * 0.2 * h, tw = max(1, h * 0.05), tx = x + lean, ty = y - h * 0.72;
-    return { tr: limb(x, y, tx, ty, tw * 1.25, tw * 0.6, lean * 0.3),
-        cb: cloud(tx, ty - h * 0.06, h * 0.2, h * 0.22, 5, r, 0.4) + leaf(x + lean * 0.5, y - h * 0.4, x + lean * 0.5 - h * 0.2, y - h * 0.55, h * 0.07) + leaf(x + lean * 0.6, y - h * 0.5, x + lean * 0.6 + h * 0.2, y - h * 0.66, -h * 0.07),
-        cl: dome(tx - h * 0.02, ty - h * 0.08, h * 0.25, h * 0.17, 2, r, -h * 0.03), cx: tx, cy: ty - h * 0.06, rx: h * 0.22, ry: h * 0.24, top: y - h };
+function gSapling(x, y, h, r) {                              // a whip of a tree: a bent stem and a few sprays of leaves
+    const lean = (r() - 0.5) * 0.26 * h, tw = max(1, h * 0.045), tx = x + lean, ty = y - h * 0.8, bend = (r() - 0.5) * h * 0.12;
+    const l = hypot(tx - x, ty - y) || 1, qx = (x + tx) / 2 - (ty - y) / l * bend, qy = (y + ty) / 2 + (tx - x) / l * bend;
+    const at = (t) => [(1 - t) * (1 - t) * x + 2 * t * (1 - t) * qx + t * t * tx, (1 - t) * (1 - t) * y + 2 * t * (1 - t) * qy + t * t * ty];
+    let cb = '', cl = '', sd = r() < 0.5 ? -1 : 1;
+    [0.4, 0.56, 0.72, 0.87].forEach((t, i) => {
+        const p = at(t), ll = h * (0.3 - i * 0.03) * (0.85 + r() * 0.3), d = leaf(p[0], p[1], p[0] + sd * ll, p[1] - ll * (0.42 + r() * 0.3), ll * 0.27);
+        if (i < 2) cb += d; else cl += d;
+        sd = -sd;
+    });
+    cl += leaf(tx, ty + h * 0.02, tx + lean * 0.25, y - h, h * 0.085);
+    return { tr: limb(x, y, tx, ty, tw * 1.3, tw * 0.6, bend), cb, cl, cx: tx, cy: y - h * 0.62, rx: h * 0.3, ry: h * 0.36, top: y - h };
 }
 function gSprout(x, y, h, r) {
     const tw = max(0.9, h * 0.11), b = (r() - 0.5) * h * 0.2;
@@ -391,17 +403,17 @@ function weekTree(wk, sl, U, seed) {
     if (!st) {                                               // a rest week leaves a small fern
         const g = max(5, 0.02 * U * sl.s + 3);
         const d = blade(x, y, g, -0.7, g * 0.3, g * 0.2) + blade(x, y, g * 1.15, -0.1, g * 0.3, -g * 0.1) + blade(x, y, g, 0.75, g * 0.3, -g * 0.2) + blade(x, y, g * 0.7, 1.25, g * 0.25, -g * 0.15);
-        return { key: wk.key, kind: 'fern', html: '<g><path class="foc-gt" d="' + d + '"/></g>', x, y, top: y - g, rx: g * 0.8, s: sl.s, stage: 0, h: g };
+        return { key: wk.key, kind: 'fern', html: '<g><path class="fo-c-gt" d="' + d + '"/></g>', x, y, top: y - g, rx: g * 0.8, s: sl.s, stage: 0, h: g };
     }
     const h = max(st === 1 ? 7 : st === 2 ? 13 : 0, hF * STAGE_H[st] * (st >= 3 && wk.full ? 1.08 : st >= 3 ? 0.96 : 1));
     const t = st === 1 ? gSprout(x, y, h, r) : st === 2 ? gSapling(x, y, h, r) : GROW[kind](x, y, h, r, st === 4 && !!wk.full);
     const tn = TONE[kind];
-    let html = '<g><path class="foc-tk' + b + '" d="' + t.tr + '"/>';
-    if (st === 1) html += '<path class="foc-sp' + b + '" d="' + t.cb + '"/>';
+    let html = '<g><path class="fo-c-tk' + b + '" d="' + t.tr + '"/>';
+    if (st === 1) html += '<path class="fo-c-sp' + b + '" d="' + t.cb + '"/>';
     else {
-        html += '<path class="fo-rim foc-rm" d="' + t.cb + '"/><path class="foc-' + (st === 2 ? tn[1] : tn[0]) + b + '" d="' + t.cb + '"/>';
-        if (t.cl) html += '<path class="foc-' + (st === 2 ? 'sp' : tn[1]) + b + '" d="' + t.cl + '"/>';
-        if (t.hi) html += '<path class="foc-' + tn[2] + b + '" d="' + t.hi + '"/>';
+        html += '<path class="fo-rim fo-c-rm" d="' + t.cb + '"/><path class="fo-c-' + (st === 2 ? tn[1] : tn[0]) + b + '" d="' + t.cb + '"/>';
+        if (t.cl) html += '<path class="fo-c-' + (st === 2 ? 'sp' : tn[1]) + b + '" d="' + t.cl + '"/>';
+        if (t.hi) html += '<path class="fo-c-' + tn[2] + b + '" d="' + t.hi + '"/>';
     }
     const bloom = wk.bloom | 0;
     if (bloom > 0) {                                         // blossoms: a pink disc with a pale one on top
@@ -412,14 +424,14 @@ function weekTree(wk, sl, U, seed) {
             const px = st === 1 ? t.cx : t.cx + cos(a) * t.rx * q, py = st === 1 ? t.top : t.cy + sin(a) * t.ry * q - t.ry * 0.12;
             dk += ell(px, py, rad * 1.2, rad * 1.2); dl += ell(px - rad * 0.2, py - rad * 0.22, rad * 0.62, rad * 0.62);
         }
-        html += '<path class="foc-bk" d="' + dk + '"/><path class="foc-bl" d="' + dl + '"/>';
+        html += '<path class="fo-c-bk" d="' + dk + '"/><path class="fo-c-bl" d="' + dl + '"/>';
     }
     return { key: wk.key, kind, html: html + '</g>', x, y, top: t.top, cx: t.cx, rx: t.rx, s: sl.s, stage: st, h };
 }
 
 /* ---------- the hero oak: ten growth stages ---------- */
 const OAKP = [null, null, null,                              // h, crown width, crown height, trunk width (x U), foliage clumps
-    [0.125, 0.09, 0.07, 0.009, 3], [0.2, 0.17, 0.125, 0.016, 5], [0.295, 0.3, 0.195, 0.03, 8], [0.365, 0.36, 0.25, 0.038, 10],
+    [0.125, 0.09, 0.07, 0.009, 3], [0.205, 0.19, 0.135, 0.017, 7], [0.3, 0.31, 0.215, 0.031, 10], [0.365, 0.37, 0.25, 0.038, 11],
     [0.425, 0.44, 0.295, 0.047, 12], [0.465, 0.51, 0.325, 0.058, 14], [0.5, 0.58, 0.35, 0.07, 17]];
 function heroOak(x, y, U, level, seed) {
     const pa = (cls, d) => '<path class="' + cls + '" d="' + d + '"/>';
@@ -427,16 +439,16 @@ function heroOak(x, y, U, level, seed) {
     let html = '';
     if (level <= 2) {
         const mw = U * (level === 0 ? 0.05 : 0.042), mh = U * 0.017, r = rngFor(seed, 'oak', level);
-        html += pa('foc-so', cap(x, y + mh * 0.2, mw, mh, mh * 0.25)) + pa('foc-tl fo-o4', cap(x - mw * 0.16, y - mh * 0.3, mw * 0.5, mh * 0.48, mh * 0.1));
+        html += pa('fo-c-so', cap(x, y + mh * 0.2, mw, mh, mh * 0.25)) + pa('fo-c-tl fo-o4', cap(x - mw * 0.16, y - mh * 0.3, mw * 0.5, mh * 0.48, mh * 0.1));
         let top = y - mh;
         if (level === 0) {                                   // freshly planted: a label stake and two pebbles
             const sx = x + mw * 0.62, sy = y - U * 0.004;
-            html += pa('foc-tl', limb(sx, sy, sx + U * 0.002, sy - U * 0.034, 1.7, 1.4, 0)) + pa('foc-rl', 'M' + P(sx - U * 0.008, sy - U * 0.036) + 'l' + P(U * 0.02, -U * 0.004) + 'l' + P(U * 0.002, U * 0.011) + 'l' + P(-U * 0.02, U * 0.004) + 'Z')
-                + pa('foc-rk', cap(x - mw * 1.25, y + mh * 0.3, U * 0.008, U * 0.006, 1) + cap(x - mw * 0.95, y + mh * 0.45, U * 0.005, U * 0.004, 0.6));
+            html += pa('fo-c-tl', limb(sx, sy, sx + U * 0.002, sy - U * 0.034, 1.7, 1.4, 0)) + pa('fo-c-rl', 'M' + P(sx - U * 0.008, sy - U * 0.036) + 'l' + P(U * 0.02, -U * 0.004) + 'l' + P(U * 0.002, U * 0.011) + 'l' + P(-U * 0.02, U * 0.004) + 'Z')
+                + pa('fo-c-rk', cap(x - mw * 1.25, y + mh * 0.3, U * 0.008, U * 0.006, 1) + cap(x - mw * 0.95, y + mh * 0.45, U * 0.005, U * 0.004, 0.6));
             top = sy - U * 0.04; perch.robin = [sx + U * 0.002, sy - U * 0.04];
         } else if (level === 1) {
             const hh = U * 0.036, t = gSprout(x, y - mh * 0.75, hh, r);
-            html += pa('foc-om0', t.tr) + pa('foc-sp0', t.cb); top = t.top;
+            html += pa('fo-c-om0', t.tr) + pa('fo-c-sp0', t.cb); top = t.top;
         } else {
             const hh = U * 0.078, by = y - mh * 0.75, bend = U * 0.006;
             let lv = '', lo = '';
@@ -446,7 +458,7 @@ function heroOak(x, y, U, level, seed) {
                 if (i < 2) lo += d; else lv += d;
             }
             lv += leaf(x, by - hh * 0.92, x + U * 0.004, by - hh * 1.3, U * 0.008);
-            html += pa('foc-om0', limb(x, by, x, by - hh, 2, 1.1, bend) + lo) + pa('foc-sp0', lv); top = by - hh * 1.3;
+            html += pa('fo-c-om0', limb(x, by, x, by - hh, 2, 1.1, bend) + lo) + pa('fo-c-sp0', lv); top = by - hh * 1.3;
         }
         perch.ground = [x + mw + U * 0.03, y + mh * 0.2];
         return { html, shadow: ell(x, y + mh * 0.5, mw * 1.25, mh * 0.5), x, y, top, rx: mw, perch, level };
@@ -455,49 +467,53 @@ function heroOak(x, y, U, level, seed) {
     const rr = rngFor(seed, 'oak');
     const lean = (rr() - 0.5) * 0.05 * U * (level / 9), clear = h - ch, yb = y - clear, cx = x + lean, cyc = yb - ch * 0.5;
     const bw = tw * (level >= 6 ? 1.05 : 0.8), xf = x + lean * 0.4, yf = yb + clear * 0.2;
+    if (level >= 4) html += pa('fo-c-od0', cloud(cx, cyc + ch * 0.04, cw * (level >= 7 ? 0.31 : 0.28), ch * 0.27, 8, rr, 0.4));   // the shadowed heart of the crown
     /* trunk with a flared foot, three boughs into the canopy */
     let tr = 'M' + P(x - bw, y + 1) + 'Q' + P(x - tw * 0.56, y - clear * 0.1) + ' ' + P(x - tw * 0.5 + lean * 0.15, y - clear * 0.45)
         + 'L' + P(xf - tw * 0.46, yf) + 'L' + P(xf + tw * 0.46, yf) + 'L' + P(x + tw * 0.5 + lean * 0.15, y - clear * 0.45)
         + 'Q' + P(x + tw * 0.56, y - clear * 0.1) + ' ' + P(x + bw, y + 1) + 'Z'
-        + limb(xf - tw * 0.15, yf + tw * 0.25, cx - cw * 0.3, yb - ch * 0.28, tw * 0.62, tw * 0.22, -ch * 0.06)
-        + limb(xf + tw * 0.15, yf + tw * 0.25, cx + cw * 0.3, yb - ch * 0.32, tw * 0.6, tw * 0.2, ch * 0.06)
+        + limb(xf - tw * 0.15, yf + tw * 0.25, cx - cw * 0.31, yb - ch * 0.24, tw * 0.62, tw * 0.2, -ch * 0.07)
+        + limb(xf + tw * 0.15, yf + tw * 0.25, cx + cw * 0.31, yb - ch * 0.26, tw * 0.6, tw * 0.2, ch * 0.07)
         + limb(xf, yf + tw * 0.25, cx + cw * 0.02, yb - ch * 0.6, tw * 0.7, tw * 0.22, 0);
+    if (level >= 7) tr += limb(xf - tw * 0.1, yf + tw * 0.2, cx - cw * 0.16, yb - ch * 0.42, tw * 0.5, tw * 0.18, -ch * 0.03) + limb(xf + tw * 0.1, yf + tw * 0.2, cx + cw * 0.17, yb - ch * 0.45, tw * 0.5, tw * 0.18, ch * 0.03);
     if (level >= 6) {                                        // roots
         tr += 'M' + P(x - bw * 1.75, y + 1) + 'Q' + P(x - bw * 0.95, y - clear * 0.02) + ' ' + P(x - tw * 0.48, y - clear * 0.17) + 'L' + P(x - tw * 0.1, y + 1) + 'Z'
             + 'M' + P(x + tw * 0.1, y + 1) + 'L' + P(x + tw * 0.48, y - clear * 0.14) + 'Q' + P(x + bw * 0.9, y - clear * 0.02) + ' ' + P(x + bw * 1.6, y + 1) + 'Z';
     }
-    let cb = ell(cx, cyc - ch * 0.08, cw * 0.3, ch * 0.3), cm = '', cl = '', pk = '';
+    /* canopy: tiers of foliage cushions stacked from the crown down, every tier overlapping the one
+       above it. A cushion is a lit dome over a shadowed belly: depth comes from overlaps and bellies,
+       never from an outline. Tiers drift sideways a little so the crown is not symmetrical. */
+    const T = level <= 3 ? 2 : level <= 6 ? 3 : 4, TW = T === 2 ? [0.6, 1] : T === 3 ? [0.52, 0.9, 1] : [0.42, 0.76, 0.97, 1];
+    const sumW = TW.reduce((a, b) => a + b, 0), sp = ch * 0.62 / (T - 1), heavy = rr() < 0.5 ? -1 : 1;
+    let rim = '', tiers = '', mi = 0;
+    for (let j = 0; j < T; j++) {
+        const cnt = max(j === 0 ? 1 : 2, Math.round(n * TW[j] / sumW)), ty = cyc - ch * 0.28 + j * sp, last = j === T - 1 && T > 2;
+        const drift = (j === 0 ? -heavy * 0.05 : j === T - 1 ? heavy * 0.035 : (rr() - 0.5) * 0.05) * cw, tilt = (T === 2 ? heavy * 0.3 : (rr() - 0.5) * 0.3) * sp;
+        let bd = '', ld = '', hd = '';
+        for (let i = 0; i < cnt; i++, mi++) {
+            const rj = rngFor(seed, 'oakc', mi), u = cnt === 1 ? 0 : (i / (cnt - 1)) * 2 - 1;
+            if (last && abs(u) < 0.2) continue;              // the lowest tier parts over the trunk: the boughs show
+            const big = 0.84 + rj() * 0.36, rx = max(cw * 0.1, TW[j] * cw / cnt * 0.68) * big, ry = max(rx * 0.56, sp * 0.9) * (0.92 + rj() * 0.2);
+            const px = cx + drift + u * (TW[j] * cw / 2 - rx * 0.8) + (rj() - 0.5) * cw * 0.05, py = ty + (rj() - 0.5) * ch * 0.08 + abs(u) * sp * 0.3 + u * tilt;
+            const by = py + ry * 0.34;
+            bd += leaf(px - rx * 0.9, by - ry * 0.04, px + rx * 0.9, by - ry * 0.04, ry * 0.7);
+            ld += dome(px, by, rx * 2, ry * 1.32, 4 + (rj() < 0.5 ? 1 : 0), rj, ry * 0.04);
+            if (!last || rj() < 0.5) hd += dome(px - rx * 0.2, by - ry * 0.5, rx * 1.02, ry * 0.62, 3, rj, -ry * 0.1);
+        }
+        rim += ld; tiers += pa('fo-c-od0', bd) + pa('fo-c-om0', ld) + pa('fo-c-ol0', hd);
+    }
     if (level >= 5) {                                        // one low bare bough: character, and a perch
         const sx = x + tw * 0.38, sy = y - clear * 0.7, ex = x + cw * 0.36, ey = yb + clear * 0.04, bend = clear * 0.08;
         tr += limb(sx, sy, ex, ey, tw * 0.36, tw * 0.13, bend);
-        cb += cloud(ex + cw * 0.025, ey - ch * 0.035, cw * 0.075, ch * 0.085, 5, rr, 0.42);
-        cm += cloud(ex + cw * 0.018, ey - ch * 0.05, cw * 0.06, ch * 0.062, 5, rr, 0.42);
+        const tb = dome(ex + cw * 0.02, ey + ch * 0.01, cw * 0.15, ch * 0.13, 3, rr, ch * 0.004);
+        rim += tb; tiers += pa('fo-c-om0', tb);
         const l = hypot(ex - sx, ey - sy) || 1, nx = -(ey - sy) / l, ny = (ex - sx) / l;
         perch.branch = [(sx + ex) / 2 + nx * bend * 0.5 - cw * 0.02, (sy + ey) / 2 + ny * bend * 0.5 - tw * 0.13];
     }
-    /* canopy: a ring of clumps over the dome plus a few inside. Shading treats it as one mass:
-       the mid tone is every clump nudged towards the light, the highlight only crowns the top */
-    const ring = n <= 3 ? n : Math.round(n * 0.62), rc = cw * 0.5 * (n <= 3 ? 0.6 : 0.95 / Math.sqrt(n) + 0.08);
-    for (let i = 0; i < n; i++) {
-        const rj = rngFor(seed, 'oakc', i);
-        let px, py, kk = 0.82 + rj() * 0.42;
-        if (i < ring) {
-            const a = (lerp(208, -28, ring === 1 ? 0.5 : i / (ring - 1)) + (rj() - 0.5) * 80 / ring) * PI / 180;
-            px = cx + cos(a) * (cw / 2 - rc * 0.8); py = cyc - sin(a) * (ch / 2 - rc * 0.62);
-        } else {
-            const m = n - ring, u = m === 1 ? 0.5 : (i - ring) / (m - 1);
-            px = cx + (u - 0.5) * cw * 0.5 + (rj() - 0.5) * rc * 0.5; py = cyc - ch * (0.02 + (rj() - 0.5) * 0.22); kk *= 1.06;
-        }
-        const rx = rc * kk, ry = rx * 0.8;
-        cb += cloud(px, py, rx, ry, 6, rj, 0.4);
-        cm += cloud(px - rx * 0.1, py - ry * 0.22, rx * 0.9, ry * 0.86, 6, rj, 0.4);
-        if (py < cyc + ch * 0.02) cl += cloud(px - rx * 0.2, py - ry * 0.42, rx * 0.6, ry * 0.5, 5, rj, 0.4);
-        if (i % 2 === 0 && py < cyc + ch * 0.2) pk += leaf(px - rx * 0.55, py + ry * 0.62, px + rx * 0.5, py + ry * 0.7, ry * 0.2);
-    }
-    html += pa('foc-tk0', tr) + pa('foc-tl fo-o4', limb(x - tw * 0.26 + lean * 0.1, y - clear * 0.03, xf - tw * 0.25, yf, tw * 0.3, tw * 0.2, 0));
-    if (level >= 8) html += pa('foc-an', ell(x + tw * 0.06, y - clear * 0.4, tw * 0.15, tw * 0.25));
-    if (level === 3) html += pa('foc-tl', limb(x + tw * 2.4, y, x + tw * 2.4, y - h * 0.52, 1.6, 1.3, 0) + limb(x, y - h * 0.4, x + tw * 2.4, y - h * 0.44, 0.9, 0.9, 0));
-    html += pa('fo-rim fo-rim2 foc-rm', cb) + pa('foc-od0', cb) + pa('foc-om0', cm) + pa('foc-od0 fo-o6', pk) + pa('foc-ol0', cl);
+    html += pa('fo-c-tk0', tr) + pa('fo-c-tl fo-o4', limb(x - tw * 0.26 + lean * 0.1, y - clear * 0.03, xf - tw * 0.25, yf, tw * 0.3, tw * 0.2, 0));
+    if (level >= 8) html += pa('fo-c-an', ell(x + tw * 0.06, y - clear * 0.4, tw * 0.15, tw * 0.25));
+    if (level === 3) html += pa('fo-c-tl', limb(x + tw * 2.4, y, x + tw * 2.4, y - h * 0.52, 1.6, 1.3, 0) + limb(x, y - h * 0.4, x + tw * 2.4, y - h * 0.44, 0.9, 0.9, 0));
+    html += pa('fo-rim fo-rim2 fo-c-rm', rim) + tiers;
     perch.trunk = [x - tw * 0.5 + lean * 0.1, y - clear * 0.5, tw];
     perch.ground = [x + bw + U * 0.022, y + 1];
     return { html, shadow: ell(x + cw * 0.03, y + 1.5, cw * 0.44, max(2, cw * 0.06)), x, y, top: y - h, cx, rx: cw / 2, perch, level, tw };
@@ -550,7 +566,7 @@ const FAUNA = (() => {
             d: E(-5, -18, 27, 13, -2) + E(-23, -16, 12, 13) + E(12, -18, 12, 12) + L(16, -19, 41, -10, 16, 5, -2) + E(17, -27.5, 3.2, 3.2)
                 + L(-21, -8, -22, 0, 8, 6, 0) + L(-10, -7, -9, 0, 8, 6, 0) + L(8, -8, 9, 0, 8, 6, 0) + L(16, -8, 18, 0, 7.5, 6, 0) + L(-31, -18, -42, -12, 7, 3, 1),
             acc: [['al', L(20, -22.5, 40, -12, 4.5, 2.2, -1.5) + L(19, -14.5, 38, -8.5, 3.5, 1.8, 1)]] },
-        eagle: { h: 104, tone: 'an', size: 0.11,
+        eagle: { h: 104, tone: 'an', size: 0.086,
             d: 'M0 -9.5Q3 -9 2.5 -4Q16 -11 40 -9L52 -4L45 -3.5L50 0L42 -0.5L45 3Q28 0 12 3L5 6L4 13L0 11L-4 13L-5 6L-12 3Q-28 0 -45 3L-42 -0.5L-50 0L-45 -3.5L-52 -4L-40 -9Q-16 -11 -2.5 -4Q-3 -9 0 -9.5Z',
             acc: [] }
     };
@@ -572,14 +588,42 @@ function pickAnimals(list, part, seed, turn, level) {
 }
 function animalMarkup(nm, x, y, U, flip, scale) {
     const f = FAUNA[nm], s = f.size * U / f.h * (scale || 1);
-    let h = '<g class="fo-an" transform="translate(' + P(x, y) + ') scale(' + (flip ? -1 : 1) * Math.round(s * 1000) / 1000 + ' ' + Math.round(s * 1000) / 1000 + ')"><path class="foc-' + f.tone + '" d="' + f.d + '"/>';
-    f.acc.forEach((a) => { h += '<path class="foc-' + a[0] + '" d="' + a[1] + '"/>'; });
+    let h = '<g class="fo-an" transform="translate(' + P(x, y) + ') scale(' + (flip ? -1 : 1) * Math.round(s * 1000) / 1000 + ' ' + Math.round(s * 1000) / 1000 + ')"><path class="fo-c-' + f.tone + '" d="' + f.d + '"/>';
+    f.acc.forEach((a) => { h += '<path class="fo-c-' + a[0] + '" d="' + a[1] + '"/>'; });
     return { html: h + '</g>', w: 100 * s, h: f.h * s };
 }
 
+/* one animal as a standalone inline <svg> for badges and lists outside the scene.
+   animalIcon: a silhouette in currentColor, its light markings cut out. animalSvg: in the day colours. */
+const ABOX = { robin: [-23, -28, 46, 30], squirrel: [-31, -61, 49, 64], hedgehog: [-41, -39, 83, 43], fox: [-57, -80, 89, 82], deer: [-45, -119, 96, 121],
+    owl: [-14, -50, 28, 53], hare: [-27, -84, 47, 87], woodpecker: [-10, -49, 33, 57], badger: [-45, -33, 89, 36], eagle: [-54, -11, 108, 27] };
+let ICON_ID = 0;
+function animalHead(nm, size) {
+    const b = ABOX[nm] || [-56, -FAUNA[nm].h - 6, 112, FAUNA[nm].h + 22], px = Math.round(+size) || 24;
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="fo-animal" viewBox="' + b.join(' ') + '" width="' + px + '" height="' + px + '" aria-hidden="true" focusable="false">';
+}
+function animalIcon(nm, size) {
+    const f = FAUNA[nm];
+    if (!f) return '';
+    const b = ABOX[nm], id = 'fo-ic' + (++ICON_ID);
+    let cut = '', ink = '';
+    f.acc.forEach((a) => { if (a[0] === 'an') ink += a[1]; else cut += '<path fill="' + (a[0] === 'al' && nm !== 'hedgehog' ? '#000' : '#6a6a6a') + '" d="' + a[1] + '"/>'; });
+    if (!cut) return animalHead(nm, size) + '<path fill="currentColor" d="' + f.d + '"/></svg>';
+    return animalHead(nm, size) + '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '"><rect x="' + b[0] + '" y="' + b[1] + '" width="' + b[2] + '" height="' + b[3] + '" fill="#fff"/>' + cut + '</mask>'
+        + '<path fill="currentColor" mask="url(#' + id + ')" d="' + f.d + '"/>' + (ink ? '<path fill="currentColor" d="' + ink + '"/>' : '') + '</svg>';
+}
+function animalSvg(nm, size, tones) {
+    const f = FAUNA[nm];
+    if (!f) return '';
+    const d = KEYS.day, t = Object.assign({ an: d.an, aw: d.aw, ar: d.ar, al: d.al }, tones || {});
+    let h = animalHead(nm, size) + '<path fill="' + t[f.tone] + '" d="' + f.d + '"/>';
+    f.acc.forEach((a) => { h += '<path fill="' + t[a[0]] + '" d="' + a[1] + '"/>'; });
+    return h + '</svg>';
+}
+
 /* ---------- composition (fractions of the scene) ----------
-   The grove stands in perspective lanes that run to a vanishing point where the path enters the
-   forest: the newest week is nearest, older weeks recede and shrink along the lanes. */
+   The grove stands in staggered rows on the ground plane, which runs to a vanishing point where the
+   path enters the forest: the newest week is nearest, older weeks recede and shrink row by row. */
 const XV = 0.6, YV = 0.625, YF = 0.85;       // vanishing point, and the y of the front row
 const OAK_X = 0.38, OAK_S = 0.64;            // the hero oak: left of centre, in the middle distance
 const GY = 0.655;                            // back edge of the clearing
@@ -598,7 +642,7 @@ function groveSlots(seed) {
 }
 /* the path: centre and half width (fractions of the width) at depth t: 0 where it enters the forest, 1 at the bottom edge */
 const pathC = (t) => 0.6 - 0.1 * t + 0.05 * sin(TAU * t);
-const pathW = (t) => 0.006 + 0.105 * pow(t, 1.7);
+const pathW = (t) => 0.006 + 0.082 * pow(t, 1.6);
 function moonD(R, lit) {
     const rx = n1(R * abs(1 - 2 * lit));
     return 'M0 ' + n1(-R) + 'A' + n1(R) + ' ' + n1(R) + ' 0 0 1 0 ' + n1(R) + 'A' + rx + ' ' + n1(R) + ' 0 0 ' + (lit > 0.5 ? 1 : 0) + ' 0 ' + n1(-R) + 'Z';
@@ -628,7 +672,7 @@ function buildScene(W, H, o, uid, sky) {
     const U = min(H, W * 1.3), k = U / 490, seed = o.seed;
     const nodes = [], hits = [];
     const id = (n) => 'fo' + uid + n;
-    const stops = (st) => st.map((s) => '<stop offset="' + s[0] + '" class="fos-' + s[1] + '"' + (s[2] != null ? ' stop-opacity="' + s[2] + '"' : '') + '/>').join('');
+    const stops = (st) => st.map((s) => '<stop offset="' + s[0] + '" class="fo-s-' + s[1] + '"' + (s[2] != null ? ' stop-opacity="' + s[2] + '"' : '') + '/>').join('');
     const lg = (n, y1, y2, st) => '<linearGradient id="' + id(n) + '" gradientUnits="userSpaceOnUse" x1="0" y1="' + n1(y1) + '" x2="0" y2="' + n1(y2) + '">' + stops(st) + '</linearGradient>';
     const rg = (n, st) => '<radialGradient id="' + id(n) + '">' + stops(st) + '</radialGradient>';
     const url = (n) => 'fill="url(#' + id(n) + ')"';
@@ -650,7 +694,7 @@ function buildScene(W, H, o, uid, sky) {
     /* --- sky bodies: where the sun and the moon stand for a given sky state --- */
     const place = (bx, by) => {
         const x = W * (0.1 + 0.8 * clamp(bx, -0.15, 1.15)), yh = skyline(clamp(x, 0, W));
-        return [x, yh - (by >= 0 ? pow(by, 0.75) : by * 1.6) * (yh - H * 0.075)];
+        return [x, yh - (by >= 0 ? pow(by, 0.75) : by * 1.6) * max(H * 0.1, yh - H * o.headroom)];
     };
     function skyAttrs(sk) {
         const sun = place(sk.sunX, sk.sunY), moon = place(sk.moonX, sk.moonY);
@@ -682,11 +726,11 @@ function buildScene(W, H, o, uid, sky) {
             cd += leaf(cx - w / 2, cy, cx + w / 2, cy, hh) + leaf(cx - w * 0.3, cy - hh * 0.95, cx + w * 0.28, cy - hh * 0.95, hh * 0.9) + leaf(cx - w * 0.04, cy + hh * 1.15, cx + w * 0.44, cy + hh * 1.15, hh * 0.6);
             ce += leaf(cx - w * 0.4, cy + hh * 0.55, cx + w * 0.34, cy + hh * 0.55, hh * 0.4);
         }
-        s += '<g class="fo-cloud">' + pa('foc-c1', cd) + pa('foc-c2', ce) + '</g>' + pa('fo-stars foc-st', sd)
-            + '<g class="fo-moon" transform="' + a.mt + '"><circle r="' + n1(U * 0.13) + '" ' + url('mg') + '/><circle class="foc-mo" opacity=".07" r="' + n1(U * 0.027) + '"/><path class="fo-moonlit foc-mo" transform="' + a.mr + '" d="' + a.md + '"/></g>'
-            + '<circle class="fo-sun foc-su" cx="' + a.sx + '" cy="' + a.sy + '" r="' + a.sr + '"/>';
+        s += '<g class="fo-cloud">' + pa('fo-c-c1', cd) + pa('fo-c-c2', ce) + '</g>' + pa('fo-stars fo-c-st', sd)
+            + '<g class="fo-moon" transform="' + a.mt + '"><circle r="' + n1(U * 0.13) + '" ' + url('mg') + '/><circle class="fo-c-mo" opacity=".07" r="' + n1(U * 0.027) + '"/><path class="fo-moonlit fo-c-mo" transform="' + a.mr + '" d="' + a.md + '"/></g>'
+            + '<circle class="fo-sun fo-c-su" cx="' + a.sx + '" cy="' + a.sy + '" r="' + a.sr + '"/>';
         nodes.push({ cls: 'fo-l fo-sky', box: [0, 0, W, H * 0.66], html: s });
-        nodes.push({ cls: 'fo-tws', kids: tw.map((t, i) => ({ cls: 'fo-tw', box: [t[0] - 3, t[1] - 3, 6, 6], style: 'animation-duration:' + (3.2 + i * 0.9) + 's;animation-delay:-' + (i * 1.7) + 's', html: '<path class="foc-st" d="' + dot(t[0], t[1], t[2]) + '"/>' })) });
+        nodes.push({ cls: 'fo-tws', kids: tw.map((t, i) => ({ cls: 'fo-tw', box: [t[0] - 3, t[1] - 3, 6, 6], style: 'animation-duration:' + (3.2 + i * 0.9) + 's;animation-delay:-' + (i * 1.7) + 's', html: '<path class="fo-c-st" d="' + dot(t[0], t[1], t[2]) + '"/>' })) });
     })();
 
     /* --- far ridges: a tree-line texture on top, each fading into mist at its foot --- */
@@ -716,7 +760,7 @@ function buildScene(W, H, o, uid, sky) {
         for (let i = 0; i < 4; i++) {
             const x = bx + (i * 15 + r() * 8) * k, y = by + (r() - 0.5) * 22 * k - i * 3 * k, s = (0.75 + r() * 0.45) * k;
             const d = 'M' + P(x - 5 * s, y - 1 * s) + 'Q' + P(x - 2.4 * s, y - 3.6 * s) + ' ' + P(x, y) + 'Q' + P(x + 2.4 * s, y - 3.6 * s) + ' ' + P(x + 5 * s, y - 1 * s) + 'Q' + P(x + 2.4 * s, y - 2 * s) + ' ' + P(x, y + 1.3 * s) + 'Q' + P(x - 2.4 * s, y - 2 * s) + ' ' + P(x - 5 * s, y - 1 * s) + 'Z';
-            kids.push({ cls: 'fo-bird', box: [x - 6 * s, y - 5 * s, 12 * s, 8 * s], style: 'animation-delay:-' + n1(r() * 0.6) + 's', html: '<path class="foc-bi" d="' + d + '"/>' });
+            kids.push({ cls: 'fo-bird', box: [x - 6 * s, y - 5 * s, 12 * s, 8 * s], style: 'animation-delay:-' + n1(r() * 0.6) + 's', html: '<path class="fo-c-bi" d="' + d + '"/>' });
         }
         nodes.push({ cls: 'fo-flock', box: [bx - 8 * k, by - 22 * k, 76 * k, 40 * k], style: '--x0:' + n1(-bx - 80 * k) + 'px;--x1:' + n1(W - bx + 30 * k) + 'px;--y1:' + n1(-H * 0.05) + 'px', kids });
     })();
@@ -754,7 +798,7 @@ function buildScene(W, H, o, uid, sky) {
         const m1 = row('m1', (x) => gy(x) - H * 0.036, 0.04 * U, 0.068 * U, 9 * k, 0.02 * U, null, H * 0.69);
         const m2 = row('m2', (x) => gy(x) - H * 0.004, 0.06 * U, 0.105 * U, (21 - 6 * dens) * k, 0.016 * U, (xf) => Math.exp(-pow((xf - XV) / 0.04, 2)), H * 0.69);
         const s = '<defs>' + lg('m1', H * 0.55, H * 0.64, [[0, 'm1'], [1, 'h4']]) + lg('m2', H * 0.55, H * 0.67, [[0, 'm2'], [0.55, 'm2'], [1, 'h5']]) + '</defs>'
-            + '<path ' + url('m1') + ' d="' + m1.d + '"/>' + pa('fo-rim foc-rm', m2.d) + '<path ' + url('m2') + ' d="' + m2.d + '"/>' + pa('foc-mh fo-o6', m2.l);
+            + '<path ' + url('m1') + ' d="' + m1.d + '"/>' + pa('fo-rim fo-c-rm', m2.d) + '<path ' + url('m2') + ' d="' + m2.d + '"/>' + pa('fo-c-mh fo-o6', m2.l);
         nodes.push({ cls: 'fo-l fo-mid', box: [0, H * 0.49, W, H * 0.2], html: s });
     })();
     mist('fo-mist-b', 'mb', H * 0.648, H * 0.075, 3);
@@ -792,17 +836,26 @@ function buildScene(W, H, o, uid, sky) {
             for (let i = 0; i <= 8; i++) { const td = pow(i / 8, 1.3) * 1.03, c = pathC(min(td, 1)), hw = pathW(td) * wide + (wide > 1 ? 0.004 : 0), y = H * (GY + (1 - GY) * td) - 1; lp.push([W * (c - hw), y]); rp.push([W * (c + hw), y]); }
             return smooth(lp.concat(rp.reverse()), 0.16);
         };
-        s += pa('foc-pa fo-o3', edge(1.45)) + '<path ' + url('pg') + ' d="' + edge(1) + '"/>';
+        s += pa('fo-c-pa fo-o3', edge(1.45)) + '<path ' + url('pg') + ' d="' + edge(1) + '"/>';
         let tuft = '', flo = '';
         for (let i = 0; i < 40; i++) {                       // grass tufts and small flowers, larger towards the viewer
             const td = pow(r(), 0.8), x = r() * W, y = H * (GY + (1 - GY) * td) + 2, sc = lerp(0.35, 1.2, td) * k, a = r();
             if (abs(x - pathC(td) * W) < pathW(td) * W + 5 * k || td > 0.86) continue;
-            if (i % 3 === 0) flo += dot(x, y - 3 * sc, (0.8 + a * 0.7) * max(0.75, sc)) + dot(x + 4 * sc, y - 1.2 * sc, (0.7 + a * 0.5) * max(0.7, sc));
-            else tuft += blade(x, y, (5 + a * 4) * sc, -0.5, 1.8 * sc, 1.2 * sc) + blade(x + sc, y, (6.5 + a * 4) * sc, 0.05, 1.8 * sc, -0.6 * sc) + blade(x + 2 * sc, y, (4.5 + a * 3) * sc, 0.6, 1.8 * sc, -1.2 * sc);
+            if (i % 3 === 0) continue;
+            tuft += blade(x, y, (5 + a * 4) * sc, -0.5, 1.8 * sc, 1.2 * sc) + blade(x + sc, y, (6.5 + a * 4) * sc, 0.05, 1.8 * sc, -0.6 * sc) + blade(x + 2 * sc, y, (4.5 + a * 3) * sc, 0.6, 1.8 * sc, -1.2 * sc);
         }
-        s += pa('foc-gt fo-o6', tuft) + pa('foc-fw', flo)
-            + pa('foc-rk', cap(rock[0], rock[1], rock[2], rock[2] * 0.82, rock[2] * 0.16) + cap(rock[0] + rock[2] * 1.25, rock[1] + rock[2] * 0.15, rock[2] * 0.5, rock[2] * 0.4, rock[2] * 0.1))
-            + pa('foc-rl fo-o6', cap(rock[0] - rock[2] * 0.2, rock[1] - rock[2] * 0.32, rock[2] * 0.62, rock[2] * 0.46, rock[2] * 0.14));
+        let fl2 = '';
+        [[0.1, 0.3], [0.88, 0.4], [0.27, 0.6], [0.76, 0.68], [0.93, 0.14], [0.47, 0.2]].forEach((dv, j) => {   // wild flowers grow in drifts
+            const td = dv[1] + (r() - 0.5) * 0.08, cx = (dv[0] + (r() - 0.5) * 0.06) * W, cy = H * (GY + (1 - GY) * td), sc = lerp(0.4, 1.15, td) * k, n = 6 + floor(r() * 4);
+            for (let i = 0; i < n; i++) {
+                const x = cx + (r() - 0.5) * 50 * sc, y = cy + (r() - 0.5) * 13 * sc, rad = (0.7 + r() * 0.5) * max(0.8, sc);
+                if (abs(x - pathC(td) * W) < pathW(td) * W + 4 * k) continue;
+                if ((i + j) % 3 === 0) fl2 += dot(x, y, rad); else flo += dot(x, y, rad);
+            }
+        });
+        s += pa('fo-c-gt fo-o6', tuft) + pa('fo-c-fw', flo) + pa('fo-c-bk', fl2)
+            + pa('fo-c-rk', cap(rock[0], rock[1], rock[2], rock[2] * 0.82, rock[2] * 0.16) + cap(rock[0] + rock[2] * 1.25, rock[1] + rock[2] * 0.15, rock[2] * 0.5, rock[2] * 0.4, rock[2] * 0.1))
+            + pa('fo-c-rl fo-o6', cap(rock[0] - rock[2] * 0.2, rock[1] - rock[2] * 0.32, rock[2] * 0.62, rock[2] * 0.46, rock[2] * 0.14));
         /* weeks beyond the grove: small trees at the edge of the forest */
         let ed = '', el = '';
         const older = wk.slice(MAX_GROVE);
@@ -813,15 +866,15 @@ function buildScene(W, H, o, uid, sky) {
             const t = kind === 'pine' ? sPine(sl.fx * W, sl.fy * H, h, rr) : kind === 'cypress' ? sCypress(sl.fx * W, sl.fy * H, h * 1.15, rr) : sRound(sl.fx * W, sl.fy * H, h * 0.9, rr);
             ed += t.d; el += t.l;
         }
-        s += pa('fo-shade foc-sh', shade);
+        s += pa('fo-shade fo-c-sh', shade);
         if (pool) s += '<ellipse class="fo-pool" cx="' + n1(pool[0]) + '" cy="' + n1(pool[1]) + '" rx="' + n1(pool[2]) + '" ry="' + n1(pool[2] * 0.3) + '" ' + url('po') + '/>';
-        s += pa('foc-ed', ed) + pa('foc-el', el);
+        s += pa('fo-c-ed', ed) + pa('fo-c-el', el);
         /* the grove, far to near; the nearest few become their own layers so they can sway */
         const order = items.filter((t) => !t.sway).concat([oak]).sort((a, b) => a.y - b.y);
         let top = H * 0.6;
         order.forEach((t) => { s += t === oak ? '<g class="fo-oak">' + oak.html + '</g>' : t.html.replace('<g>', '<g data-k="' + escAttr(t.key) + '">'); top = min(top, t.top - 10 * k); });
         /* dark banks in the bottom corners */
-        s += pa('foc-g3', 'M' + P(-4, H + 2) + 'L' + P(-4, H * 0.872) + 'Q' + P(W * 0.12, H * 0.864) + ' ' + P(W * 0.22, H * 0.928) + 'Q' + P(W * 0.29, H * 0.978) + ' ' + P(W * 0.345, H + 2) + 'Z'
+        s += pa('fo-c-g3', 'M' + P(-4, H + 2) + 'L' + P(-4, H * 0.872) + 'Q' + P(W * 0.12, H * 0.864) + ' ' + P(W * 0.22, H * 0.928) + 'Q' + P(W * 0.29, H * 0.978) + ' ' + P(W * 0.345, H + 2) + 'Z'
             + 'M' + P(W * 0.655, H + 2) + 'Q' + P(W * 0.72, H * 0.972) + ' ' + P(W * 0.8, H * 0.918) + 'Q' + P(W * 0.9, H * 0.852) + ' ' + P(W + 4, H * 0.862) + 'L' + P(W + 4, H + 2) + 'Z');
         top = max(0, top);
         nodes.push({ cls: 'fo-l fo-front', box: [0, top, W, H - top], html: s });
@@ -838,12 +891,21 @@ function buildScene(W, H, o, uid, sky) {
     (() => {
         const corner = (tag, sx, flip) => {
             const r = rngFor(seed, tag), m = flip ? -1 : 1, X = (f) => W * (flip ? 1 - f : f);
-            const stem = (f, len, ang) => { const x0 = X(f), y0 = H * 1.0, x1 = x0 + m * sin(ang) * len, y1 = y0 - cos(ang) * len; return limb(x0, y0, x1, y1, 2 * k, 1.1 * k, m * len * 0.06) + cap(x1, y1 + 1.2 * k, 5.2 * k, 2.6 * k, 0.5 * k) + cap(x1 - 6 * k, y1 + 3.4 * k, 3.4 * k, 1.8 * k, 0.4 * k) + cap(x1 + 6.4 * k, y1 + 3 * k, 3.6 * k, 1.9 * k, 0.4 * k); };
+            const stem = (f, len, ang) => {                  // an umbel on its rays
+                const x0 = X(f), y0 = H * 1.0, x1 = x0 + m * sin(ang) * len, y1 = y0 - cos(ang) * len, jx = lerp(x0, x1, 0.8), jy = lerp(y0, y1, 0.8);
+                return limb(x0, y0, x1, y1, 2 * k, 1.1 * k, m * len * 0.05) + cap(x1, y1 + 1 * k, 4.6 * k, 2.4 * k, 0.5 * k)
+                    + limb(jx, jy, x1 - 7 * k, y1 + 2.6 * k, 1.1 * k, 0.8 * k, 0) + cap(x1 - 7 * k, y1 + 3 * k, 3.2 * k, 1.7 * k, 0.4 * k)
+                    + limb(jx, jy, x1 + 7.4 * k, y1 + 2 * k, 1.1 * k, 0.8 * k, 0) + cap(x1 + 7.4 * k, y1 + 2.4 * k, 3.4 * k, 1.8 * k, 0.4 * k);
+            };
+            const ear = (f, len, ang) => {                   // a grass stalk bowing under its seed head
+                const x0 = X(f), y0 = H * 1.0, a = m * ang, x1 = x0 + sin(a) * len, y1 = y0 - cos(a) * len, hl = 11 * k;
+                return blade(x0, y0, len, a, 2.2 * k, m * 5 * k) + leaf(x1 - sin(a) * 1.5 * k, y1 + cos(a) * 1.5 * k, x1 + sin(a + m * 0.75) * hl, y1 - cos(a + m * 0.75) * hl, 2.3 * k);
+            };
             let back = cloud(X(0.03), H * 0.985, W * 0.115, H * 0.05, 7, r, 0.4) + cloud(X(0.18), H * 1.005, W * 0.09, H * 0.036, 6, r, 0.4);
             for (let i = 0; i < 6; i++) back += blade(X(0.0 + i * 0.045 + r() * 0.02), H * 0.99, U * (0.07 + r() * 0.06), m * (-0.35 + r() * 1.1), 3.4 * k, m * (r() - 0.25) * 7 * k);
-            let front = cloud(X(-0.01), H * 1.005, W * 0.09, H * 0.042, 6, r, 0.4) + cloud(X(0.11), H * 1.012, W * 0.07, H * 0.028, 5, r, 0.4) + stem(0.05, U * (0.12 + r() * 0.03), -0.06 + r() * 0.16) + stem(0.2, U * (0.085 + r() * 0.025), 0.2 + r() * 0.2);
+            let front = cloud(X(-0.01), H * 1.005, W * 0.09, H * 0.042, 6, r, 0.4) + cloud(X(0.11), H * 1.012, W * 0.07, H * 0.028, 5, r, 0.4) + stem(0.06, U * (0.115 + r() * 0.03), -0.04 + r() * 0.14) + ear(0.19, U * (0.1 + r() * 0.03), 0.25 + r() * 0.2) + ear(0.125, U * (0.13 + r() * 0.03), 0.08 + r() * 0.15) + ear(0.25, U * (0.07 + r() * 0.02), 0.5 + r() * 0.2);
             for (let i = 0; i < 8; i++) front += blade(X(-0.01 + i * 0.036 + r() * 0.02), H * 1.004, U * (0.045 + r() * 0.06), m * (-0.55 + r() * 1.25), 3 * k, m * (r() - 0.3) * 6 * k);
-            nodes.push({ cls: 'fo-fern ' + (flip ? 'fo-fern-r' : 'fo-fern-l'), box: [flip ? W * 0.58 : -W * 0.03, H * 0.74, W * 0.45, H * 0.27], html: pa('foc-f2', back) + pa('foc-f1', front) });
+            nodes.push({ cls: 'fo-fern ' + (flip ? 'fo-fern-r' : 'fo-fern-l'), box: [flip ? W * 0.58 : -W * 0.03, H * 0.74, W * 0.45, H * 0.27], html: pa('fo-c-f2', back) + pa('fo-c-f1', front) });
         };
         corner('fernL', 0, false); corner('fernR', 1, true);
     })();
@@ -855,14 +917,14 @@ function buildScene(W, H, o, uid, sky) {
             const x = W * (0.07 + r() * 0.86), y = H * (0.63 + r() * 0.27), q = 8 * k, v = () => n1((r() - 0.5) * 34 * k) + 'px';
             kids.push({ cls: 'fo-ff', box: [x - q, y - q, q * 2, q * 2], style: '--ax:' + v() + ';--ay:' + v() + ';--bx:' + v() + ';--by:' + v() + ';--cx:' + v() + ';--cy:' + v() + ';animation-duration:' + n1(11 + r() * 9) + 's;animation-delay:-' + n1(r() * 12) + 's',
                 kids: [{ cls: 'fo-ffi', box: [x - q, y - q, q * 2, q * 2], style: 'animation-duration:' + n1(3.4 + r() * 3.2) + 's;animation-delay:-' + n1(r() * 5) + 's',
-                    html: '<circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(5.2 * k) + '" opacity=".13"/><circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(2.7 * k) + '" opacity=".3"/><circle class="foc-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(1.15 * k) + '"/>' }] });
+                    html: '<circle class="fo-c-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(5.2 * k) + '" opacity=".13"/><circle class="fo-c-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(2.7 * k) + '" opacity=".3"/><circle class="fo-c-ff" cx="' + n1(x) + '" cy="' + n1(y) + '" r="' + n1(1.15 * k) + '"/>' }] });
         }
         nodes.push({ cls: 'fo-ffs', kids });
         const lv = [];
         for (let i = 0; i < 2; i++) {
             const x = (oak.cx || oak.x) + (i ? 0.3 : -0.2) * (oak.rx || U * 0.1) + W * 0.02, y = oak.level >= 3 ? oak.top + (oak.y - oak.top) * 0.45 : H * 0.5, q = 5 * k;
             lv.push({ cls: 'fo-leaf', box: [x - q, y - q, q * 2, q * 2], style: '--lx:' + n1((i ? 46 : -38) * k) + 'px;--ly:' + n1(oak.y - y + 6 * k) + 'px;animation-duration:' + (13 + i * 5) + 's;animation-delay:-' + (i * 7) + 's',
-                html: '<path class="foc-ol0" d="' + leaf(x - 3.4 * k, y + 1 * k, x + 3.4 * k, y - 1 * k, 1.9 * k) + '"/>' });
+                html: '<path class="fo-c-ol0" d="' + leaf(x - 3.4 * k, y + 1 * k, x + 3.4 * k, y - 1 * k, 1.9 * k) + '"/>' });
         }
         nodes.push({ cls: 'fo-leaves', kids: lv });
         if (o.wildlife.indexOf('eagle') >= 0) {
@@ -933,7 +995,7 @@ function stillNode(nd, faunaNode) {
 function paletteCss(sc, pal, sky, U, season, shown) {
     const hx = pal.hex, a = pal.a, k = U / 490, r3 = (v) => Math.round(v * 1000) / 1000;
     let s = '';
-    Object.keys(hx).forEach((n) => { s += sc + ' .foc-' + n + '{fill:' + hx[n] + '}' + sc + ' .fos-' + n + '{stop-color:' + hx[n] + '}'; });
+    Object.keys(hx).forEach((n) => { s += sc + ' .fo-c-' + n + '{fill:' + hx[n] + '}' + sc + ' .fo-s-' + n + '{stop-color:' + hx[n] + '}'; });
     const night = sstep(2, -11, sky.alt), star = sstep(-3.5, -11, sky.alt), fire = sstep(-3, -9, sky.alt), bird = sstep(-1, 5, sky.alt);
     const lx = (clamp(night > 0.6 ? sky.moonX : sky.sunX, 0, 1) - 0.5) * 2;   // the rim light leans to the sun, or to the moon
     const rx = r3(lx * 1.7 * k), ry = r3(-(0.55 + 0.75 * (1 - abs(lx))) * k);
@@ -955,7 +1017,7 @@ function paletteCss(sc, pal, sky, U, season, shown) {
 const SEASONS = ['evergreen', 'spring', 'summer', 'autumn', 'winter'];
 let UID = 0;
 function normalise(p, prev) {
-    const o = prev || { seed: 1, level: 0, weeks: [], wildlife: [], season: 'evergreen', motion: null, sky: null, hour: null, onTap: null };
+    const o = prev || { seed: 1, level: 0, weeks: [], wildlife: [], season: 'evergreen', motion: null, sky: null, hour: null, onTap: null, headroom: 0.19 };
     if (!p) return o;
     if ('seed' in p) o.seed = p.seed == null ? 1 : p.seed;
     if ('level' in p) o.level = clamp(Math.round(+p.level || 0), 0, 9);
@@ -966,6 +1028,7 @@ function normalise(p, prev) {
     if ('sky' in p) o.sky = p.sky || null;
     if ('hour' in p) o.hour = p.hour;
     if ('onTap' in p) o.onTap = typeof p.onTap === 'function' ? p.onTap : null;
+    if ('headroom' in p) o.headroom = p.headroom == null || isNaN(p.headroom) ? 0.19 : clamp(+p.headroom, 0.04, 0.4);
     return o;
 }
 function mount(host, opts) {
@@ -978,6 +1041,7 @@ function mount(host, opts) {
     let elSun, elGlow, elHz, elMoon, elLit, elFauna;
 
     host.classList.add('fo-scene', scopeCls);
+    let sized = false;
     if (!host.getAttribute('role')) host.setAttribute('role', 'img');
     if (!host.getAttribute('aria-label')) host.setAttribute('aria-label', 'Your forest');
     host.textContent = '';
@@ -989,7 +1053,11 @@ function mount(host, opts) {
     const turn = () => (o.weeks.length ? o.weeks[o.weeks.length - 1].key : '') + '|' + part;
     const signature = () => o.seed + '|' + o.level + '|' + (o.wildlife.indexOf('eagle') >= 0 ? 1 : 0) + '|' + W + 'x' + H + '|' + o.weeks.map((w) => w.key + ':' + w.stage + (w.full ? 'f' : '') + w.bloom + (w.current ? 'c' : '')).join(',');
     function measure() {
-        W = Math.round(host.clientWidth) || 390; H = Math.round(host.clientHeight) || 490;
+        if (!sized && host.getClientRects().length) {        // first time on screen: a host the page has not sized gets the default height
+            sized = true;
+            if (host.clientHeight < 2) host.classList.add('fo-auto');
+        }
+        W = Math.round(host.clientWidth) || W || 390; H = Math.round(host.clientHeight) || H || 490;   // hidden or detached: keep the last size
     }
     function applyMotion() {
         const m = motion();
@@ -1067,16 +1135,17 @@ function mount(host, opts) {
         if (!scene || signature() !== sig) build();
         const t = scene.trees[key];
         if (!t || motion() !== 'full' || document.hidden) return Promise.resolve(!!t);
-        const old = from > 0 || true ? scene.treeAt(key, from) : null, k = scene.U / 490;
+        const old = scene.treeAt(key, from), k = scene.U / 490;
         const els = stage.querySelectorAll('[data-k]');
         for (let j = 0; j < els.length; j++) if (els[j].getAttribute('data-k') === key) { els[j].style.visibility = 'hidden'; els[j].setAttribute('data-fo-hid', '1'); }
         const half = max(t.rx, old ? old.rx : 0, 24 * k) * 1.5 + 12 * k, top = min(t.top, old ? old.top : t.y) - t.h * 0.2 - 12 * k;
         const box = [t.x - half, top, half * 2, t.y + 16 * k - top];
         const org = 'transform-origin:50% ' + n1((t.y - box[1]) / box[3] * 100) + '%';
-        const ring = '<ellipse class="foc-po" cx="' + n1(t.x) + '" cy="' + n1(t.y + 1) + '" rx="' + n1(half * 0.8) + '" ry="' + n1(half * 0.22) + '"/>';
+        const ring = '<ellipse class="fo-c-po" cx="' + n1(t.x) + '" cy="' + n1(t.y + 1) + '" rx="' + n1(half * 0.8) + '" ry="' + n1(half * 0.22) + '"/>';
         const g0 = clamp((old ? old.h : 0) / (t.h || 1), 0.08, 0.95);
         growEl = document.createElement('div');
         growEl.className = 'fo-g fo-grow';
+        growEl.style.cssText = 'left:0;top:0;width:100%;height:100%';
         growEl.innerHTML = liveNode({ cls: 'fo-grow-ring', box, style: org, html: ring }, W, H)
             + (old ? liveNode({ cls: 'fo-grow-old', box, style: org, html: old.html }, W, H) : '')
             + liveNode({ cls: 'fo-grow-new', box, style: org + ';--g0:' + n1(g0 * 100) / 100, html: t.html }, W, H);
@@ -1097,7 +1166,7 @@ function mount(host, opts) {
         for (let i = 0; i < sc.nodes.length; i++) body += stillNode(sc.nodes[i], fn);
         /* the rim offset is also written as an attribute: not every engine applies CSS transforms inside an SVG image */
         body = body.replace(/class="fo-rim fo-rim2 /g, 'transform="translate(' + n1(css.rim[0] * 1.9) + ' ' + n1(css.rim[1] * 1.9) + ')" class="fo-rim fo-rim2 ')
-            .replace(/class="fo-rim foc/g, 'transform="translate(' + css.rim[0] + ' ' + css.rim[1] + ')" class="fo-rim foc');
+            .replace(/class="fo-rim fo-c/g, 'transform="translate(' + css.rim[0] + ' ' + css.rim[1] + ')" class="fo-rim fo-c');
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" class="' + scopeCls + '" width="' + pw + '" height="' + ph + '" viewBox="0 0 ' + sc.W + ' ' + sc.H + '"><style>' + css.css + '</style>' + body + '</svg>';
         return new Promise((res, rej) => {
             const img = new Image();
@@ -1132,7 +1201,7 @@ function mount(host, opts) {
     function onVis() { applyMotion(); }
     function onResize() {
         clearTimeout(resizeT);
-        resizeT = setTimeout(() => { if (alive && host.clientWidth && host.clientHeight) update(); }, 140);
+        resizeT = setTimeout(() => { if (!alive) return; if (!sized) measure(); if (host.clientWidth && host.clientHeight) update(); }, 140);
     }
     host.addEventListener('click', onClick);
     document.addEventListener('visibilitychange', onVis);
@@ -1156,12 +1225,12 @@ function mount(host, opts) {
             if (ro) ro.disconnect(); else window.removeEventListener('resize', onResize);
             if (io) io.disconnect();
             host.textContent = '';
-            host.classList.remove('fo-scene', scopeCls, 'fo-m-full', 'fo-m-reduced', 'fo-m-off', 'fo-paused');
+            host.classList.remove('fo-scene', 'fo-auto', scopeCls, 'fo-m-full', 'fo-m-reduced', 'fo-m-off', 'fo-paused');
         }
     };
     measure(); build();
     return ctl;
 }
 
-return { mount, version: VERSION, species: SPECIES, animals: ANIMALS, oakStages: OAK_STAGES, skyFromHour: (h) => skyOf({ hour: h }) };
+return { mount, version: VERSION, species: SPECIES, animals: ANIMALS, oakStages: OAK_STAGES, skyFromHour: (h) => skyOf({ hour: h }), animal: animalIcon, animalSvg };
 })();

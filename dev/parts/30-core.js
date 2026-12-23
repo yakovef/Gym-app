@@ -2659,18 +2659,26 @@ const Ach = {
   list(){ return []; },
 };
 const BodyUI = { logWeight(){ UI.toast('Body module unavailable'); } };
-/* open the sessions of one calendar day (history module provides a day sheet) */
-const HistoryUI = { day(dateKey){ Router.go('history', {date: dateKey}); } };
+/* open the sessions of one calendar day (history module provides a day sheet); recap(key) opens the monthly
+   recap sheet for the month that holds that date key (history module) */
+const HistoryUI = { day(dateKey){ Router.go('history', {date: dateKey}); }, recap(monthKey){ Router.tab('history'); } };
 const ShareCard = { session(sessionId){ return Promise.resolve(false); } };
-/* workout builder (owner: builder module). open(preset) shows the builder; build(opts) → a one-off workout
-   {name, place, minutes, ex:[{exId, sets, lo, hi, rest, note}]} | null; homeVersion(tplId) → the same shape */
+/* workout builder (owner: builder module, parts/47-builder.js)
+   open(preset?)   shows the builder. preset {place:'home'|'gym', minutes:20|30|45|60,
+                   focus:'auto'|'push'|'pull'|'legs'|'upper'|'lower'|'full'|[muscleIds], days:1..4, fromTpl:tplId};
+                   {fromTpl, place:'home'} opens straight on the preview of that routine's home version
+   build(opts)     pure → {name, place:'home'|'gym', minutes, est(min), focus, ex:[{exId, sets, lo, hi, rest, w, r, note}],
+                   muscles:{muscleId: 0..1}} | null   (same opts as the preset, plus seed)
+   homeVersion(id) pure → the same shape for a saved routine rebuilt for the home kit, plus {from: tplId, dropped:[exId]} | null */
 const Builder = {
   open(preset){ UI.toast('The workout builder is not available'); },
   build(opts){ return null; },
   homeVersion(tplId){ return null; },
 };
-/* plain-language findings about the log (owner: insights module). Every function must be safe on an empty log.
-   plateau(exId) → {weeks, msg, tip} | null · list(n) → [{id, icon, title, text, act, data}] · month(key) → recap | null */
+/* plain-language findings about the log (owner: insights module, parts/48-insights.js). Safe on an empty log.
+   plateau(exId) → {weeks, sessions, kind:'low'|'top'|'kit'|'flat', msg, tip, target:{w, r}|null} | null
+   list(n)       → up to n cards, most useful first: [{id, kind, icon, tone:'accent'|'sun'|'warn'|'info', title, text, act, data}]
+   month(key)    → recap of the month that holds the date key | null when nothing was logged in it */
 const Insights = {
   plateau(exId){ return null; },
   list(n){ return []; },

@@ -1,9 +1,17 @@
 // Forest scene engine: screenshots and checks (parts/34-forest.js + parts/34-forest.css, loaded on a bare demo page).
-// Usage (from dev/):  node tools/shoot-forest.mjs [--out forest] [--times night,dawn,...] [--states new,3wk,owner,2yr]
+// Usage (from dev/):  node tools/shoot-forest.mjs [--out forest] [--times night,dawn,noon,golden,dusk,evening]
+//                       [--states new,3wk,owner,2yr | 26wk | lv0..lv9] [--size 390x490] [--sizes] [--only-sizes]
 //                       [--no-checks] [--no-sheets] [--no-shots] [--dpr 2] [--seed 7] [--season autumn] [--motion off]
-// Writes shots/<out>/<n>-<time>_<n>-<state>.png (390x490), shots/<out>/sizes/*.png (360x440 and 390x844),
-// contact sheets in shots/<out>/sheets and shots/<out>/sizes/sheets (tools/sheet.py), shots/<out>/export/share.png (toPNG)
-// and shots/<out>/report.json (determinism, update cost, grow, export, motion modes, element counts, build times).
+// Writes, under shots/<out>/ (git-ignored):
+//   <n>-<time>_<n>-<state>.png      6 times of day x 4 data states at 390x490 (one contact-sheet row per time)
+//   sizes/*.png                     the owner at golden hour and a three-week forest at dawn at 360x440 and 390x844,
+//                                   then the corners of the supported range (320x300, 600x620, 320x620, 600x300)
+//   sheets/, sizes/sheets/          contact sheets (tools/sheet.py --cols 4)
+//   export/share.png, default.png   what c.toPNG() returned;  export/grow-mid.png  a frame in the middle of c.grow();
+//   export/animal-icons.png         Forest.animal() on light and dark, Forest.animalSvg() in colour
+//   report.json                     the checks: same seed same forest, time updates without a rebuild, grow, toPNG,
+//                                   motion modes (full, reduced, off, hidden document), taps, element counts and build
+//                                   times (also at 4x CPU throttling), rough handling, console errors
 import { chromium } from 'playwright';
 import fs from 'fs';
 import path from 'path';
@@ -19,6 +27,7 @@ const DPR = +arg('dpr', 2);
 const SEED = +arg('seed', 7);
 const SEASON = arg('season', 'evergreen');
 const MOTION = arg('motion', 'off');
+const [SW, SH] = arg('size', '390x490').split('x').map(Number);   // size of the main shots
 
 export const TIMES = [['night', 1], ['dawn', 5.75], ['noon', 12], ['golden', 17.67], ['dusk', 18.25], ['evening', 21.5]];
 const ALL_ANIMALS = ['robin', 'squirrel', 'hedgehog', 'fox', 'deer', 'owl', 'hare', 'woodpecker', 'badger', 'eagle'];
@@ -50,6 +59,11 @@ export function dataState(name) {
     const k = weekKeys(104), r = rnd(3);
     return { level: 8, wildlife: ALL_ANIMALS, weeks: k.map((key, i) => { const v = r(); const stage = v < 0.07 ? 0 : v < 0.13 ? 2 : v < 0.3 ? 3 : 4; return { key, stage, full: stage === 4 && r() > 0.25, bloom: r() > 0.62 ? 1 + Math.floor(r() * 3) : 0, current: i === 103 }; }) };
   }
+  const lv = /^lv(\d)$/.exec(name);          // lvN: the hero oak at level N with a handful of weeks (for looking at every growth stage)
+  if (lv) {
+    const n = +lv[1], k = weekKeys(4 + n);
+    return { level: n, wildlife: n > 4 ? ['robin', 'squirrel'] : ['robin'], weeks: k.map((key, i) => ({ key, stage: 1 + (i * 3 + n) % 4, full: i % 2 === 0, bloom: i % 3 === 0 ? 1 : 0, current: i === k.length - 1 })) };
+  }
   throw new Error('unknown state ' + name);
 }
 const STATES = ['new', '3wk', 'owner', '2yr'];
@@ -61,7 +75,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 <body><div id="host"></div><script>${js}</script></body></html>`;
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 620, height: 900 }, deviceScaleFactor: DPR });
+const ctx = await browser.newContext({ viewport: { width: Math.max(620, SW), height: 900 }, deviceScaleFactor: DPR });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + (e.stack || e.message)));
@@ -93,25 +107,25 @@ const report = { out: OUT, seed: SEED, shots: [], sheets: [] };
 
 if (!has('no-shots')) {
   for (const [ti, [tname, hour]] of TIMES.entries()) {
-    if (!times.includes(tname)) continue;
+    if (!times.includes(tname) || has('only-sizes')) continue;
     for (const sname of states) {
       const si = STATES.indexOf(sname) + 1 || 9;
       const f = path.join(OUT, `${ti + 1}-${tname}_${si}-${sname}.png`);
-      await mountScene(390, 490, Object.assign({ seed: SEED, hour, season: SEASON, motion: MOTION }, dataState(sname)));
-      await shot(f, 390, 490);
+      await mountScene(SW, SH, Object.assign({ seed: SEED, hour, season: SEASON, motion: MOTION }, dataState(sname)));
+      await shot(f, SW, SH);
       report.shots.push(f);
     }
   }
-  // other sizes for two of them: the owner at golden hour, a three-week forest at dawn
-  if (!arg('times', '') && !arg('states', '')) {
-    const variants = [['owner', 'golden', 17.67], ['3wk', 'dawn', 5.75]];
-    for (const [sname, tname, hour] of variants) {
-      for (const [w, h] of [[360, 440], [390, 844]]) {
-        const f = path.join(OUT, 'sizes', `${sname}-${tname}-${w}x${h}.png`);
-        await mountScene(w, h, Object.assign({ seed: SEED, hour, season: SEASON, motion: MOTION }, dataState(sname)));
-        await shot(f, w, h);
-        report.shots.push(f);
-      }
+  // other sizes: the two asked for (owner at golden hour, a three-week forest at dawn, each at 360x440 and
+  // 390x844), then the corners of the supported range (320..600 wide, 300..620 tall)
+  if ((!arg('times', '') && !arg('states', '')) || has('sizes')) {
+    const variants = [['1', 'owner', 'golden', 17.67, 360, 440], ['1', 'owner', 'golden', 17.67, 390, 844], ['2', '3wk', 'dawn', 5.75, 360, 440], ['2', '3wk', 'dawn', 5.75, 390, 844],
+      ['3', '2yr', 'noon', 12, 320, 300], ['3', '2yr', 'noon', 12, 600, 620], ['4', 'new', 'night', 1, 320, 620], ['4', 'owner', 'dusk', 18.25, 600, 300]];
+    for (const [n, sname, tname, hour, w, h] of variants) {
+      const f = path.join(OUT, 'sizes', `${n}-${sname}-${tname}-${w}x${h}.png`);
+      await mountScene(w, h, Object.assign({ seed: SEED, hour, season: SEASON, motion: MOTION }, dataState(sname)));
+      await shot(f, w, h);
+      report.shots.push(f);
     }
   }
   if (!has('no-sheets')) {
@@ -150,8 +164,9 @@ if (!has('no-checks')) {
     const p = c.grow(key, 1, 4);
     await new Promise((r) => setTimeout(r, 300));
     const during = !!document.querySelector('#host .fo-grow'), hidden = document.querySelectorAll('#host [data-fo-hid]').length;
+    const gn = document.querySelector('#host .fo-grow-new'), gb = gn ? gn.getBoundingClientRect() : { width: 0, height: 0 };
     const ok = await p;
-    return { resolved: ok, ms: Math.round(performance.now() - t0), overlayDuring: during, staticHiddenDuring: hidden, overlayAfter: !!document.querySelector('#host .fo-grow'), hiddenAfter: document.querySelectorAll('#host [data-fo-hid]').length,
+    return { resolved: ok, ms: Math.round(performance.now() - t0), overlayDuring: during, overlayPx: [Math.round(gb.width), Math.round(gb.height)], staticHiddenDuring: hidden, overlayAfter: !!document.querySelector('#host .fo-grow'), hiddenAfter: document.querySelectorAll('#host [data-fo-hid]').length,
       unknownKey: await c.grow('nope', 1, 2) };
   });
   await mountScene(390, 490, Object.assign({}, owner, { motion: 'full' }));
@@ -178,8 +193,9 @@ if (!has('no-checks')) {
   }
   // 5. motion modes
   checks.motion = {};
-  for (const m of ['full', 'reduced', 'off']) {
-    await mountScene(390, 490, Object.assign({}, owner, { hour: 1, motion: m, season: 'autumn' }));
+  for (const m of ['full', 'fullDay', 'reduced', 'reducedDay', 'off', 'offDay']) {   // at night in autumn (stars, fireflies, leaves) and at noon (birds)
+    const day = m.endsWith('Day');
+    await mountScene(390, 490, Object.assign({}, owner, { hour: day ? 12 : 1, motion: m.replace('Day', ''), season: 'autumn' }));
     await page.waitForTimeout(80);
     checks.motion[m] = await page.evaluate(() => {
       const an = document.getAnimations(), names = {}, props = {};
@@ -227,6 +243,61 @@ if (!has('no-checks')) {
     }
   }
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // 8. rough handling: odd data, hidden and unsized hosts, moving the host, two scenes, destroy
+  checks.robust = await page.evaluate(async ({ owner }) => {
+    const out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const mk = (css) => { const d = document.createElement('div'); d.style.cssText = css; document.body.appendChild(d); return d; };
+    try {   // odd data
+      const h = mk('position:absolute;left:0;top:0;width:390px;height:490px');
+      const c = Forest.mount(h, { seed: 'abc', level: 99, hour: 30, season: 'nope', motion: 'sideways', wildlife: ['dragon', 'fox', null], weeks: [null, { stage: 9 }, { key: 5, stage: -2, bloom: -3 }, { key: 'x', stage: 3, bloom: 40, current: 1 }] });
+      c.update({ weeks: null, wildlife: null, sky: { hour: 13 } }); c.update(); c.update({ sky: { night: 1 } }); c.update({ sky: null, hour: null, level: '4' });
+      out.oddData = { ok: true, elements: c.stats().elements };
+      c.destroy(); c.destroy(); c.update({ hour: 3 });
+      out.afterDestroy = { children: h.children.length, classes: h.className, growFalse: (await c.grow('x', 1, 2)) === false, toPNGRejects: await c.toPNG(10, 10).then(() => false, () => true) };
+      h.remove();
+    } catch (e) { out.oddData = { ok: false, error: String(e && e.stack || e) }; }
+    try {   // a host the page has not sized gets the default height; a sized one is left alone
+      const a = mk(''), c = Forest.mount(a, owner);
+      await wait(260);
+      out.autoHeight = { viewport: innerHeight, height: a.clientHeight, width: a.clientWidth, auto: a.classList.contains('fo-auto'), sceneH: c.stats().height };
+      c.destroy(); a.remove();
+      const b = mk('position:absolute;left:0;top:0;width:390px;height:333px'), c2 = Forest.mount(b, owner);
+      await wait(60);
+      out.sizedHost = { height: b.clientHeight, auto: b.classList.contains('fo-auto'), sceneH: c2.stats().height };
+      c2.destroy(); b.remove();
+    } catch (e) { out.autoHeight = { error: String(e && e.stack || e) }; }
+    try {   // mounted while hidden, shown later; then moved to another parent (the app re-uses the host element)
+      const wrap = mk('display:none;position:absolute;left:0;top:0;width:360px;height:440px'), h = document.createElement('div');
+      h.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0'; wrap.appendChild(h);
+      const c = Forest.mount(h, owner), b0 = c.stats().builds;
+      wrap.style.display = 'block'; await wait(320);
+      const s1 = c.stats();
+      const wrap2 = mk('position:absolute;left:0;top:0;width:320px;height:300px'); wrap2.appendChild(h); await wait(320);
+      const s2 = c.stats();
+      wrap2.style.display = 'none'; c.update({ hour: 3 }); c.update({ hour: 4 }); const s3 = c.stats(); wrap2.style.display = 'block'; await wait(320);
+      out.hiddenAgain = { buildsAfterTwoTimeUpdatesWhileHidden: s3.builds, buildsAfterShownAgain: c.stats().builds };
+      out.hiddenThenShown = { buildsWhileHidden: b0, shown: [s1.width, s1.height, s1.builds], moved: [s2.width, s2.height, s2.builds], auto: h.classList.contains('fo-auto') };
+      c.destroy(); wrap.remove(); wrap2.remove();
+    } catch (e) { out.hiddenThenShown = { error: String(e && e.stack || e) }; }
+    try {   // two scenes at once keep their own colours
+      const a = mk('position:absolute;left:0;top:0;width:200px;height:300px'), b = mk('position:absolute;left:200px;top:0;width:200px;height:300px');
+      const c1 = Forest.mount(a, Object.assign({}, owner, { hour: 12 })), c2 = Forest.mount(b, Object.assign({}, owner, { hour: 1 }));
+      out.twoScenes = { different: c1.palette.skyTop !== c2.palette.skyTop, a: c1.palette.skyTop, b: c2.palette.skyTop, styles: document.querySelectorAll('.fo-scene > style').length };
+      c1.destroy(); c2.destroy(); a.remove(); b.remove();
+    } catch (e) { out.twoScenes = { error: String(e && e.stack || e) }; }
+    out.icons = Forest.animals.map((n) => [n, Forest.animal(n, 24).length, Forest.animalSvg(n, 24).length]);
+    out.unknownIcon = Forest.animal('dragon', 24);
+    return out;
+  }, { owner });
+  // the animals as list icons: currentColor on light and on dark, then in their day colours
+  await page.evaluate(() => {
+    if (window.__c) { window.__c.destroy(); window.__c = null; }
+    const h = document.getElementById('host'); h.style.width = '620px'; h.style.height = '210px';
+    const row = (bg, fg, fn) => '<div style="display:flex;gap:14px;align-items:center;height:70px;padding:0 14px;background:' + bg + ';color:' + fg + '">' + Forest.animals.map(fn).join('') + '</div>';
+    h.innerHTML = row('#f3f1e7', '#234a35', (n) => Forest.animal(n, 44)) + row('#0f2620', '#cfe6d6', (n) => Forest.animal(n, 44)) + row('#dfe9cf', '#000', (n) => Forest.animalSvg(n, 44));
+  });
+  await shot(path.join(OUT, 'export', 'animal-icons.png'), 620, 210);
+  await page.evaluate(() => { const h = document.getElementById('host'); h.innerHTML = ''; });
   checks.consoleErrors = errors.slice();
   report.checks = checks;
 }

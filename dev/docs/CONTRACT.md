@@ -187,17 +187,35 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
 - `Workout` (owner: workout) — `isActive()`, `start(opts)` opts `{tplId}` | `{empty:true}` | `{fromSession:id}` |
   `{custom:{name, ex:[{exId, sets, lo, hi, rest, note}], light?, place?}}` (a one-off workout; nothing is saved as a routine), plus
   optional `{date:'YYYY-MM-DD'}` (log a past day) and `{place:'home'|'gym'}`; `resume()`, `discard()`, `edit(sessionId)`, `elapsed()`.
-- `Builder` (owner: builder) — `open(preset?)` shows the workout builder, `build(opts)` → `{name, place, minutes, ex:[rows]}|null`,
-  `homeVersion(tplId)` → same shape (the routine rebuilt for the home kit).
-- `Insights` (owner: insights) — `plateau(exId)` → `{weeks, msg, tip}|null`, `list(n)` → `[{id, icon, title, text, act, data}]`,
-  `month(monthKey)` → recap object|null. All must be safe on an empty log.
+- `Builder` (owner: builder, `47-builder.js`):
+  - `open(preset?)` shows the workout builder. `preset` = `{place:'home'|'gym', minutes:20|30|45|60,
+    focus:'auto'|'push'|'pull'|'legs'|'upper'|'lower'|'full'|[muscleIds], days:1..4, fromTpl:tplId}` (all optional).
+    `Builder.open({fromTpl: id, place:'home'})` opens straight on the preview of that routine's home version.
+  - `build(opts)` (pure, no UI; same fields as the preset plus `seed`) → `{name, place:'home'|'gym', minutes, est (min), focus,
+    ex:[{exId, sets, lo, hi, rest, w, r, note}], muscles:{muscleId: 0..1}}` or `null` when nothing can be built.
+  - `homeVersion(tplId)` (pure) → the same shape for a saved routine rebuilt for the home kit, plus `{from: tplId, dropped:[exId]}`;
+    `null` when nothing of it can be done at home. Other modules show it with `Builder.open({fromTpl, place:'home'})`.
+- `Insights` (owner: lead, `48-insights.js`; pure reads, cached per data change, safe on an empty log):
+  - `plateau(exId)` → `{weeks, sessions, kind:'low'|'top'|'kit'|'flat', msg, tip, target:{w, r}|null}` or `null`.
+    `msg` = what is going on ("No new best for 5 weeks"), `tip` = one thing to try, `target` = the set to aim for next time.
+  - `list(n)` → up to `n` cards, most useful first: `[{id, kind:'plateau'|'balance'|'ratio'|'near'|'rhythm'|'target', icon,
+    tone:'accent'|'sun'|'warn'|'info', title, text, act, data}]`. `act` + `data` are a ready-made tap action for the card
+    (`attrs({act, …data})` style: e.g. `act:'ex:open', data:{id}`), or `act: ''` when the card is only information.
+  - `month(key)` → recap of the month that holds the date key, or `null` when nothing was logged in it:
+    `{key:'YYYY-MM-01', label:'December 2026', partial (month still running), workouts, light, home, days, dur (sec), vol (kg),
+    sets, reps, prs:[rec…] (as in Calc.prMap, newest first), muscles:{muscleId: hard sets}, top:[{m, sets}] (≤ 5, largest first),
+    lifts:[{exId, sessions, from, to, pct}] (est. 1RM at the start of the month → best in it; lifts trained twice or more,
+    best gain first), best: lifts[0]|null, weeks:[Grove.week(key)…] (weeks that start in the month),
+    prev:{key, label, workouts, dur, vol, sets, prs (count)}|null, delta:{workouts, vol, dur}|null}`.
+  - `months()` → `['YYYY-MM-01', …]` every month that has a workout, newest first.
 - `ExUI` (owner: train) — `pick({title, multi, exclude, m})` → Promise<[exIds]>, `open(exId)` (default: go to 'exercise'),
   `editCustom(id|null, preset)` → Promise<id|null>.
 - `Tools` (owner: profile) — `plates(kg)` opens plate-calculator sheet, `warmup(exId, kg)` → `[{w, r, k:'w'}]`, `oneRM()`.
 - `Ach` (owner: profile) — `defs`, `check()` → newly unlocked `[{id, title, desc, icon}]` (records them in S.achievements),
   `list()` → `[{...def, unlocked:ts|null, progress:0..1}]`.
 - `BodyUI` (owner: progress) — `logWeight()` opens the log sheet.
-- `HistoryUI` (owner: history) — `day(dateKey)` opens a sheet with that day's sessions.
+- `HistoryUI` (owner: history) — `day(dateKey)` opens a sheet with that day's sessions; `recap(key)` opens the monthly recap
+  sheet for the month that holds that date key (built from `Insights.month(key)`).
 - `ShareCard` (owner: summary) — `session(sessionId)` → shares a rendered summary image (canvas → PNG) or text fallback.
 - `App._afterBoot.push(fn)` — run once after first render.
 - Workout → Summary handoff: when a workout is finished the WORKOUT module saves the session (`S.sessions`), sets
@@ -221,7 +239,8 @@ next:{n, name, at}|null, toNext}`, `Grove.weeks(max)`, `Grove.week(weekStartKey)
 stageName, current, sessions[]}`, `Grove.animals()` → 10 × `{id, badge, name, title, desc, unlocked:ts|null}`, `Grove.wildlife()`,
 `Grove.growth(sessionId)` → what that workout changed: `{weekKey, fromStage, toStage, grew, full, levelBefore, levelAfter, levelUp}`
 (levels shaped like `Grove.level()`),
-`Grove.opts(extra)`, `Grove.LEVELS`, `Grove.ANIMALS`, `Grove.STAGE_NAMES`. Rules: nothing ever shrinks or dies; a week without
+`Grove.opts(extra)`, `Grove.icon(animalId, size)` → inline `<svg>` of that animal in `currentColor` (use it wherever an animal
+is shown outside the scene), `Grove.LEVELS`, `Grove.ANIMALS`, `Grove.STAGE_NAMES`. Rules: nothing ever shrinks or dies; a week without
 training simply has no tree. Animals are the badges: `S.achievements[badgeId] = ts` (ids: first_workout, workouts_10,
 perfect_week, streak_4, prs_25, home_5, workouts_50, workouts_100, streak_12, workouts_250).
 
@@ -253,9 +272,9 @@ Layout helpers: `.row-flex .between .stack .stack-sm .wrap .grow .mt-1..6 .mb-1.
 | WORKOUT (wk) | 41-workout.js/.css | workout (full) | Workout |
 | TRAIN (tr) | 42-train.js/.css | train, routine, routine-edit (full), plan, programs, program, library | ExUI |
 | BUILDER (bd) | 47-builder.js/.css | — (a sheet / full sheet) | Builder |
-| HISTORY (hi) | 43-history.js/.css | history (params {date?}), session | HistoryUI |
+| HISTORY (hi) | 43-history.js/.css | history (params {date?}), session; the monthly recap sheet | HistoryUI |
 | PROGRESS (pg) | 44-progress.js/.css | progress (params {seg}), exercise, records, body, muscles | BodyUI |
-| INSIGHTS (ins) | 48-insights.js/.css | — | Insights |
+| INSIGHTS (ins) (lead) | 48-insights.js | — | Insights |
 | ME (pf) | 45-profile.js/.css | profile, settings, data, tools, achievements, goals, onboarding (full), about | Tools, Ach |
 | SUMMARY (su) | 46-summary.js/.css | summary (full) | ShareCard |
 
@@ -275,6 +294,10 @@ Layout helpers: `.row-flex .between .stack .stack-sm .wrap .grow .mt-1..6 .mb-1.
   screens also in `golden` and `twilight`, and one at 360×740. LOOK at the PNGs with the Read tool (make a contact sheet with
   `python3 tools/sheet.py shots/<dir> --cols 4`) and fix anything ugly, cramped, overflowing, low-contrast or misaligned.
 - `t.errors` must be empty for every scenario. Interfaces owned by other modules are stubs in an `--only` build.
+- Other agents are rebuilding other modules in this same folder right now. If a build fails on a file you do not own
+  (someone is in the middle of an edit), wait a minute and try again, or use an `--only` build; never touch that file.
+- Never run git commands that change anything (no commit, add, checkout, restore, stash, reset, clean). Reading is fine:
+  `git show HEAD:dev/parts/<file>` gives you your module as it was before you started, `git diff` what you changed.
 - Save your work to disk continuously (small, complete edits; the build must pass after each step). If you are interrupted,
   whatever is on disk must still build.
 

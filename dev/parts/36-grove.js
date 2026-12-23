@@ -95,6 +95,13 @@ const Grove = (() => {
     /* the ten badges with their state: [{id, badge, name, title, desc, unlocked: ts|null}] */
     animals(){ return ANIMALS.map(a => Object.assign({}, a, {unlocked: (S.achievements && S.achievements[a.badge]) || null})); },
     wildlife(){ return ANIMALS.filter(a => S.achievements && S.achievements[a.badge]).map(a => a.id); },
+    /* the small picture of an animal, for badges and lists: drawn by the scene engine, a paw when it cannot.
+       Coloured by currentColor; returns an inline <svg> of `size` px */
+    icon(id, size){
+      const px = size || 24;
+      try{ if(typeof Forest !== 'undefined' && Forest.animal){ const svg = Forest.animal(id, px); if(svg) return svg; } }catch(e){}
+      return ic('paw', px);
+    },
     seed(){ return Number(S.meta.forestSeed) || 1; },
     /* What one finished workout changed, for the summary screen:
        {weekKey, fromStage, toStage, grew, full, levelBefore, levelAfter, levelUp} */
