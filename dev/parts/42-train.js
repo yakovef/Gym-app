@@ -223,12 +223,30 @@
     if(Builder.open.isStub) return alt;
     return `<button class="tr-build" data-act="tr:build">
       <span class="tr-build-ic">${ic('wand')}</span>
-      <span class="grow"><span class="tr-build-t">Build a workout</span><span class="tr-build-s">Pick the place, the time and a focus</span></span>
+      <span class="grow"><span class="tr-build-t">Build a workout</span><span class="tr-build-s">Place, time and focus</span></span>
       ${ic('chev-r', 20, 'tr-build-chev')}
     </button>` + alt;
   }
+  /* " · 2 of 4" for a routine in the rotation */
+  function rotPos(t){
+    const ord = rotation(), i = ord.findIndex(x => x.id === t.id);
+    return i < 0 || ord.length < 2 ? '' : ' · ' + (i + 1) + ' of ' + ord.length;
+  }
   /* what the plan says is next, with a start button (first line of the week card) */
   function nextLine(up){
+    const a = S.active && !S.active.editingId ? S.active : null;
+    if(a && !(up && up.tpl && up.tpl.id === a.tplId)){
+      /* another workout is open: that is what is next, whatever the plan says */
+      const at = a.tplId ? Tpl.get(a.tplId) : null;
+      return `<div class="tr-nx" data-act="app:resume" role="button" tabindex="0">
+        <div class="grow">
+          <div class="tr-eyebrow">In progress</div>
+          <div class="tr-nx-name">${at ? dot(at) : ''}<span class="tr-clamp">${esc(a.name || 'Workout')}</span></div>
+          <div class="tr-nx-sub">${esc(up && up.tpl ? 'Planned next: ' + up.tpl.name : plural((a.ex || []).length, 'exercise'))}</div>
+        </div>
+        <button class="btn tinted tr-nx-go" data-act="app:resume">${ic('play')}Resume</button>
+      </div>`;
+    }
     if(!up) return '';
     const rot = Plan.mode() === 'rotation';
     const day = up.day && up.day.key;
@@ -237,7 +255,7 @@
       const back = day ? D.diff(D.today(), day) : 0;
       lab = up.reason === 'today' ? 'Today' : up.reason === 'start' ? 'First on your plan'
         : up.reason === 'missed' && day ? 'Planned ' + (back === 1 ? 'yesterday' : D.dayName(D.dow(day), 'long'))
-        : up.reason === 'next' && day ? 'Next · ' + relDay(day) : up.reason === 'rotation' ? 'Next in rotation' : 'Next';
+        : up.reason === 'next' && day ? 'Next · ' + relDay(day) : up.reason === 'rotation' ? 'Next in rotation' + rotPos(t) : 'Next';
     } else if(up.light && !Calc.onDate(D.today()).some(s => s.tplId === up.light.id)){
       t = up.light; lab = 'Today · optional';
     }
@@ -284,16 +302,9 @@
         : `<button class="tr-wd${cls}" data-act="tr:planDay"${attrs({dow: d.dow})} aria-label="${esc(label)}">${inner}</button>`;
     }).join('')}</div>`;
   }
-  function rotationStrip(nextId){
-    const ord = rotation();
-    if(!ord.length) return '';
-    return `<div class="tr-rot">${ord.map((t, i) => `${i ? `<span class="tr-rot-arrow">${ic('chev-r')}</span>` : ''}<span class="tr-rot-p${t.id === nextId ? ' next' : ''}">${dot(t)}<span class="ellipsis">${esc(t.name)}</span></span>`).join('')}</div>`;
-  }
   function weekCard(){
-    const up = Plan.upNext();
-    const rot = Plan.mode() === 'rotation';
     return `<div class="section">${UI.sectionHd('This week', 'Edit plan', 'nav:go', {to: 'plan'})}
-      <div class="card tr-week">${nextLine(up)}${rot ? rotationStrip(up && up.tpl ? up.tpl.id : null) : ''}${weekStrip()}</div>
+      <div class="card tr-week">${nextLine(Plan.upNext())}${weekStrip()}</div>
     </div>`;
   }
   /* compact row: colour dot, name, "6 exercises · ~40 min · last Monday"; tap opens, the round button starts */
@@ -326,7 +337,7 @@
     const np = programs().length, nx = Ex.all().length;
     return `<div class="section"><div class="list tr-links">
       ${np && hasRoutines ? UI.row({icon:'layers', title:'Programs', sub: plural(np, 'ready-made plan'), chev:true, act:'nav:go', data:{to:'programs'}}) : ''}
-      ${UI.row({icon:'book', title:'Exercise library', sub: nx + ' exercises, how-tos and your bests', chev:true, act:'nav:go', data:{to:'library'}})}
+      ${UI.row({icon:'book', title:'Exercise library', sub: nx + ' exercises with how-tos', chev:true, act:'nav:go', data:{to:'library'}})}
     </div></div>`;
   }
   function renderTrain(){
@@ -448,10 +459,11 @@
     if(recent.length){
       h += `<div class="section"><div class="section-hd"><h2>Recent</h2></div><div class="list">${recent.map(s => {
         const st = Calc.sstats(s);
-        const bits = [plural(st.sets, 'set')];
-        if(st.vol > 0) bits.push(F.vol(st.vol));
+        const bits = [];
+        if(st.dur) bits.push(F.dur(st.dur));
+        bits.push(st.vol > 0 ? F.vol(st.vol) : plural(st.sets, 'set'));
         if(st.prs) bits.push(plural(st.prs, 'record'));
-        return UI.row({icon:'calendar-check', title: listDate(s.date), sub: bits.join(' · '), right: st.dur ? `<span class="num">${esc(F.dur(st.dur))}</span>` : '', chev:true, act:'nav:go', data:{to:'session', id:s.id}});
+        return UI.row({icon:'calendar-check', title: listDate(s.date), sub: bits.join(' · '), chev:true, act:'nav:go', data:{to:'session', id:s.id}});
       }).join('')}</div></div>`;
     }
     h += `</div>`;
@@ -914,9 +926,9 @@
       const firstIdx = {};
       ord.forEach((x, k) => { if(firstIdx[x.t.id] == null) firstIdx[x.t.id] = k; });
       h += ord.length ? `<div class="list tr-rotl">${ord.map((x, k) => `
-        <div class="lrow tr-rotr">
+        <div class="lrow tr-rotr${up.tpl && up.tpl.id === x.t.id && k === firstIdx[x.t.id] ? ' next' : ''}">
           <span class="tr-num num">${k + 1}</span>
-          <span class="lr-main"><span class="tr-rr-t">${dot(x.t)}<span class="lr-title">${esc(x.t.name)}</span></span><span class="lr-sub">${up.tpl && up.tpl.id === x.t.id && k === firstIdx[x.t.id] ? '<span class="tr-next-chip">Next</span>' : ''}<span class="ellipsis">${esc(x.t.ex.length ? Tpl.summary(x.t) : 'No exercises yet')}</span></span></span>
+          <span class="lr-main"><span class="tr-rr-t">${dot(x.t)}<span class="lr-title">${esc(x.t.name)}</span></span><span class="lr-sub">${esc(up.tpl && up.tpl.id === x.t.id && k === firstIdx[x.t.id] ? 'Next' : x.t.ex.length ? '~' + Tpl.estMin(x.t) + ' min' : 'No exercises yet')}</span></span>
           <span class="tr-rotr-acts">
             <button class="icon-btn sm" data-act="tr:rotMove"${attrs({i:x.idx, d:-1})} aria-label="Move up"${k === 0 ? ' disabled' : ''}>${ic('arrow-up')}</button>
             <button class="icon-btn sm" data-act="tr:rotMove"${attrs({i:x.idx, d:1})} aria-label="Move down"${k === ord.length - 1 ? ' disabled' : ''}>${ic('arrow-down')}</button>
@@ -1823,7 +1835,7 @@
     if(!keep.length || Store.loadFailed || !S.profile.onboarded) return;
     const d = keep[0], l = draftLabel(d);
     setTimeout(() => {
-      if(!draftGet(d.id) || (ed && ed.id === d.id)) return;
+      if(!draftGet(d.id) || (ed && ed.id === d.id) || $('.tr-draft')) return;
       UI.toast((d.isNew ? 'Unsaved routine: ' : 'Unsaved changes: ') + short(l.name, 28), {ms: 7000, action:{label:'Continue', fn: () => draftResume(d.id)}});
     }, 900);
   });

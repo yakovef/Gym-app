@@ -27,7 +27,7 @@ Working directory (DEV): `/home/user/Gym-app/dev`
 - Forest language lives on Home, the finish summary and Me. Screens where numbers are entered stay plain, clean and fast.
 - Kept from v2: rest-day "bonus" routines (`light:true`; sessions `bonus:true`), finish flow (the session is SAVED FIRST, then
   one summary screen whose edits patch the saved session), data safety (backup nudges, export, import with preview and
-  Merge/Replace, automatic snapshot before import/reset), plate / 1RM / warm-up tools, 6 program presets.
+  Merge/Replace, automatic snapshot before import/reset), plate / 1RM / warm-up tools, 8 program presets.
 - Every existing feature and every stored field keeps working. Old route names keep working.
 
 ## HARD RULES (violations break the app)
@@ -113,7 +113,9 @@ Exercise types `t`: 'wr' weight×reps, 'bw' bodyweight reps (w = added kg, negat
 
 Store: `Store.commit()`, `Store.saveActiveSoon()`, `Store.flush()`, `Store.flushActive()`, `Store.on(fn)`,
 `Store.snapshot(reason)`, `Store.getSnapshot()`, `Store.restoreSnapshot()`, `Store.replace(state)`, `Store.usageBytes()`,
-`Store.persist()`, `Store.recopyLive()` → bool and `Store.liveInfo()` → `{sessions, newer}|null` (preview channel only), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
+`Store.persist()`, `Store.recopyLive()` → bool and `Store.liveInfo()` → `{sessions, newer}|null` (preview channel only),
+`Store.previewInfo()` → `{sessions, extra, last}|null` and `Store.adoptPreview()` → import result|null (live channel only: workouts
+logged in the preview that this app does not have yet; adopting merges them in), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
 Error with friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added}`, `Store.storageOk`, `defaultState()`.
 
 Exercises `Ex`: `get(id)` (never null; `.missing` if unknown), `exists(id)`, `name(id)`, `type(id)`, `all()`,
@@ -132,11 +134,13 @@ Calc: `e1rm(w,r)`, `weightFor(e1rm,reps)`, `isWork(set)`, `valid(set,type)`, `sc
 reps1, setVol, time, distance, repMax:{reps:{v,date,sid}}, sessions, sets, reps, vol, first, last}` (each record `{v, date, sid, set}`),
 `series(exId)` → `[{x, date, sid, e1rm, maxW, vol, reps, totalReps, t, d, best, sets}]`, `suggest(exId, lo, hi, beforeMs, excludeSid)`
 → `{w, r, t, d, kind:'up'|'reps'|'hold'|'deload'|'back', msg}|null`, `trend(exId, before, exclude)` → `{dir, pct}|null`,
-`counts(session)` (counts toward target?), `weekCounts()`, `streak()` → `{current, best, thisWeek, target}` (weeks hitting target),
+`counts(session)` (counts toward target?), `weekCounts()`, `goalFor(weekKey, target)` (the weekly goal for that week: pro-rated in the
+week the owner started), `streak()` → `{current, best, thisWeek, target}` (weeks hitting target),
 `weekSeries(n)` → `[{start,end,count,vol,sets,dur,label}]`, `muscleSets(fromKey,toKey)` → `{muscle: sets}`, `totals()`, `onDate(key)`.
 
 Routines `Tpl`: `get(id)`, `all()`, `color(t)` → hex, `create(name, ex, extra)`, `remove(id)`, `duplicate(id)`, `setCount(t)`,
-`estMin(t)`, `muscles(t, n)` → names, `summary(t)` ("6 exercises · ~55 min"), `lastDone(id)` → session|null,
+`estSec(rows, place)` → seconds for rows `[{exId, sets, rest?}]` (the one time formula: `estMin` and the builder both use it),
+`estMin(t)` (the same, rounded to 5 minutes), `muscles(t, n)` → names, `summary(t)` ("6 exercises · ~55 min"), `lastDone(id)` → session|null,
 `addProgram(progId, makePlan)` → ids.  Plan: `Plan.mode()`, `Plan.tplForDow(dow)`, `Plan.week()` → 7 ×
 `{key, dow, tpl, sessions, isToday, isPast}`, `Plan.doneThisWeek()` → Set(tplIds), `Plan.upNext()` →
 `{tpl, reason:'today'|'next'|'missed'|'rotation'|'weekDone'|'none', light, doneToday, day}`.
@@ -147,6 +151,9 @@ mount(rootEl, params)?, unmount()?})`, `Router.go(name, params)`, `Router.replac
 current, keeps scroll), `Router.cur()` → `{name, params}`, `Router.overlays()`.
 THREE TABS are visible: Forest (`home`), Train (`train`), Progress (`progress`). `history` is a face of Progress ("Log") and
 `profile` ("Me") is opened from the forest; both stay tab roots. `TAB_SHOWN` decides which tab lights up.
+Me is ONE page: `Router.go('profile', {sec:'animals'|'goals'|'kit'|'settings'|'data'|'tools'|'about'})` opens it scrolled to that
+section (the old routes achievements, goals, settings, data, tools, about do the same). A module that scrolls in `mount` must do it
+after the frame the router uses to restore scroll (requestAnimationFrame).
 `UI.hub('progress', key, localAct?)` renders the one strip "Overview · Lifts · Body · Log" (`HUBS.progress`); every face shows it
 under its large title inside `<div class="pg-segbar">…</div>`.
 `full:true` hides the tab bar (use for the active workout, editors, onboarding, summary). `hideResume:true` hides the
@@ -185,9 +192,10 @@ Misc: `Fx.beep('tick'|'done'|'success'|'tap')`, `Fx.vibe(pattern)`, `Fx.flash()`
 
 Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
 - `Workout` (owner: workout) — `isActive()`, `start(opts)` opts `{tplId}` | `{empty:true}` | `{fromSession:id}` |
-  `{custom:{name, ex:[{exId, sets, lo, hi, rest, note}], light?, place?}}` (a one-off workout; nothing is saved as a routine), plus
+  `{custom:{name, ex:[{exId, sets, lo, hi, rest, note}], light?, place?, tplId?}}` (a one-off workout; nothing is saved as a routine.
+  `tplId` = the routine it stands in for, e.g. its home version: the saved session carries that `tplId`, so the routine's day counts as done), plus
   optional `{date:'YYYY-MM-DD'}` (log a past day) and `{place:'home'|'gym'}`; `resume()`, `discard()`, `edit(sessionId)`, `elapsed()`.
-- `Builder` (owner: builder, `47-builder.js`):
+- `Builder` (owner: builder, `47-builder.js`; `Builder.open.isStub` is true while only the core stub is loaded: hide entry points then):
   - `open(preset?)` shows the workout builder. `preset` = `{place:'home'|'gym', minutes:20|30|45|60,
     focus:'auto'|'push'|'pull'|'legs'|'upper'|'lower'|'full'|[muscleIds], days:1..4, fromTpl:tplId}` (all optional).
     `Builder.open({fromTpl: id, place:'home'})` opens straight on the preview of that routine's home version.
@@ -234,7 +242,8 @@ Theme (`parts/30-core.js`): the look follows the real sun. `Theme.phase` ('night
 light, twilight and night are dark), `Theme.on(fn(phase))`, `Theme.apply({fade, force})`, `Theme.sky(now?)` →
 `{alt, night, warm, stars, sunX, sunY, moonX, moonY, moonLit, moonWaxing, …}`, `Theme.nextSun()` → `{name:'sunrise'|'sunset', at:Date}`,
 `Theme.place()` → `{lat, lng, source, label}` (from the time zone; no location permission). `<html>` carries `data-phase`,
-`data-theme` (light|dark) and `data-accent` (the season). `Sun` (`33-sun.js`) holds the astronomy.
+`data-theme` (light|dark) and `data-accent` (the season). `PHASE_BAR[phase]` = the browser-bar colour used when `--bg` cannot be
+read. `Sun` (`33-sun.js`) holds the astronomy.
 
 Forest (`34-forest.js`, the scene engine): `const c = Forest.mount(hostEl, opts)`; `c.update(partial)`, `c.grow(weekKey, from, to)`
 (Promise, ~1.2 s), `c.palette`, `c.toPNG(w, h)` (Promise<Blob>), `c.destroy()`. Get `opts` from `Grove.opts({onTap})`.
@@ -252,7 +261,8 @@ perfect_week, streak_4, prs_25, home_5, workouts_50, workouts_100, streak_12, wo
 Kit (`30-core.js`, what can be done and loaded where): `Kit.home()`, `Kit.label()` ("Pull-up bar · dumbbells 8, 12, 16 kg"),
 `Kit.canDo(exId, place)`, `Kit.weights(exId, place)` → kg list | null (null = any weight), `Kit.step(exId, w, ±1, place)`,
 `Kit.fit(exId, w, place)`, `Kit.suggest(exId, lo, hi, place, before, exclude)` (Calc.suggest that only uses weights that exist
-there). `place` is `'home'` or anything else (= gym).
+there; `null` at home when the kit cannot do the lift). `Kit.step` without a weight list steps in the display unit and lands on
+round numbers (2.5 kg / 5 lb); bodyweight lifts may go below zero (assisted). `place` is `'home'` or anything else (= gym).
 
 BodyMap (`35-bodymap.js`): `BodyMap.svg(values{muscleId: 0..1}, {view:'both'|'front'|'back', h, act, sel, label, cls})` → html,
 `BodyMap.legend(lo, hi)`, `BodyMap.level(v)`, `BodyMap.muscles` (13 ids), `BodyMap.has(id)`.

@@ -255,7 +255,7 @@
       else if(g.fromStage === 0) m.title = here ? 'A new tree came up this week' : 'A new tree came up that week';
       else m.title = tree + ' is a ' + String(Grove.STAGE_NAMES[g.toStage] || 'tree').toLowerCase() + ' now';
     } else {
-      m.title = counted ? 'The oak grew a little' : 'An easy day. The oak still grew a little.';
+      m.title = counted ? 'The oak grew a little' : 'An easy day, and the oak still grew a little';
     }
     m.sub = wk.count > wk.target ? plural(wk.count, 'workout') + ' ' + when : wk.count + ' of ' + wk.target + ' ' + when;
     m.dots = {from: g.fromStage, to: g.toStage};
@@ -774,10 +774,11 @@
     try{ m = momentOf(s, p); }catch(e){ logError(e, 'su.moment'); }
     destroyScene();
     if(m) mountScene(root, m, live); else noScene(root);
-    if(live) countUp(root, 200);
+    /* the numbers come in after the line (same delays as --su-d in the css) */
+    if(live){ const su = root.querySelector('.su'); countUp(root, (su && su.classList.contains('su-noscene') ? 100 : m && m.g && m.g.grew ? 1500 : 400) + 450); }
     /* pre-render the share image so the Share tap can share synchronously (after the growth, so nothing stutters) */
     clearTimeout(preTimer);
-    preTimer = setTimeout(() => { preTimer = null; if(cur && cur.id === s.id) ShareCard.prerender(s.id); }, live ? 3200 : 1000);
+    preTimer = setTimeout(() => { preTimer = null; if(cur && cur.id === s.id) ShareCard.prerender(s.id); }, live ? 4000 : 1000);
   }
 
   function unmount(){
@@ -1091,9 +1092,9 @@
     });
 
     /* exercises: name · best set, a star on records */
-    const footY = H - 104, RH = 54;
+    const footY = H - 104, RH = 53;
     let ry = py + PH + 24;
-    const maxRows = clamp(Math.floor((footY - 10 - ry) / RH), 1, 8);
+    const maxRows = clamp(Math.floor((footY - 6 - ry) / RH), 1, 8);
     const shown = list.length > maxRows ? list.slice(0, maxRows - 1) : list;
     const more = list.length - shown.length;
     ctx.textBaseline = 'middle';

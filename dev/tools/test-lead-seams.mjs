@@ -3,6 +3,8 @@
 //   2. weight steps stay round in pounds and an assisted bodyweight load can go below zero
 //   3. no target is offered for an exercise the home kit cannot do
 //   4. a routine shows the same time as the builder's estimate for the same rows
+//   5. Train's "Edit kit" lands on the home kit in Me   6. a second workout never silently replaces an open one
+//   7. the routine screen's "Home version" opens the builder on that version
 // Usage: node tools/test-lead-seams.mjs [--file dist/next.html]
 import { open } from './harness.mjs';
 const fi = process.argv.indexOf('--file'); const FILE = fi > 0 ? process.argv[fi + 1] : 'dist/next.html';
@@ -56,6 +58,46 @@ ok(sug.can === false && sug.home === null && sug.gym && sug.curl, 'no home targe
 // 4 ---------------------------------------------------------------
 const est = await t.eval(() => Tpl.all().map(x => { const h = Builder.homeVersion(x.id); return [x.name, Tpl.estMin(x), Math.max(5, Math.round(Tpl.estSec(x.ex, x.place) / 300) * 5), h ? h.est : null, h ? Math.max(5, Math.round(Tpl.estSec(h.ex, 'home') / 300) * 5) : null]; }));
 ok(est.every(r => r[1] === r[2] && r[3] === r[4]), 'routine times and builder times come from one formula', est.slice(0, 3));
+// 5 ---------------------------------------------------------------  Train -> "Edit kit" -> Me opens at the home kit
+await t.eval(() => Router.go('library')); await p.waitForTimeout(600);
+const chip = await p.$('[data-act="tr:libHome"]'); if (chip) { await chip.click(); await p.waitForTimeout(400); }
+const kitLink = await p.$('[data-act="tr:kit"]');
+ok(!!kitLink, 'the exercise library shows the home kit with an "Edit kit" link');
+if (kitLink) {
+  await kitLink.click(); await p.waitForTimeout(900);
+  const me = await t.eval(() => { const el = document.querySelector('#pf-sec-kit'); const r = el && el.getBoundingClientRect(); return { route: Router.cur().name, top: r ? Math.round(r.top) : null, h: innerHeight }; });
+  ok(me.route === 'profile' && me.top !== null && me.top >= 0 && me.top < me.h * 0.5, '"Edit kit" opens Me at the home kit', me);
+}
+
+// 6 ---------------------------------------------------------------  a second workout never replaces an open one silently
+const two = await t.eval(() => { const g = Tpl.all().filter(x => !x.light && x.ex.length); return [g[0].id, g[1].id]; });
+await t.eval((id) => { Workout.start({ tplId: id }); }, two[0]); await p.waitForTimeout(900);
+await t.eval(() => { const e = S.active.ex[0], s = e.sets[0]; if (Ex.type(e.exId) !== 'bw') s.w = s.w || 40; s.r = s.r || 8; s.done = true; s.at = Date.now(); Store.saveActiveSoon(); });
+await t.eval(() => Router.tab('train')); await p.waitForTimeout(700);
+ok(/Resume/.test(await t.eval(() => document.querySelector('#view').innerText)), 'the Train hub offers Resume while a workout is open');
+const other = await p.$(`[data-act="tr:start"][data-id="${two[1]}"]`);
+ok(!!other, 'another routine can still be started from its row');
+if (other) {
+  await other.click(); await p.waitForTimeout(700);
+  const dlg = await t.eval(() => { const d = [...document.querySelectorAll('.sheet, .dialog')].pop(); return d ? d.innerText.replace(/\s+/g, ' ').slice(0, 200) : ''; });
+  ok(/in progress/i.test(dlg) && /1 set done/.test(dlg) && /will be lost/.test(dlg), 'starting a second workout asks first and says what is at stake: "' + dlg.slice(0, 110) + '"');
+  await p.getByText('Resume it').first().click(); await p.waitForTimeout(800);
+  const st = await t.eval(() => ({ tplId: S.active && S.active.tplId, done: S.active ? S.active.ex.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0) : -1, route: Router.cur().name }));
+  ok(st.tplId === two[0] && st.done === 1 && st.route === 'workout', 'choosing Resume keeps the open workout and its sets', st);
+}
+await t.eval(() => { S.active = null; Rest.stop(); Store.flushActive(); Router.tab('train'); }); await p.waitForTimeout(500);
+
+// 7 ---------------------------------------------------------------  routine screen -> Home version -> the builder, on that version
+await t.eval((id) => Router.go('routine', { id }), tpl.id); await p.waitForTimeout(700);
+const hvRow = await p.$('[data-act="tr:homeVer"]');
+ok(!!hvRow, 'the routine screen offers its home version');
+if (hvRow) {
+  await hvRow.click(); await p.waitForTimeout(900);
+  const sh = await t.eval(() => { const s = [...document.querySelectorAll('.sheet')].pop(); return s ? s.innerText.replace(/\s+/g, ' ').slice(0, 120) : ''; });
+  ok(/home/i.test(sh) && !!(await p.$('[data-act="bd:start"]')), 'it opens the builder on that home version: "' + sh.slice(0, 70) + '"');
+  await t.eval(() => { const o = Router.overlays(); for (let i = 0; i < o.length; i++) history.back(); }); await p.waitForTimeout(500);
+}
+
 ok(t.errors.length === 0, 'no console errors', t.errors.slice(0, 3));
 await t.close();
 console.log(fails ? fails + ' FAILED' : 'all seam checks passed'); if (fails) process.exitCode = 1;

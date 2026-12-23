@@ -1071,8 +1071,9 @@ const U = {
 };
 const F = {
   /* number with up to `dec` decimals, trailing zeros trimmed, locale grouping */
-  n(x, dec){ if(!isNum(x)) return '—'; const d = dec == null ? 1 : dec; return Number(x.toFixed(d)).toLocaleString(undefined, {maximumFractionDigits: d}); },
-  int(x){ return isNum(x) ? Math.round(x).toLocaleString() : '—'; },
+  /* 'en-US' on purpose: the app is in English, and a fixed locale keeps 7,544.5 the same on every phone */
+  n(x, dec){ if(!isNum(x)) return '—'; const d = dec == null ? 1 : dec; return Number(x.toFixed(d)).toLocaleString('en-US', {maximumFractionDigits: d}); },
+  int(x){ return isNum(x) ? Math.round(x).toLocaleString('en-US') : '—'; },
   /* compact: 12,345 → 12.3k */
   compact(x){
     if(!isNum(x)) return '—';
