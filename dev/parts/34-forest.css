@@ -45,6 +45,7 @@
   0%,100%{transform:translate3d(0,0,0) rotate(-4deg)}
   50%{transform:translate3d(var(--ex),var(--ey),0) rotate(5deg)}
 }
+@keyframes fo-mote{0%{transform:translate3d(0,0,0);opacity:0}12%{opacity:.9}70%{opacity:.5}100%{transform:translate3d(var(--mx),var(--my),0);opacity:0}}
 @keyframes fo-grow-new{
   0%{transform:scale(var(--g0,.1));opacity:0}
   10%{opacity:1}
@@ -68,7 +69,8 @@
 .fo-m-full .fo-bird{transform-origin:50% 62%;animation:fo-flap .62s ease-in-out infinite;}
 .fo-m-full .fo-leaf{animation:fo-fall 15s linear infinite;}
 .fo-m-full .fo-eagle{animation:fo-soar 46s ease-in-out infinite;}
-.fo-leaf{opacity:0;}
+.fo-m-full .fo-mote{animation:fo-mote 6s ease-out infinite;}
+.fo-leaf,.fo-mote{opacity:0;}
 .fo-grow-new{animation:fo-grow-new 1.2s cubic-bezier(.3,.7,.3,1) both;}
 .fo-grow-old{animation:fo-grow-old 1.2s ease-out both;}
 .fo-grow-ring{animation:fo-grow-ring 1.2s ease-out both;}

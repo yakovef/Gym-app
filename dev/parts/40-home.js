@@ -842,7 +842,7 @@
       /* today, somewhere else or something new: the builder makes it from the place, the time and what was trained least */
       let home = null;
       try{ home = excludeId ? Builder.homeVersion(excludeId) : null; }catch(e){ logError(e, 'home.homeVersion'); }
-      const top = [{value:'__build', label:'Build a workout', sub:'Pick the place, the time and a focus', icon:'wand'}];
+      const top = Builder.open.isStub ? [] : [{value:'__build', label:'Build a workout', sub:'Pick the place, the time and a focus', icon:'wand'}];
       if(home && home.ex && home.ex.length){
         const t = Tpl.get(excludeId);
         top.push({value:'__home', label:(t ? t.name : 'This workout') + ' at home', sub: plural(home.ex.length, 'exercise') + ' with ' + Kit.label().toLowerCase(), icon:'home'});

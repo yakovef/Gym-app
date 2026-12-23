@@ -587,9 +587,10 @@
     if(away) info.push(away);
     const rows = [];
     if(m.last){
-      const p = (set && prevFor(ex, idx)) || Calc.best(m.last.sets.filter(s => Calc.isWork(s)), type);
+      const ws = m.last.sets.filter(s => Calc.isWork(s));
+      const p = (set && prevFor(ex, idx)) || Calc.best(ws, type);
       rows.push(`<button class="wk-f-row" data-act="wk:copyPrev" data-key="${k}" data-sid="${set ? esc(set.id) : ''}" aria-label="Last time: ${esc(F.set(p, type))}. Tap to use these values.">
-        <span class="wk-f-row-l">Last time</span><span class="wk-f-row-v num">${esc(F.set(p, type))}</span><span class="wk-f-row-r">${esc(D.rel(m.last.date))}</span></button>`);
+        <span class="wk-f-row-l">Last time</span><span class="wk-f-row-v num">${esc(F.set(p, type))}</span><span class="wk-f-row-r">${esc(D.rel(m.last.date))}</span>${ws.length > 1 ? `<span class="wk-f-row-m num">All sets: ${esc(compactSets(ws, type))}</span>` : ''}</button>`);
     }
     if(m.sug){
       const sg = m.sug;
@@ -668,46 +669,60 @@
       </div>`;
     }).join('');
   }
-  /* What sits in the Done button's place: the button, the rest countdown, or what to do with a set already logged.
+  /* The thumb zone: one status line and, under it, the main action. The action is the Done button, the rest countdown
+     in its place, or what to do with a set that is already logged. Both rows keep their height in every state, so
+     nothing above them moves when the countdown starts or ends.
      Returns [stateKey, html]; the element is only rebuilt when the key changes (the countdown is patched). */
   function actState(){
     const a = A(), st = fState();
     if(!a || !st) return ['none', ''];
     const {ex, set} = st;
     const rs = Rest.state;
-    if(rs && !rs.over) return ['rest:' + (a.restKey || ''), restBlockHtml()];
     const k = esc(ex.key);
-    if(!set) return ['nosets:' + ex.key, `<button class="btn tinted lg block" data-act="wk:addSet" data-key="${k}">${ic('plus')}Add set</button>`];
+    const wrap = (status, main) => `<div class="wk-f-status">${status}</div>${main}`;
+    if(rs && !rs.over){
+      /* a way back if Done was a slip of the thumb */
+      let undo = '';
+      for(const e of a.ex){
+        const d = e.sets.find(x => x.id === a.restKey);
+        if(d && d.done){ undo = `<button class="wk-f-undo" data-act="wk:fUndo" data-key="${esc(e.key)}" data-sid="${esc(d.id)}" aria-label="Undo ${esc(setLabelLong(e, e.sets.indexOf(d)).toLowerCase())}">Undo</button>`; break; }
+      }
+      return ['rest:' + (a.restKey || ''), wrap(`<span class="grow wk-f-next num" id="wk-f-rest-n"></span>${undo}`,
+        `<div class="wk-f-rest" role="timer"><i class="wk-f-rest-fill" id="wk-f-rest-i" aria-hidden="true"></i>
+          <span class="wk-f-rest-t num" id="wk-f-rest-t">0:00</span>
+          <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="-15" aria-label="15 seconds less">−15 s</button>
+          <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="15" aria-label="15 seconds more">+15 s</button>
+          <button class="wk-f-rest-b skip" data-act="wk:restSkip">Skip</button>
+        </div>`)];
+    }
+    if(!set) return ['nosets:' + ex.key, wrap('', `<button class="btn tinted lg block" data-act="wk:addSet" data-key="${k}">${ic('plus')}Add set</button>`)];
     const sid = esc(set.id);
-    const over = rs && rs.over ? `<div class="wk-f-over" id="wk-f-over"></div>` : '';
-    if(!set.done) return ['todo:' + set.id + (over ? ':o' : ''), `${over}<button class="wk-f-done" data-act="wk:fDone" data-key="${k}" data-sid="${sid}">${ic('check')}<span>Done</span></button>`];
+    if(!set.done){
+      const status = rs && rs.over ? `<span class="grow wk-f-over num" id="wk-f-over"></span>` : restHintHtml(ex, set);
+      return ['todo:' + set.id + (rs && rs.over ? ':o' : '') + ':' + restHintKey(ex, set),
+        wrap(status, `<button class="wk-f-done" data-act="wk:fDone" data-key="${k}" data-sid="${sid}">${ic('check')}<span>Done</span></button>`)];
+    }
     const nx = firstUnchecked();
     const type = typeOf(ex), idx = ex.sets.indexOf(set);
-    const logged = `<div class="wk-f-logged">${ic('check')}<span class="grow num">${esc(setLabelLong(ex, idx))} logged · ${esc(F.set(set, type))}</span>${prState.get(set.id) ? UI.prBadge('PR') : ''}<button class="wk-f-undo" data-act="wk:fUndo" data-key="${k}" data-sid="${sid}">Undo</button></div>`;
-    if(nx) return ['logged:' + set.id + ':' + nx.set.id, `${logged}<button class="btn tinted lg block" data-act="wk:fResume">${ic('arrow-r')}<span class="ellipsis">${esc(nx.ex === ex ? 'Go to ' + setLabelLong(nx.ex, nx.ex.sets.indexOf(nx.set)).toLowerCase() : 'Next: ' + Ex.name(nx.ex.exId))}</span></button>`];
-    return ['alldone:' + set.id, `${logged}<button class="wk-f-done" data-act="wk:finish">${ic('check')}<span>Finish workout</span></button>`];
+    const logged = `<span class="wk-f-logged">${ic('check')}</span><span class="grow num">${esc(setLabelLong(ex, idx))} logged · ${esc(F.set(set, type))}</span>${prState.get(set.id) ? UI.prBadge('PR') : ''}<button class="wk-f-undo" data-act="wk:fUndo" data-key="${k}" data-sid="${sid}">Undo</button>`;
+    if(nx) return ['logged:' + set.id + ':' + nx.set.id, wrap(logged, `<button class="btn tinted lg block" data-act="wk:fResume">${ic('arrow-r')}<span class="ellipsis">${esc(nx.ex === ex ? 'Go to ' + setLabelLong(nx.ex, nx.ex.sets.indexOf(nx.set)).toLowerCase() : 'Next: ' + Ex.name(nx.ex.exId))}</span></button>`)];
+    return ['alldone:' + set.id, wrap(logged, `<button class="wk-f-done" data-act="wk:finish">${ic('check')}<span>Finish workout</span></button>`)];
   }
-  function restBlockHtml(){
+  /* what happens after Done: how long the rest will be (tap to change it for this exercise) */
+  function restHintSec(ex, set){
     const a = A();
-    /* what was just logged, with a way back if Done was a slip of the thumb */
-    let logged = '';
-    for(const e of a.ex){
-      const d = e.sets.find(x => x.id === a.restKey);
-      if(!d || !d.done) continue;
-      logged = `${ic('check')}<span class="grow num">${esc(setLabelLong(e, e.sets.indexOf(d)))} logged · ${esc(F.set(d, typeOf(e)))}</span>${prState.get(d.id) ? UI.prBadge('PR') : ''}<button class="wk-f-undo" data-act="wk:fUndo" data-key="${esc(e.key)}" data-sid="${esc(d.id)}">Undo</button>`;
-      break;
-    }
-    return `<div class="wk-f-rest" role="timer">
-      ${logged ? `<div class="wk-f-logged">${logged}</div>` : ''}
-      <div class="wk-f-rest-m">
-        <span class="wk-f-rest-t num" id="wk-f-rest-t">0:00</span>
-        <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="-15" aria-label="15 seconds less">−15 s</button>
-        <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="15" aria-label="15 seconds more">+15 s</button>
-        <button class="wk-f-rest-b skip" data-act="wk:restSkip">Skip</button>
-      </div>
-      <div class="wk-f-rest-bar" aria-hidden="true"><i id="wk-f-rest-i"></i></div>
-      <div class="wk-f-rest-n" id="wk-f-rest-n"></div>
-    </div>`;
+    if(!S.settings.autoRest) return -1;
+    const i = a.ex.indexOf(ex);
+    if(ex.link && i < a.ex.length - 1) return -2;                 /* superset: the rest comes after the last exercise of the group */
+    let sec = restSecFor(ex);
+    if(set.k === 'w') sec = Math.min(sec, 60);
+    return sec;
+  }
+  function restHintKey(ex, set){ return String(restHintSec(ex, set)); }
+  function restHintHtml(ex, set){
+    const sec = restHintSec(ex, set);
+    const txt = sec === -1 ? 'Rest timer is off' : sec === -2 ? 'Superset · no rest before the next exercise' : sec > 0 ? 'Rest ' + F.rest(sec) + ' after this set' : 'No rest after this set';
+    return `<button class="wk-f-hint" data-act="${sec === -1 ? 'wk:restSheet' : 'wk:restMenu'}" data-key="${esc(ex.key)}">${ic('timer')}<span>${esc(txt)}</span></button>`;
   }
   function render(){
     const a = A();
@@ -753,7 +768,8 @@
       if(inp.dataset.key !== ex.key) return;
       const idx = ex.sets.findIndex(s => s.id === inp.dataset.sid); if(idx < 0) return;
       const ph = ghostDisp(inp.dataset.f, ghostFor(ex, idx), type);
-      if(inp.placeholder !== ph){ inp.placeholder = ph; if(inp.classList.contains('wk-f-in')) sizeInput(inp); }
+      const was = inp.classList.contains('nil') ? '' : inp.placeholder;
+      if(was !== ph){ inp.placeholder = ph; inp.classList.remove('nil'); if(inp.classList.contains('wk-f-in')) sizeInput(inp); }
     });
   }
   function patchProgress(){
@@ -820,6 +836,7 @@
     host.innerHTML = focusHtml();
     actKey = null;
     paintAct();
+    fitFocus();
     sizeInputs();
     patchSteppers();
     patchProgress();
@@ -846,24 +863,34 @@
       /* the button under the thumb has just changed: a tap that was already on its way must not land on the new one */
       if(actKey !== null) actAt = performance.now();
       actKey = key;
-      dockHeight();
     }
     const rs = Rest.state;
     if(!rs) return;
     if(rs.over){ setText(document.getElementById('wk-f-over'), 'Rest over · +' + F.clock(rs.overSec)); return; }
     setText(document.getElementById('wk-f-rest-t'), F.clock(rs.sec));
-    const bar = document.getElementById('wk-f-rest-i');
-    if(bar) bar.style.width = (clamp(rs.left / rs.total, 0, 1) * 100).toFixed(1) + '%';
+    const fill = document.getElementById('wk-f-rest-i');
+    if(fill) fill.style.width = (clamp(rs.left / rs.total, 0, 1) * 100).toFixed(1) + '%';
     setText(document.getElementById('wk-f-rest-n'), nextUpLabel());
   }
   const tapTooSoon = () => inFocus() && performance.now() - actAt < 350;
-  /* toasts sit above the docked action area */
-  function dockHeight(){
-    const dock = document.getElementById('wk-f-dock');
-    if(dock) document.body.style.setProperty('--wk-dock-h', dock.offsetHeight + 'px');
+  /* the focus layout fills the screen under the header, whatever height the header has */
+  function fitFocus(){
+    const wrap = document.querySelector('#view .wk-m-focus'), hdr = document.querySelector('#view .wk-hdr');
+    if(!wrap || !hdr) return;
+    wrap.style.setProperty('--wk-hdr', hdr.offsetHeight + 'px');
+    /* the numbers and the action never leave the screen: when it is tight, the notes above them scroll instead */
+    wrap.classList.toggle('wk-fit', !!document.getElementById('wk-f-dock'));
+    topFade();
   }
+  function topFade(){
+    const top = document.getElementById('wk-f-top');
+    if(top) top.classList.toggle('more', top.scrollHeight - top.clientHeight - top.scrollTop > 6);
+  }
+  document.addEventListener('scroll', (e) => { if(e.target && e.target.id === 'wk-f-top') topFade(); }, true);
   /* a big number is exactly as wide as its digits, so the unit sits right next to it */
   function sizeInput(inp){
+    /* nothing to prefill: a faint zero says "tap to type" */
+    if(!inp.placeholder){ inp.placeholder = inp.dataset.f === 't' ? '0:00' : inp.dataset.f === 'rpe' ? '–' : '0'; inp.classList.add('nil'); }
     const txt = inp.value || inp.placeholder || '';
     let w = 0.2;
     for(const ch of txt) w += /[0-9]/.test(ch) ? 1 : (ch === '–' || ch === '−' || ch === '-') ? 0.75 : 0.45;
@@ -1030,11 +1057,12 @@
     save();
     if(o.rest !== false) maybeRest(ex, set);
     /* focus mode: the next set to do comes to the front (supersets alternate; after the last set, the next exercise) */
-    if(inFocus()){
+    {
+      /* the cursor follows in list mode too, so switching to focus lands on the set that is next */
       const nx = nextTarget(ex, set);
       const moved = nx && nx.ex !== ex ? 1 : 0;
       if(nx){ a.fx = nx.ex.key; a.fs = nx.set.id; } else { a.fx = ex.key; a.fs = set.id; }
-      renderFocus(moved);
+      if(inFocus()) renderFocus(moved);
     }
     return true;
   }
@@ -1179,9 +1207,16 @@
         /* added load can go below zero (an assisted move is logged as a minus weight); Kit.step stops at 0 */
         const inc = Ex.inc(ex.exId, Math.abs(cur || 0)) || (U.isLb() ? 5 * LB : 2.5);
         v = round2((cur || 0) + dir * inc);
-      } else v = Kit.step(ex.exId, cur == null ? 0 : cur, dir, placeOf());
-      /* lb: keep the number as displayed tidy (132.3, never 132.28); a weight from the kit list stays exact */
-      if(!kit && U.isLb() && isNum(v)) v = U.toKg(Math.round(U.toDisp(v) * 10) / 10);
+      } else if(cur == null && dir > 0 && !kit && Ex.get(ex.exId).eq === 'barbell') v = S.settings.barKg || 20;   /* a first barbell set starts at the empty bar */
+      else v = Kit.step(ex.exId, cur == null ? 0 : cur, dir, placeOf());
+      /* lb: land on the plates people load (143.3 → 145 → 150), never 148.3; a weight from the kit list stays exact */
+      if(!kit && U.isLb() && isNum(v) && cur != null){
+        const incD = Math.round(U.toDisp(Math.abs(v - cur)) * 2) / 2, d = U.toDisp(cur);
+        if(incD >= 0.5){
+          const n = dir > 0 ? Math.floor(d / incD + 1e-6) + 1 : Math.ceil(d / incD - 1e-6) - 1;
+          v = U.toKg(type === 'bw' ? n * incD : Math.max(0, n * incD));
+        } else v = U.toKg(Math.round(U.toDisp(v) * 10) / 10);
+      }
       return v;
     }
     if(f === 'r') return Math.max(0, (cur == null ? 0 : cur) + dir);
@@ -1296,6 +1331,7 @@
     hold = {btn, h: setTimeout(again, HOLD_DELAY)};
   });
   ['pointerup', 'pointercancel', 'blur'].forEach(t => window.addEventListener(t, stopHold));
+  window.addEventListener('resize', () => { if(inFocus()) fitFocus(); });
   document.addEventListener('visibilitychange', stopHold);
   document.addEventListener('mousedown', (ev) => { if(ev.target.closest && ev.target.closest('.wk-st-b')) ev.preventDefault(); });
   document.addEventListener('contextmenu', (ev) => { if(ev.target.closest && ev.target.closest('.wk-st-b')) ev.preventDefault(); });
@@ -1310,7 +1346,7 @@
     swipe = null;
     if(!inFocus() || ev.touches.length !== 1 || Router.overlays().length) return;
     const t = ev.target;
-    if(!t.closest || !t.closest('#wk-focus') || t.closest('.wk-st, .wk-f-rest-m, input, textarea')) return;
+    if(!t.closest || !t.closest('#wk-focus') || t.closest('.wk-st, .wk-f-dock, input, textarea')) return;
     swipe = {x: ev.touches[0].clientX, y: ev.touches[0].clientY, at: Date.now()};
   }, {passive: true});
   document.addEventListener('touchend', (ev) => {
@@ -1562,7 +1598,7 @@
     document.body.classList.toggle('wk-focus-on', focus);
     patchProgress();
     autosize(document.getElementById('wk-notes'));
-    if(focus){ actKey = null; paintAct(); sizeInputs(); patchSteppers(); }
+    if(focus){ actKey = null; fitFocus(); paintAct(); sizeInputs(); patchSteppers(); }
     Rest.ensure();
   }
   function unmount(){
@@ -1573,7 +1609,6 @@
     focusInp = null;
     removeFloating();
     document.body.classList.remove('wk-focus-on');
-    document.body.style.removeProperty('--wk-dock-h');
     try{ document.documentElement.style.overflowAnchor = ''; }catch(e){}
     if(Rest.sheet && !Rest.sheet.closed) Rest.sheet = null;
     const a = A();
@@ -1955,6 +1990,14 @@
     blurActive();
     const toList = modeNow() === 'focus';
     const st = toList ? fState() : null;
+    if(!toList){
+      /* never open focus on a set that is already logged while there is one to do */
+      const ex = a.fx ? findEx(a.fx) : null, cur = ex ? findSet(ex, a.fs) : null;
+      if(!cur || cur.done){
+        const todo = ex && ex.sets.find(x => !x.done), nx = todo ? {ex, set: todo} : firstUnchecked();
+        if(nx){ a.fx = nx.ex.key; a.fs = nx.set.id; }
+      }
+    }
     S.settings.logMode = toList ? 'list' : 'focus';
     Store.commit();
     Router.refresh();
@@ -1984,7 +2027,7 @@
     save();
     Router.refresh();
     haptic(6);
-    UI.toast(home ? 'At home · ' + Kit.label() : 'At the gym');
+    if(home) UI.toast('At home · ' + Kit.label());
   }
   function focusStep(dir){
     const a = A(), st = fState();

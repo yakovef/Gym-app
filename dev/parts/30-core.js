@@ -2691,6 +2691,7 @@ const Builder = {
   build(opts){ return null; },
   homeVersion(tplId){ return null; },
 };
+Builder.open.isStub = true;      /* lets a screen hide its "Build a workout" entry in a build without the builder module */
 /* plain-language findings about the log (owner: insights module, parts/48-insights.js). Safe on an empty log.
    plateau(exId) → {weeks, sessions, kind:'low'|'top'|'kit'|'flat', msg, tip, target:{w, r}|null} | null
    list(n)       → up to n cards, most useful first: [{id, kind, icon, tone:'accent'|'sun'|'warn'|'info', title, text, act, data}]

@@ -256,7 +256,7 @@
       <div class="pf-lv-row">
         <span class="pf-lv-ic">${ic(lv.n === 0 ? 'acorn' : lv.n < 3 ? 'sprout' : 'tree')}</span>
         <div class="grow"><div class="pf-eyebrow">Your oak</div><div class="pf-lv-name">${esc(lv.name)}</div></div>
-        <span class="pf-lv-step num" aria-label="Stage ${lv.n + 1} of ${steps}">${lv.n + 1}<small> of ${steps}</small></span>
+        <span class="pf-lv-step num"><small>Stage </small>${lv.n + 1}<small> of ${steps}</small></span>
       </div>
       ${UI.bar(lv.progress, 'pf-lv-bar')}
       <div class="pf-lv-ft num"><span>${n ? esc(plural(n, 'workout')) + ' so far' : 'It grows with every workout'}</span><span>${esc(to)}</span></div>
@@ -425,7 +425,7 @@
     const pv = S.meta && S.meta.preview;
     const info = safe(() => Store.liveInfo(), null);
     const lead = pv && isNum(pv.copiedAt)
-      ? 'This is a preview. It works on a copy of your log from ' + dayLabel(pv.copiedAt) + ' (' + plural(pv.sessions || 0, 'workout') + ').'
+      ? 'This is a preview. It works on a copy of your log from ' + dayLabel(pv.copiedAt) + ' (' + plural(pv.sessions || 0, 'workout').replace(' ', '\u00a0') + ').'
       : 'This is a preview. It keeps its own log, apart from your real one.';
     const live = !info ? 'No log from the main app was found on this phone.'
       : info.newer ? 'Your real log has ' + plural(info.newer, 'workout') + ' that this copy does not.'
@@ -448,7 +448,7 @@
     let h = previewHtml();
     h += `<div class="card pf-bk${due ? ' due' : ''}">
       <div class="pf-bk-top">
-        <span class="lr-icon pf-bk-ic">${ic('shield')}</span>
+        <span class="pf-tile">${ic('shield')}</span>
         <div class="grow"><div class="pf-bk-v">${days == null ? 'No backup yet' : 'Last backup ' + esc(relDays(days))}</div>
         <div class="pf-bk-s">Your log is stored only on this phone. A backup is one small file with everything in it.</div></div>
       </div>
@@ -956,6 +956,19 @@
   let obScene = null;     /* the small forest on step 1 */
   const isRerun = (params) => !!(params && params.rerun);
   const homeish = (w) => w === 'home' || w === 'bodyweight';
+  /* A new log starts with a home kit in round kilos. Someone who counts in pounds gets round pounds instead:
+     first run only, and only while the list is still the untouched default. */
+  const KIT_KG = [8, 12, 16], KIT_LB = [15, 25, 35];
+  function obKitUnits(){
+    if(isRerun(obParams) || S.sessions.length) return false;
+    const k = Kit.home();
+    const same = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 0.02);
+    const lbKg = KIT_LB.map(x => x * LB);
+    if(!same(k.db, U.isLb() ? KIT_KG : lbKg)) return false;
+    k.db = (U.isLb() ? lbKg : KIT_KG).slice();
+    S.profile.homeKit = k;
+    return true;
+  }
   function obClean(o){
     o = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
     const days = Math.round(Number(o.days));
@@ -1087,6 +1100,7 @@
     obParams = params || {};
     ob = obData(obParams);
     obStep = obStepFor(obParams);
+    if(obStep === 2 && obKitUnits()) setTimeout(() => Store.commit(), 0);
     const dir = obLast < 0 || obLast === obStep ? 0 : obStep < obLast ? -1 : 1;
     obLast = obStep;
     return `<div class="pf-ob s${obStep}" id="pf-ob">
@@ -1183,7 +1197,7 @@
     refreshTimer = setTimeout(tick, 40);
   }
   Store.on(() => { const c = Router.cur(); if(c && MINE.has(c.name)) scheduleRefresh(); });
-  Theme.on(() => { if(obScene){ try{ obScene.update({sky: Theme.sky(), season: S.settings.accent || 'evergreen'}); }catch(e){} } });
+  Theme.on(() => { if(obScene){ try{ obScene.update(obSceneOpts()); }catch(e){} } });
 
   /* reloaded mid-setup: rebuild the step history so the user lands on the same step and Back still works */
   App._afterBoot.push(() => {
@@ -1319,7 +1333,7 @@
       if(kg == null || kg <= 0 || kg > 200){ UI.toast('Enter a weight up to ' + U.fmt(200, 0), {type:'err'}); return; }
       const kit = Kit.home();
       if(kit[key].some(x => Math.abs(x - kg) < 0.05)){ UI.toast('That one is already on the list'); return; }
-      kit[key] = kit[key].concat([round2(kg)]).sort((a, b) => a - b);
+      kit[key] = kit[key].concat([Math.round(kg * 1e4) / 1e4]).sort((a, b) => a - b);
       S.profile.homeKit = kit;
       commit();
       patchKit();
@@ -1603,6 +1617,7 @@
       if(v === S.settings.units) return;
       S.settings.barKg = convertBar(v);
       S.settings.units = v;
+      obKitUnits();
       Store.commit();
       const seg = $('#pf-ob-units'); if(seg) seg.innerHTML = UI.seg('pf:obUnits', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], v);
       patchKit();

@@ -8,6 +8,7 @@
 //                          stages  twelve weeks all at stage 1, 2, 3, 4
 //                          hours   the owner at the in-between hours 5.4 6.05 6.35 6.7 17.3 17.95 18.5 18.7 (or --hours a,b,c)
 //                          seasons the owner at noon in spring, summer, autumn, winter
+//                          growth  3, 17, 40, 60, 80 and 104 weeks of training (states 3w ... 104w)
 // Writes, under shots/<out>/ (git-ignored):
 //   <n>-<time>_<n>-<state>.png      6 times of day x 4 data states at 390x490 (one contact-sheet row per time)
 //   sizes/*.png                     the owner at golden hour and a three-week forest at dawn at 360x440 and 390x844,
@@ -65,6 +66,11 @@ export function dataState(name) {
     const k = weekKeys(104), r = rnd(3);
     return { level: 8, wildlife: ALL_ANIMALS, weeks: k.map((key, i) => { const v = r(); const stage = v < 0.07 ? 0 : v < 0.13 ? 2 : v < 0.3 ? 3 : 4; return { key, stage, full: stage === 4 && r() > 0.25, bloom: r() > 0.62 ? 1 + Math.floor(r() * 3) : 0, current: i === 103 }; }) };
   }
+  const nw = /^(\d+)w$/.exec(name);         // NNw: NN weeks of training at about four workouts a week (for looking at how the forest fills in)
+  if (nw) {
+    const n = +nw[1], k = weekKeys(n), r = rnd(3 + n), pts = n * 3.6, level = [0, 1, 4, 10, 25, 50, 90, 150, 250, 400].filter((v) => pts >= v).length - 1;
+    return { level, wildlife: ALL_ANIMALS.slice(0, Math.min(10, 1 + Math.floor(n / 8))), weeks: k.map((key, i) => { const v = r(); const stage = i === n - 1 ? 2 : v < 0.07 ? 0 : v < 0.13 ? 2 : v < 0.3 ? 3 : 4; return { key, stage, full: stage === 4 && r() > 0.25, bloom: r() > 0.62 ? 1 + Math.floor(r() * 3) : 0, current: i === n - 1 }; }) };
+  }
   const lv = /^lv(\d)$/.exec(name);          // lvN: the hero oak at level N with a handful of weeks (for looking at every growth stage)
   if (lv) {
     const n = +lv[1], k = weekKeys(4 + n);
@@ -118,6 +124,7 @@ if (LINEUP.length) {
   if (LINEUP.includes('levels')) for (let lv = 0; lv <= 9; lv++) await one('lv' + lv + (hour === 12 ? '' : '-h' + hour), { hour, level: lv, weeks: [], wildlife: [] });
   if (LINEUP.includes('stages')) { const k = weekKeys(12); for (let st = 1; st <= 4; st++) await one('st' + st, { hour, level: 0, wildlife: [], weeks: k.map((key, i) => ({ key, stage: st, full: i % 2 === 0, bloom: i % 3 === 0 ? 2 : 0, current: i === 11 })) }); }
   if (LINEUP.includes('hours')) for (const h of (arg('hours', '5.4,6.05,6.35,6.7,17.3,17.95,18.5,18.7').split(',').map(Number))) await one('h' + String(h).replace('.', '_'), Object.assign({ hour: h }, dataState(arg('state', 'owner'))));
+  if (LINEUP.includes('growth')) for (const n of [3, 17, 40, 60, 80, 104]) await one('g' + String(n).padStart(3, '0') + 'w' + (hour === 12 ? '' : '-h' + hour), Object.assign({ hour }, dataState(n + 'w')));
   if (LINEUP.includes('seasons')) for (const se of ['spring', 'summer', 'autumn', 'winter']) await one('se-' + se, Object.assign({ hour }, dataState('owner'), { season: se }));
   if (!has('no-sheets')) report.sheets = sheets(dir);
 }

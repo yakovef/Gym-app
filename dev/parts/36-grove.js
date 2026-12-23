@@ -69,7 +69,7 @@ const Grove = (() => {
     const target = S.profile.weeklyTarget;
     const count = w ? w.count : 0, light = w ? w.light : 0;
     const stage = stageFor(count, target, light);
-    return { key, stage, full: stage === 4, bloom: w ? Math.min(w.prs, 12) : 0, current: key === cur, count, light, target };
+    return { key, stage, full: stage === 4, bloom: w ? Math.min(w.prs, 12) : 0, current: key === cur, count, light, target };   /* bloom = records that week */
   }
   return {
     LEVELS, ANIMALS, STAGE_NAMES, stageFor,
@@ -119,7 +119,11 @@ const Grove = (() => {
       const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
       return Object.assign({
         seed: this.seed(), level: this.level().n,
-        weeks: this.weeks(60).map(w => ({key: w.key, stage: w.stage, full: w.full, bloom: w.bloom, current: w.current})),
+        /* blossoms in the picture: one cluster for a record, two from 4 records, three from 8. Only the last six
+           weeks show them in full; older trees keep a single cluster, so the grove stays calm as it grows */
+        weeks: this.weeks(60).map((w, i, all) => ({key: w.key, stage: w.stage, full: w.full, current: w.current,
+          bloom: Math.min(w.bloom >= 8 ? 3 : w.bloom >= 4 ? 2 : w.bloom >= 1 ? 1 : 0, i >= all.length - 6 ? 3 : 1)})),
+        totalWeeks: Object.keys(data().byWeek).length,          /* every week ever trained: older ones thicken the forest edge */
         wildlife: this.wildlife(), season: S.settings.accent || 'evergreen', sky: Theme.sky(), motion: reduce ? 'reduced' : 'full',
       }, extra || {});
     },
