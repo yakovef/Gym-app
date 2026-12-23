@@ -39,6 +39,30 @@ export async function open(opts = {}) {
     }, seedObj);
   }
   if (opts.now) await page.clock.setFixedTime(new Date(opts.now));   // freeze the clock at an instant (ISO string or ms)
+  // iPhone check (only when GL_SMALL_LOG is set): Safari zooms the page when an input with text under 16 px gets focus.
+  // Every such visible input, on any screen or sheet a test opens, is appended once to that log.
+  if (process.env.GL_SMALL_LOG) {
+    const tag = path.basename(process.argv[1] || '');
+    await page.exposeFunction('__glSmall', (line) => { try { fs.appendFileSync(process.env.GL_SMALL_LOG, line + '  [' + tag + ']\n'); } catch (e) {} });
+    await page.addInitScript(() => {
+      const seen = new Set();
+      const scan = () => { try {
+        document.querySelectorAll('input, select, textarea').forEach((el) => {
+          const ty = (el.getAttribute('type') || '').toLowerCase();
+          if (['checkbox', 'radio', 'range', 'file', 'hidden', 'color', 'button', 'submit'].includes(ty)) return;
+          const r = el.getBoundingClientRect(); if (!r.width || !r.height) return;
+          const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none') return;
+          const px = parseFloat(cs.fontSize); if (!(px < 16)) return;
+          const key = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className ? '.' + String(el.className).trim().split(/\s+/).join('.') : '') + ' ' + px + 'px';
+          if (seen.has(key)) return; seen.add(key);
+          let route = ''; try { route = Router.cur().name; } catch (e) {}
+          if (window.__glSmall) window.__glSmall(key + '  route=' + route);
+        }); } catch (e) {} };
+      let timer = 0; const kick = () => { if (!timer) timer = setTimeout(() => { timer = 0; scan(); }, 150); };
+      const start = () => { new MutationObserver(kick).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden'] }); kick(); };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+    });
+  }
   await page.goto(fileUrl(opts.file || process.env.GL_FILE));
   await page.waitForTimeout(opts.wait || 400);
   const shotsDir = path.join(ROOT, 'shots');
