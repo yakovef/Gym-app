@@ -234,7 +234,7 @@
     const lv = Grove.level();
     const steps = Grove.LEVELS.map(l => `<div class="hm-lv-step${l.n < lv.n ? ' done' : l.n === lv.n ? ' cur' : ''}"><i></i><span>${esc(l.name)}</span><b class="num">${l.at}</b></div>`).join('');
     const animals = Grove.animals().map(a => `<div class="hm-an${a.unlocked ? ' on' : ''}${a.id === animalId ? ' hm-an-hit' : ''}">
-        <span class="hm-an-ic">${ic(a.unlocked ? 'paw' : 'lock', 18)}</span>
+        <span class="hm-an-ic">${Grove.icon(a.id, 22)}</span>
         <span class="grow"><b>${esc(a.name)}</b><small>${esc(a.unlocked ? a.title + ' · ' + D.rel(D.fromTs(a.unlocked)) : a.desc)}</small></span>
       </div>`).join('');
     UI.sheet({title:'Your oak', body: `
@@ -838,10 +838,23 @@
         sub: (t.id === preferId ? 'Planned for this day · ' : '') + (t.ex.length ? Tpl.summary(t) : 'No exercises yet') + (last && t.id !== preferId ? ' · last ' + relLower(last.date) : '')};
     });
     options.push({value:'__empty', label:'Empty workout', sub:'Add exercises as you go', icon:'plus'});
+    if(!dateKey){
+      /* today, somewhere else or something new: the builder makes it from the place, the time and what was trained least */
+      let home = null;
+      try{ home = excludeId ? Builder.homeVersion(excludeId) : null; }catch(e){ logError(e, 'home.homeVersion'); }
+      const top = [{value:'__build', label:'Build a workout', sub:'Pick the place, the time and a focus', icon:'wand'}];
+      if(home && home.ex && home.ex.length){
+        const t = Tpl.get(excludeId);
+        top.push({value:'__home', label:(t ? t.name : 'This workout') + ' at home', sub: plural(home.ex.length, 'exercise') + ' with ' + Kit.label().toLowerCase(), icon:'home'});
+      }
+      options.unshift(...top);
+    }
     const title = dateKey ? 'Log ' + D.fmt(dateKey, {weekday:'long', month:'short', day:'numeric'}) : (excludeId ? 'Do a different one' : 'Start a workout');
     const v = await UI.choose({title, options, footnote: dateKey ? 'Forgot to log it? Add it now and it counts for that day.' : null});
     if(v === undefined) return;
     const extra = dateKey ? {date: dateKey} : {};
+    if(v === '__build'){ Builder.open(); return; }
+    if(v === '__home'){ Builder.open({fromTpl: excludeId, place: 'home'}); return; }
     if(v === '__empty') startWorkout(Object.assign({empty:true}, extra));
     else startWorkout(Object.assign({tplId: v}, extra));
   }

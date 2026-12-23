@@ -1,50 +1,82 @@
 # Gym Log: development folder
 
-The app is ONE file: `../index.html`. It is generated from the fragments in `parts/`
-by `build.py`. Never edit `../index.html` by hand: edit the parts and rebuild.
+The app is ONE file. Nothing in this folder is needed to use it.
 
-Nothing in this folder is needed to use the app.
+## Where things stand
+
+| File | What it is | Built from |
+|---|---|---|
+| `../index.html` | the app in use (v2) | the `parts/` of commit `dc3d701` |
+| `../next.html` | the preview of v3, the forest redesign | `parts/` as they are now, `--channel preview` |
+
+While the preview is running, `parts/` holds the NEW version. Do not rebuild `../index.html`
+from it until the switch is decided: `git show dc3d701:dev/parts/<file>` is the source of the
+app in use, and `split.py --check` no longer matches `../index.html`.
+
+The preview keeps its data under its own storage keys (`gymlog.next*`) and starts from a copy
+of the live app's log, which it only reads. `tools/test-preview.mjs` proves both.
 
 ## Build
 
-    python3 build.py                        # -> dist/index.html (not committed)
-    python3 build.py --out ../index.html    # publish the app
-    python3 build.py --only 41-workout --out dist/workout.html   # core + one module
+    python3 build.py --channel preview --out ../next.html   # publish the preview
+    python3 build.py --channel preview --out dist/next.html # the same, for tests (not committed)
+    python3 build.py --only 41-workout --out dist/w.html    # core + one module
+    python3 build.py --out ../index.html                    # the switch: v3 becomes the app
 
-`build.py` also runs `node --check` on every JS part.
-
-`split.py` is the exact inverse (one built HTML file -> `parts/`), so the sources can
-always be regenerated from the shipped file:
-
-    python3 split.py --check                # prove index.html <-> parts round-trips
+`build.py` joins `parts/` in name order (head, one `<style>` with every `.css`, the shell,
+then every `.js` as its own `<script>`) and runs `node --check` on every JS part. Files whose
+names start with 0, 1, 2, 3 or 99 are shared core and are always included.
 
 ## Layout
 
     parts/
-      00-head.html  01-icons.html           <head>, icons
+      00-head.html  01-icons.html           <head>, app icon
+      05-font.css                           typeface National Park, subset and embedded
+      09-tokens.css                         colours for the four phases of the day (generated)
       10-core.css                           design system
       20-shell.html                         app shell markup
-      30-core.js                            store, router, UI kit, charts, maths
+      30-core.js                            store, router, UI kit, charts, maths, theme, home kit
       31-data.js                            exercise library and programs
       32-pwa.js                             web-app manifest
-      40-home 41-workout 42-train 43-history 44-progress 45-profile 46-summary
+      33-sun.js                             sun and moon positions
+      34-forest.js/.css                     the forest scene engine
+      35-bodymap*.js/.css                   muscle figure (generated data + renderer)
+      36-grove.js                           training read as a forest: level, week trees, animals
+      40-home 41-workout 42-train 43-history 44-progress 45-profile 46-summary 47-builder
                                             feature modules, one .js and one .css each
+      48-insights.js                        plateaus, balance, monthly recap numbers
       99-boot.js                            boot
-    docs/                                   module contract and specs
-    tools/                                  Playwright test harness and scripts
-    scratchtest/                            fixture module for tools/test-router.mjs
+    assets/                                 sources of generated parts, with their licences
+    docs/CONTRACT.md  docs/DESIGN.md        rules and API for modules; the design and screen map
+    tools/                                  generators, Playwright harness, tests
 
-Each JS part becomes its own `<script>`, so a syntax error in one module cannot stop
-the others. Every feature module is an IIFE that registers routes with
-`Router.register(...)` and actions with `Act.on(...)`; see `docs/CONTRACT.md`.
+Every feature module is one IIFE that registers routes with `Router.register(...)` and actions
+with `Act.on(...)`. A syntax error in one module cannot stop the others.
+
+## Generators
+
+    node tools/make-tokens.mjs     # colour tables (OKLCH, contrast-checked) -> parts/09-tokens.css
+    python3 tools/make-font.py     # subset the typeface -> parts/05-font.css
+    node tools/make-bodymap.mjs    # assets/bodymap-source.json -> parts/35-bodymap-data.js
+    node tools/make-icons.mjs      # app icon -> parts/01-icons.html and parts/32-pwa.js
 
 ## Test
 
-Playwright with Chromium must be importable as `playwright` (in a Claude Code cloud
-session: `mkdir -p node_modules && ln -s /opt/node-tools/node_modules/playwright node_modules/playwright`).
+Playwright with Chromium must be importable as `playwright` (in a Claude Code cloud session:
+`mkdir -p node_modules && ln -s /opt/node-tools/node_modules/playwright node_modules/playwright`).
 
-    node tools/make-seeds.mjs && node tools/make-demo.mjs   # test data, dates relative to today
-    node tools/smoke-core.mjs                               # migration of v1 data, no console errors
-    node tools/test-all.mjs                                 # every route x seeds x themes x widths
+    node tools/make-seeds.mjs && node tools/make-demo.mjs   # test data
+    node tools/test-preview.mjs    # the preview never writes the live app's keys; theme switching
+    node tools/test-sun.mjs        # sun times and phases against known values
+    node tools/smoke-core.mjs      # migration of v1 data, no console errors
+    node tools/test-all.mjs --file dist/next.html   # every route x data sets x widths
+    node tools/shoot-forest.mjs    # the scene at six times of day x four amounts of training
+    python3 tools/sheet.py shots/<dir> --cols 4     # contact sheet of screenshots
 
-`dist/`, `shots/`, `tools/seeds/` and `node_modules` are generated and ignored by git.
+Only Chromium is available here, so nothing is verified on iOS Safari.
+`dist/`, `shots/`, `testlogs/`, `tools/seeds/` and `node_modules` are generated and ignored by git.
+
+## Third-party material
+
+- Typeface: National Park, SIL Open Font License 1.1.
+- Muscle figure shapes: react-native-body-highlighter 3.2.0, MIT (`assets/bodymap-LICENSE.txt`).
