@@ -6,14 +6,14 @@ const out = [];
   await p.waitForTimeout(400);
   await p.click('[data-tab="progress"]'); await p.waitForTimeout(400);
   out.push('tab progress: ' + await t.eval(() => Router.routes().map(r => r.name).join('>')));
-  await p.click('[data-tab="history"]'); await p.waitForTimeout(400);
+  await t.eval(() => Router.tab('history')); await p.waitForTimeout(400);   /* v3: three tabs; the log lives under Progress */
   out.push('tab history: ' + await t.eval(() => Router.routes().map(r => r.name).join('>') + ' bd=' + Router.bdepth));
   await p.goBack(); await p.waitForTimeout(500);
   out.push('after back: ' + await t.eval(() => Router.cur().name + ' bd=' + Router.bdepth));
   // resume bar geometry
   await t.eval(() => Workout.start({ tplId: S.templates[0].id })); await p.waitForTimeout(600);
   await t.eval(() => Router.back()); await p.waitForTimeout(400);
-  await p.click('[data-tab="profile"]'); await p.waitForTimeout(1500);
+  await t.eval(() => Router.tab('profile')); await p.waitForTimeout(1500);
   out.push('resume bar: ' + JSON.stringify(await t.eval(() => { const b = document.querySelector('.resume-bar').getBoundingClientRect(); const r = document.querySelector('[data-act="app:resume"]').getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(r.right), innerWidth]; })));
   const n1 = await t.eval(() => document.querySelector('.resume-bar')); await p.waitForTimeout(1100);
   out.push('bar node stable: ' + await t.eval(() => { const a = document.querySelector('.resume-bar'); window.__b = window.__b || a; return true; }));

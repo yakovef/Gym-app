@@ -520,3 +520,7 @@ body.kbd-open .toast-wrap{bottom:calc(var(--safe-bottom) + 12px);}
 .hm-c[data-act]{cursor:pointer;}
 @supports not (color: color-mix(in srgb, red 50%, blue)){ .hm-c.l2{background:var(--accent);opacity:.45;} .hm-c.l3{background:var(--accent);opacity:.72;} .hm-c.bonus{background:var(--c6);opacity:.6;} }
 body{touch-action:manipulation;}
+
+/* faces of a tab (UI.hub): four short labels must fit a 360px phone */
+.seg.hub button{padding:0 4px;font-size:13.5px;}
+@media (max-width:359px){ .seg.hub button{font-size:12.5px;padding:0 2px;} }

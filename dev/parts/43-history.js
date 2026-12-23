@@ -537,7 +537,7 @@
     rendRev = Store.rev;
     const n = I.list.length;
     const add = `<button class="icon-btn filled hi-add" data-act="hi:add" aria-label="Log a past workout">${ic('plus')}</button>`;
-    const head = UI.largeTitle('History', n ? nWorkouts(n) : 'Your training log', add);
+    const head = UI.largeTitle('Progress', n ? nWorkouts(n) : 'Your training log', add) + `<div class="pg-segbar">${UI.hub('progress', 'history')}</div>`;
     if(!n) return head + freshEmpty();
     if(!calMonth) calMonth = D.monthStart(today());
     if(!calSel && view === 'cal') calSel = today();

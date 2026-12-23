@@ -1637,6 +1637,7 @@
       }
       session = {id, tplId: b.tplId || null, name: b.name || 'Workout', date, start, end, dur, ex: exs, notes: (b.notes || '').trim(), rating: 0, improved: []};
       if(b.bonus) session.bonus = true;
+      if(b.place === 'home') session.place = 'home';
       const bw = latestBodyweight(session.date);
       if(isNum(bw)) session.bw = bw;
       S.sessions.push(session);
@@ -1743,11 +1744,20 @@
         a.tplId = tpl.id; a.name = tpl.name;
         a.ex = (tpl.ex || []).filter(r => r && Ex.exists(r.exId)).map(exFromRow);
         if(tpl.light) a.bonus = true;
+        if(tpl.place === 'home') a.place = 'home';
         tpl.lastUsed = t0; Store.commit();
       } else UI.toast('That routine no longer exists — started an empty workout');
+    } else if(opts.custom && Array.isArray(opts.custom.ex)){
+      /* a one-off workout put together elsewhere (the builder): rows shaped like a routine's, nothing is saved as a routine */
+      const c = opts.custom;
+      a.name = String(c.name || '').trim().slice(0, 60);
+      a.ex = c.ex.filter(r => r && Ex.exists(r.exId)).map(exFromRow);
+      if(c.light) a.bonus = true;
+      if(c.place === 'home') a.place = 'home';
     } else if(opts.fromSession){
       const s = Calc.getSession(opts.fromSession);
       if(s){
+        if(s.place === 'home') a.place = 'home';
         const tpl = s.tplId ? Tpl.get(s.tplId) : null;
         a.tplId = tpl ? tpl.id : null;
         a.name = s.name || 'Workout';
@@ -1761,6 +1771,7 @@
         });
       }
     }
+    if(opts.place === 'home' || opts.place === 'gym'){ if(opts.place === 'home') a.place = 'home'; else delete a.place; }
     if(!a.name) a.name = past ? 'Workout' : timeName();
     return a;
   }

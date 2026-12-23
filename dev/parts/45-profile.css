@@ -364,3 +364,16 @@ body[data-route="onboarding"] #view.screen-enter,body[data-route="onboarding"] #
   .pf-ach{padding:12px 11px 11px;}
   .pf-name{font-size:21px;}
 }
+
+/* Look: fixed moments of the day + seasons */
+.pf-phases{display:grid;grid-template-columns:repeat(4, 1fr);gap:8px;margin-top:10px;}
+.pf-phase{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 2px 7px;border-radius:14px;border:1.5px solid var(--border);font-size:12px;font-weight:700;color:var(--text-2);min-width:0;}
+.pf-phase i{width:100%;max-width:54px;height:34px;border-radius:10px;background:var(--pc);box-shadow:inset 0 0 0 1px rgba(128,128,128,.28);position:relative;}
+.pf-phase i::after{content:"";position:absolute;left:8px;right:8px;bottom:7px;height:6px;border-radius:3px;background:var(--pk);}
+.pf-phase.on{border-color:var(--accent);color:var(--text);background:var(--accent-soft);}
+.pf-phase span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+.pf-seasons{display:grid;grid-template-columns:repeat(4, 1fr);gap:8px;}
+.pf-season{display:flex;flex-direction:column;align-items:center;gap:6px;padding:9px 2px 7px;border-radius:14px;border:1.5px solid var(--border);font-size:12px;font-weight:700;color:var(--text-2);min-width:0;}
+.pf-season i{width:30px;height:30px;border-radius:50%;background:var(--sw);display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);}
+.pf-season i svg{stroke-width:3;}
+.pf-season.on{border-color:var(--sw);color:var(--text);}

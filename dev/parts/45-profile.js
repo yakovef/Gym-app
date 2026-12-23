@@ -299,7 +299,7 @@
     </div>`;
     h += `<div class="list-hd">App</div><div class="list rise" style="--i:2">
       ${UI.row({...ti('calc', COL.violet), title:'Tools', sub:'Plates, 1RM and warm-up', chev:true, act:'nav:go', data:{to:'tools'}})}
-      ${UI.row({...ti('settings', COL.slate), title:'Settings', sub:'Units, theme, rest timer and more', chev:true, act:'nav:go', data:{to:'settings'}})}
+      ${UI.row({...ti('settings', COL.slate), title:'Settings', sub:'Units, light and season, rest timer', chev:true, act:'nav:go', data:{to:'settings'}})}
       ${UI.row({...ti('shield', COL.teal), title:'Backup & data', subHtml: `<span class="${due ? 'warn' : ''}">${esc(backupSub)}</span>`, right: due ? `<span class="pf-dot-warn" aria-label="Backup due"></span>` : '', chev:true, act:'nav:go', data:{to:'data'}})}
       ${safe(() => Install.standalone(), true) ? '' : UI.row({...ti('phone', COL.indigo), title:'Install app', sub:'Open full-screen from your Home Screen', chev:true, act:'pf:install'})}
       ${UI.row({...ti('info', COL.cyan), title:'About', sub:'Version ' + APP_VERSION + ' · privacy', chev:true, act:'nav:go', data:{to:'about'}})}
@@ -709,15 +709,24 @@
     const st = S.settings;
     const plates = U.isLb() ? PLATES_LB : PLATES_KG;
     const have = new Set((U.plates() || []).map(Number));
-    const accent = st.accent || 'ember';
-    const sw7 = ACCENTS.map(a => `<button class="pf-swatch${a.id === accent ? ' on' : ''}" data-act="pf:accent" data-v="${esc(a.id)}" style="--sw:${a.c}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${a.id === accent ? ic('check', 16) : ''}</button>`).join('');
+    /* Look: follow the sun (default), follow the phone, or one fixed moment of the day. Season = the accent colour. */
+    const season = SEASONS.some(a => a.id === st.accent) ? st.accent : 'evergreen';
+    const look = st.theme === 'sun' || st.theme === 'system' ? st.theme : 'fixed';
+    const PH = [{v:'day', l:'Day', c:'#f5f3e7', k:'#155b3a'}, {v:'golden', l:'Golden hour', c:'#faefda', k:'#b8642a'}, {v:'twilight', l:'Twilight', c:'#0f181f', k:'#e89a7a'}, {v:'night', l:'Night', c:'#081613', k:'#76d69a'}];
+    const phases = PH.map(x => `<button class="pf-phase${st.theme === x.v ? ' on' : ''}" data-act="pf:theme" data-v="${x.v}" style="--pc:${x.c};--pk:${x.k}" aria-pressed="${st.theme === x.v}"><i></i><span>${esc(x.l)}</span></button>`).join('');
+    const seasons = SEASONS.map(a => `<button class="pf-season${a.id === season ? ' on' : ''}" data-act="pf:accent" data-v="${esc(a.id)}" style="--sw:${a.c}" aria-pressed="${a.id === season}"><i>${a.id === season ? ic('check', 14) : ''}</i><span>${esc(a.name)}</span></button>`).join('');
+    const place = safe(() => Theme.place(), null);
+    const next = safe(() => Theme.nextSun(), null);
+    const lookSub = look === 'sun'
+      ? 'Light by day, dark at night, warm around sunrise and sunset' + (next ? ` · ${next.name === 'sunrise' ? 'sunrise' : 'sunset'} ${D.time(+next.at)}` : '') + (place && place.label ? ` (${place.label})` : '')
+      : look === 'system' ? 'Uses your phone’s light or dark setting' : 'Always the same, whatever the time';
     let h = UI.hdr({title:'Settings', back:true});
     h += `<div class="list-hd">Units</div><div class="list">
       ${srow({icon:'scale', color:COL.blue, title:'Weight units', sub:'Data is stored in kg either way', right: UI.seg('pf:units', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], st.units === 'lb' ? 'lb' : 'kg')})}
     </div>`;
     h += `<div class="list-hd">Appearance</div><div class="list">
-      ${srow({icon:'moon', color:COL.indigo, title:'Theme', below: UI.seg('pf:theme', [{v:'system', l:'System'}, {v:'dark', l:'Dark'}, {v:'light', l:'Light'}], st.theme || 'system')})}
-      ${srow({icon:'palette', color:'var(--accent)', title:'Accent color', below: `<span class="pf-swatches">${sw7}</span>`, full:true})}
+      ${srow({icon:'sun', color:'var(--sun-ink)', title:'Light', sub: lookSub, below: UI.seg('pf:look', [{v:'sun', l:'Follow the sun'}, {v:'system', l:'My phone'}, {v:'fixed', l:'Fixed'}], look) + (look === 'fixed' ? `<span class="pf-phases">${phases}</span>` : ''), full:true})}
+      ${srow({icon:'leaf', color:'var(--accent)', title:'Season', sub:'The colour of buttons and highlights', below: `<span class="pf-seasons">${seasons}</span>`, full:true})}
     </div>`;
     const vib = safe(() => Fx.canVibrate(), false);
     const wake = safe(() => Wake.supported(), false);
@@ -1459,19 +1468,29 @@
       Router.refresh();
       UI.toast('Showing weights in ' + v, {type:'ok'});
     },
-    'pf:theme': (el) => {
-      const v = ['system', 'dark', 'light'].includes(el.dataset.v) ? el.dataset.v : 'system';
+    'pf:look': (el) => {
+      const want = el.dataset.v;
+      /* "Fixed" starts from what is on screen right now, so nothing jumps */
+      const v = want === 'sun' || want === 'system' ? want : (PHASES.includes(S.settings.theme) ? S.settings.theme : Theme.phase);
       if(v === S.settings.theme) return;
       S.settings.theme = v;
-      Theme.apply();
+      Theme.apply({fade: true, force: true});
+      Store.commit();
+      Router.refresh();
+    },
+    'pf:theme': (el) => {
+      const v = THEME_MODES.includes(el.dataset.v) ? el.dataset.v : 'sun';
+      if(v === S.settings.theme) return;
+      S.settings.theme = v;
+      Theme.apply({fade: true, force: true});
       Store.commit();
       Router.refresh();
     },
     'pf:accent': (el) => {
       const v = el.dataset.v;
-      if(!ACCENTS.some(a => a.id === v) || v === S.settings.accent) return;
+      if(!SEASONS.some(a => a.id === v) || v === S.settings.accent) return;
       S.settings.accent = v;
-      Theme.apply();
+      Theme.apply({force: true});
       Store.commit();
       Router.refresh();
     },

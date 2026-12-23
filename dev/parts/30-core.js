@@ -1602,6 +1602,13 @@ const Plan = {
    ===================================================================== */
 const TAB_ROOTS = {home:'home', history:'history', train:'train', progress:'progress', profile:'profile'};
 const TAB_SHOWN = {home:'home', train:'train', progress:'progress', history:'progress', profile:'home'};   /* which of the 3 tab buttons lights up */
+/* faces of a tab, shown as one strip under the large title (UI.hub). Every tab must be a key of TAB_ROOTS. */
+const HUBS = { progress: [
+  {k:'overview', l:'Overview', tab:'progress', seg:'overview'},
+  {k:'records', l:'Lifts', tab:'progress', seg:'records'},
+  {k:'body', l:'Body', tab:'progress', seg:'body'},
+  {k:'history', l:'Log', tab:'history'},
+] };
 const Router = {
   defs: {},
   entries: [],      /* [{k:'r', name, params, scroll} | {k:'o', ov}] — source of truth */
@@ -1696,15 +1703,15 @@ const Router = {
     if(n) this._go(-n);
   },
   /* switch tab: resets the stack to the tab root */
-  tab(t){
+  tab(t, params){
     const root = TAB_ROOTS[t] || 'home';
     this.entries.slice(1).forEach(x => { if(x.k === 'o'){ try{ x.ov._teardown(); }catch(e){} } });
     const curDepth = this.entries.length - 1;
     const cur = this.cur();
-    const sameRoot = cur && cur.name === root && curDepth === (root === 'home' ? 0 : 1) && this.routes().length === curDepth + 1;
+    const sameRoot = !params && cur && cur.name === root && curDepth === (root === 'home' ? 0 : 1) && this.routes().length === curDepth + 1;
     const home = (this.entries[0] && this.entries[0].name === 'home') ? this.entries[0] : {k:'r', name:'home', params:{}, scroll:0};
     if(root === 'home') home.scroll = 0;
-    this.entries = root === 'home' ? [home] : [home, {k:'r', name: root, params:{}, scroll: 0}];
+    this.entries = root === 'home' ? [home] : [home, {k:'r', name: root, params: params || {}, scroll: 0}];
     const newDepth = this.entries.length - 1;
     if(curDepth > newDepth) this._go(newDepth - curDepth);
     else if(curDepth < newDepth) this._push();
@@ -1791,6 +1798,7 @@ document.addEventListener('keydown', (ev) => {
 Act.on({
   'nav:back': () => Router.back(),
   'nav:tab': (el) => Router.tab(el.dataset.tab),
+  'nav:hub': (el) => { const f = (HUBS[el.dataset.area] || []).find(x => x.k === el.dataset.k); if(f){ haptic(6); Router.tab(f.tab, f.seg ? {seg: f.seg} : null); } },
   'nav:go': (el) => { let p = {}; if(el.dataset.p){ try{ p = JSON.parse(el.dataset.p); }catch(e){} } if(el.dataset.id) p.id = el.dataset.id; Router.go(el.dataset.to, p); },
   'ui:close': (el) => { const ov = UI._ovFor(el); if(ov) ov.close(); },
   'ui:noop': () => {},
@@ -1998,6 +2006,19 @@ const UI = {
   largeTitle(title, sub, right){
     return `<div class="hdr" style="min-height:calc(var(--safe-top) + 10px);padding-top:calc(var(--safe-top) + 4px);padding-bottom:0"></div>
       <div class="large-title"><div style="min-width:0">${sub ? `<div class="lt-sub">${esc(sub)}</div>` : ''}<h1>${esc(title)}</h1></div>${right ? `<div class="row-flex">${right}</div>` : ''}</div>`;
+  },
+  /* Faces of one tab ("Progress": Overview | Lifts | Body | Log), listed in HUBS. One strip, shown by every
+     face right under its large title. A face is a tab root (+ optional seg), so switching never grows the
+     back stack. localAct: the action a screen uses to swap its own faces in place (gets data-v = seg). */
+  hub(area, cur, localAct){
+    const faces = HUBS[area] || [];
+    if(faces.length < 2) return '';
+    const here = (Router.cur() || {}).name;
+    return `<div class="seg hub" role="tablist">${faces.map(f => {
+      const on = f.k === cur;
+      const how = (localAct && f.seg && f.tab === here) ? `data-act="${esc(localAct)}" data-v="${esc(f.seg)}"` : `data-act="nav:hub" data-area="${esc(area)}" data-k="${esc(f.k)}"`;
+      return `<button role="tab" aria-selected="${on}" class="${on ? 'on' : ''}" ${how}>${esc(f.l)}</button>`;
+    }).join('')}</div>`;
   },
   /* list row. {icon, iconCls, iconStyle, title, sub, right, chev, act, data, cls, html} */
   row(o){
@@ -2495,13 +2516,119 @@ const Install = {
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); Install.deferred = e; });
 
 /* =====================================================================
+   KIT — what can be loaded where. At the gym anything goes (normal increments).
+   At home only what the owner has (S.profile.homeKit: pull-up bar, a few
+   dumbbells, …). A workout carries its place in S.active.place / session.place
+   ('gym' is the default and is not stored).
+   ===================================================================== */
+const Kit = {
+  /* exercises that need more than their equipment type says: 'pullup' = a pull-up bar, 'bench' = a bench,
+     'rig' = gym furniture nobody has at home (dip bars, a low bar, a back-extension bench, a jump box) */
+  NEED: {pullup:'pullup', chinup:'pullup', dead_hang:'pullup', hanging_leg_raise:'pullup', hanging_knee_raise:'pullup', pullup_band:'pullup',
+         bench_db:'bench', incline_db:'bench', curl_incline_db:'bench', row_db_chest:'bench',
+         dip:'rig', row_inverted:'rig', back_ext:'rig', box_jump:'rig', nordic_curl:'rig'},
+  home(){
+    const k = (S.profile && S.profile.homeKit) || {};
+    return {pullup: k.pullup !== false, bench: !!k.bench, bands: !!k.bands, db: Array.isArray(k.db) ? k.db.slice() : [], kb: Array.isArray(k.kb) ? k.kb.slice() : []};
+  },
+  /* "Pull-up bar · dumbbells 8, 12, 16 kg" */
+  label(){
+    const k = this.home(), out = [];
+    const list = (a) => a.map(x => U.num(x)).join(', ') + ' ' + U.label();
+    if(k.pullup) out.push('Pull-up bar');
+    if(k.db.length) out.push((out.length ? 'dumbbells ' : 'Dumbbells ') + list(k.db));
+    if(k.kb.length) out.push((out.length ? 'kettlebells ' : 'Kettlebells ') + list(k.kb));
+    if(k.bench) out.push(out.length ? 'bench' : 'Bench');
+    if(k.bands) out.push(out.length ? 'bands' : 'Bands');
+    return out.length ? out.join(' · ') : 'Bodyweight only';
+  },
+  /* can this exercise be done at that place? (gym: always) */
+  canDo(exId, place){
+    if(place !== 'home') return true;
+    const e = Ex.get(exId);
+    if(!e || e.missing) return false;
+    const k = this.home(), need = this.NEED[exId];
+    if(need === 'rig') return false;
+    if(need === 'pullup' && !k.pullup) return false;
+    if(need === 'bench' && !k.bench) return false;
+    switch(e.eq){
+      case 'bodyweight': return true;
+      case 'dumbbell': return k.db.length > 0;
+      case 'kettlebell': return k.kb.length > 0;
+      case 'band': return k.bands;
+      case 'cardio': return exId === 'run' || exId === 'walk';
+      default: return false;   /* barbell, machine, cable, smith, EZ bar, trap bar, other */
+    }
+  },
+  /* the weights that exist for this exercise at that place (kg, ascending) — null when any weight can be loaded */
+  weights(exId, place){
+    if(place !== 'home') return null;
+    const eq = Ex.get(exId).eq, k = this.home();
+    const list = eq === 'dumbbell' ? k.db : eq === 'kettlebell' ? k.kb : null;
+    return list && list.length ? list.slice().sort((a, b) => a - b) : null;
+  },
+  /* one step up (dir +1) or down (−1) from w. Home: the next dumbbell that exists. Gym: the usual increment. */
+  step(exId, w, dir, place){
+    const cur = isNum(w) ? w : 0;
+    const list = this.weights(exId, place);
+    if(!list){ const inc = Ex.inc(exId, cur) || (U.isLb() ? 5 * LB : 2.5); return Math.max(0, round2(cur + (dir < 0 ? -inc : inc))); }
+    if(dir > 0){ const up = list.find(x => x > cur + 1e-6); return up == null ? list[list.length - 1] : up; }
+    let down = null; for(const x of list) if(x < cur - 1e-6) down = x;
+    return down == null ? list[0] : down;
+  },
+  /* the closest weight that exists, never heavier than w unless everything is */
+  fit(exId, w, place){
+    const list = this.weights(exId, place);
+    if(!list || !isNum(w)) return w;
+    let best = list[0];
+    for(const x of list) if(x <= w + 1e-6) best = x;
+    return best;
+  },
+  /* reps that match an estimated 1RM at a given weight (inverse Epley), 1..30 */
+  repsFor(e1rm, w){ if(!(e1rm > 0) || !(w > 0)) return 0; return clamp(Math.round(30 * (e1rm / w - 1)), 1, 30); },
+  /* Calc.suggest for a place. With a few fixed dumbbells the next one up is a big jump, so reps climb well past
+     the range first; and a gym weight that does not exist at home becomes "lighter, more reps".
+     → same shape as Calc.suggest: {w, r, t, d, kind, msg} | null */
+  suggest(exId, lo, hi, place, before, exclude){
+    const base = Calc.suggest(exId, lo, hi, before, exclude);
+    const list = this.weights(exId, place);
+    if(!list) return base;
+    const t = Ex.type(exId);
+    const last = Calc.last(exId, before, exclude);
+    const work = last ? last.sets.filter(x => Calc.isWork(x) && Calc.valid(x, t)) : [];
+    const lowR = lo || 8, highR = hi || Math.max(lowR + 4, 12);
+    if(t !== 'wr' || !work.length){
+      /* never done: start in the middle, the owner corrects it on the first set */
+      if(t !== 'wr') return base;
+      return {w: list[Math.floor((list.length - 1) / 2)], r: highR, kind:'hold', msg:'First time at home — pick the pair that leaves 2 reps in the tank'};
+    }
+    const top = Calc.best(work, t);
+    const e1 = Calc.e1rm(top.w, top.r);
+    const onList = list.some(x => Math.abs(x - top.w) < 0.01);
+    if(onList){
+      const next = list.find(x => x > top.w + 1e-6);
+      /* ready for the next pair when the matching reps would still land inside the range */
+      if(next != null && this.repsFor(e1, next) >= lowR) return {w: next, r: clamp(this.repsFor(e1, next), lowR, highR), kind:'up', msg:'Ready for the ' + U.fmt(next) + ' — fewer reps is fine'};
+      if(next == null && top.r >= 20) return {w: top.w, r: top.r, kind:'hold', msg:'Heaviest pair — slow the lowering to 3 seconds'};
+      return {w: top.w, r: (top.r || 0) + 1, kind:'reps', msg:'Same weight, one more rep'};
+    }
+    const w = this.fit(exId, top.w, place);
+    const r = this.repsFor(e1, w);
+    if(w < top.w) return {w, r: clamp(r, lowR, 25), kind:'hold', msg: r > 25 ? 'Light for you — slow the lowering to 3 seconds' : 'Lighter than usual — more reps, same effort'};
+    return {w, r: clamp(r, 3, highR), kind:'hold', msg:'Heavier than usual — fewer reps is fine'};
+  },
+};
+
+/* =====================================================================
    CROSS-MODULE INTERFACES — feature modules fill these in with
    Object.assign(Workout, {...}) etc. Stubs keep the app usable if a
    module fails to load.
    ===================================================================== */
 const Workout = {
   isActive(){ return !!(S && S.active); },
-  start(opts){ UI.toast('Workout module unavailable', {type:'err'}); },   /* opts: {tplId} | {empty:true} | {fromSession:id} | {date:'YYYY-MM-DD'} */
+  /* opts: {tplId} | {empty:true} | {fromSession:id} | {custom:{name, ex:[{exId, sets, lo, hi, rest, note}], light}} (a one-off
+     workout, nothing is saved as a routine); plus optional {date:'YYYY-MM-DD'} (log a past day) and {place:'home'|'gym'} */
+  start(opts){ UI.toast('Workout module unavailable', {type:'err'}); },
   resume(){ Router.go('workout'); },
   discard(){},
   edit(sessionId){ UI.toast('Workout module unavailable', {type:'err'}); },
@@ -2530,6 +2657,20 @@ const BodyUI = { logWeight(){ UI.toast('Body module unavailable'); } };
 /* open the sessions of one calendar day (history module provides a day sheet) */
 const HistoryUI = { day(dateKey){ Router.go('history', {date: dateKey}); } };
 const ShareCard = { session(sessionId){ return Promise.resolve(false); } };
+/* workout builder (owner: builder module). open(preset) shows the builder; build(opts) → a one-off workout
+   {name, place, minutes, ex:[{exId, sets, lo, hi, rest, note}]} | null; homeVersion(tplId) → the same shape */
+const Builder = {
+  open(preset){ UI.toast('The workout builder is not available'); },
+  build(opts){ return null; },
+  homeVersion(tplId){ return null; },
+};
+/* plain-language findings about the log (owner: insights module). Every function must be safe on an empty log.
+   plateau(exId) → {weeks, msg, tip} | null · list(n) → [{id, icon, title, text, act, data}] · month(key) → recap | null */
+const Insights = {
+  plateau(exId){ return null; },
+  list(n){ return []; },
+  month(monthKey){ return null; },
+};
 
 /* =====================================================================
    APP — chrome (resume bar), tab icons, boot helpers

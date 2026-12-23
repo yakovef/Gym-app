@@ -1,0 +1,24 @@
+/* muscle figure (BodyMap.svg): a neutral body, muscles in one hue, five steps */
+.bm{display:flex;justify-content:center;align-items:flex-start;gap:clamp(10px, 5vw, 28px);--bm-rest:var(--surface-3);--bm-ink:var(--accent);}
+.bm-fig{height:var(--bm-h, 220px);width:auto;display:block;overflow:visible;flex:none;}
+.bm-body{fill:var(--surface-2);stroke:var(--border-2);stroke-width:1.5;stroke-linejoin:round;}
+.bm-m{fill:var(--bm-rest);stroke:var(--surface-2);stroke-width:1.6;stroke-linejoin:round;transition:fill var(--dur-2) ease;}
+.bm-m.l1{fill:color-mix(in oklab, var(--bm-ink) 24%, var(--bm-rest));}
+.bm-m.l2{fill:color-mix(in oklab, var(--bm-ink) 43%, var(--bm-rest));}
+.bm-m.l3{fill:color-mix(in oklab, var(--bm-ink) 62%, var(--bm-rest));}
+.bm-m.l4{fill:color-mix(in oklab, var(--bm-ink) 81%, var(--bm-rest));}
+.bm-m.l5{fill:var(--bm-ink);}
+.bm-m.sel{stroke:var(--text);stroke-width:3;paint-order:stroke;}
+.bm-tap .bm-m:not(.bm-x){cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.bm-legend{display:flex;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:600;color:var(--text-3);}
+.bm-legend i{width:16px;height:8px;border-radius:2px;background:var(--surface-3);}
+.bm-legend span:first-child{margin-right:4px;} .bm-legend span:last-child{margin-left:4px;}
+.bm-legend i.l1{background:color-mix(in oklab, var(--accent) 24%, var(--surface-3));}
+.bm-legend i.l2{background:color-mix(in oklab, var(--accent) 43%, var(--surface-3));}
+.bm-legend i.l3{background:color-mix(in oklab, var(--accent) 62%, var(--surface-3));}
+.bm-legend i.l4{background:color-mix(in oklab, var(--accent) 81%, var(--surface-3));}
+.bm-legend i.l5{background:var(--accent);}
+@supports not (color: color-mix(in oklab, red 50%, blue)){
+  .bm-m.l1,.bm-m.l2,.bm-m.l3,.bm-m.l4{fill:var(--bm-ink);} .bm-m.l1{fill-opacity:.28;} .bm-m.l2{fill-opacity:.46;} .bm-m.l3{fill-opacity:.64;} .bm-m.l4{fill-opacity:.82;}
+  .bm-legend i.l1,.bm-legend i.l2,.bm-legend i.l3,.bm-legend i.l4{background:var(--accent);} .bm-legend i.l1{opacity:.28;} .bm-legend i.l2{opacity:.46;} .bm-legend i.l3{opacity:.64;} .bm-legend i.l4{opacity:.82;}
+}

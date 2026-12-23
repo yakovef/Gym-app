@@ -13,7 +13,7 @@ const combos = [
 ];
 for (const c of combos) {
   const t = await open({ seed: c.seed, file: FILE, width: c.width, height: c.height, theme: c.theme });
-  if (c.theme === 'light') await t.eval(() => { S.settings.theme = 'light'; Theme.apply(); });
+  await t.eval((th) => { S.settings.theme = th === 'light' ? 'day' : 'night'; Theme.apply({force: true}); }, c.theme);   /* v3: lock a phase so the sweep does not depend on the clock */
   const routes = await t.eval(() => Object.keys(Router.defs));
   for (const name of routes) {
     if (name === 'onboarding' && c.seed !== 'fresh') continue;

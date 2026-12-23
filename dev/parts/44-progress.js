@@ -1385,7 +1385,7 @@
     beginRender();
     if(p && SEGS.some(x => x.v === p.seg)) st.seg = p.seg;
     return `<div class="pg-root">${UI.largeTitle('Progress', eyebrow())}
-      <div class="pg-segbar">${UI.seg('pg:seg', SEGS, st.seg)}</div>
+      <div class="pg-segbar">${UI.hub('progress', st.seg, 'pg:seg')}</div>
       <div id="pg-body" data-seg="${esc(st.seg)}">${segBody()}</div></div>`;
   }
   function renderRecords(){
