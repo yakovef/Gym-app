@@ -170,12 +170,21 @@
       <div class="hm-scene-cap"><span>${esc(cap)}</span></div>
     </section>`;
   }
+  /* the date sits on the open sky: dark ink on a bright sky, light ink on a dark one (WCAG crossover ≈ 0.18) */
+  function skyLum(hex){
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+    if(!m) return null;
+    const n = parseInt(m[1], 16);
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(n >> 16 & 255) + 0.7152 * f(n >> 8 & 255) + 0.0722 * f(n & 255);
+  }
   function paintInk(){
     const host = document.getElementById('hm-scene');
     if(!host) return;
-    let ink = '';
-    try{ ink = scene && scene.palette && scene.palette.ink ? String(scene.palette.ink) : ''; }catch(e){ ink = ''; }
-    if(ink) host.style.setProperty('--hm-sky-ink', ink); else host.style.removeProperty('--hm-sky-ink');
+    let top = '';
+    try{ top = scene && scene.palette ? scene.palette.skyTop : ''; }catch(e){ top = ''; }
+    const L = skyLum(top);
+    host.classList.toggle('hm-sky-bright', L != null && L > 0.18);
   }
   function mountScene(root){
     const slot = (root || document).querySelector('#hm-art');

@@ -40,6 +40,12 @@ if html.count(MARK) != 2:
     sys.exit(f'ERROR: expected 2 channel markers, found {html.count(MARK)}')
 if args.channel != 'live':
     html = html.replace(MARK, f"'{args.channel}'; /*@CHANNEL*/")
+    # the preview is its own, clearly named app (tab title and the name under a Home Screen icon)
+    for a, b in (('<title>Gym Log</title>', '<title>Gym Log preview</title>'),
+                 ('<meta name="apple-mobile-web-app-title" content="Gym Log">', '<meta name="apple-mobile-web-app-title" content="Gym Log preview">')):
+        if html.count(a) != 1:
+            sys.exit(f'ERROR: expected exactly one {a!r} in the head')
+        html = html.replace(a, b)
 os.makedirs(os.path.join(HERE, 'dist'), exist_ok=True)
 dst = os.path.join(HERE, args.out)
 os.makedirs(os.path.dirname(dst), exist_ok=True)

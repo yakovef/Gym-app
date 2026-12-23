@@ -111,27 +111,27 @@ function lchTo(c, dl, cm, ht, k) {
 const KEYS = {
     night: { s0: '#06131c', s1: '#0c2631', s2: '#1a434f', gl: '#bfe6e0', su: '#fff0c8', mi: '#2e5e66', li: '#b8e6e0',
         r1: '#163b47', m2: '#061a21', g1: '#103436', g2: '#09262a', pa: '#28525c', fd: '#05171c', fl: '#11383b',
-        tk: '#040e11', f1: '#020c0d', rm: '#86bcbc', c1: '#1b414d', c2: '#2a5762', bl: '#a9cfd2', bk: '#6f9aa8',
+        tk: '#040e11', f1: '#020c0d', rm: '#86bcbc', c1: '#1b414d', c2: '#2a5762', bl: '#9fc6cc', bk: '#5f8c9c',
         an: '#020a0c', aw: '#0c1c20', ar: '#1c2224', al: '#8fb8bc',
-        A: { mist: 0.45, glow: 0, hz: 0, cloud: 0.45, rim: 0.4, shade: 0.3, pool: 0.32, haze: 0.5 } },
+        A: { mist: 0.45, glow: 0, hz: 0, cloud: 0.45, rim: 0.3, shade: 0.3, pool: 0.32, haze: 0.5 } },
     dawn: { s0: '#8a8ec6', s1: '#e8bac7', s2: '#ffd5ab', gl: '#ffc9a2', su: '#fff3d6', mi: '#e6dbe9', li: '#ffe2c6',
         r1: '#bbb5d4', m2: '#294c59', g1: '#5e8c7f', g2: '#3a6658', pa: '#d8cbd2', fd: '#1c4141', fl: '#417667',
-        tk: '#243037', f1: '#112b30', rm: '#ffcaa2', c1: '#ffdcc6', c2: '#ffc2a6', bl: '#ffe9ea', bk: '#f2b3c2',
+        tk: '#243037', f1: '#112b30', rm: '#ffcaa2', c1: '#ffdcc6', c2: '#ffc2a6', bl: '#ffe3e6', bk: '#ec9fb4',
         an: '#111f24', aw: '#3a3f42', ar: '#7a4a40', al: '#f0d8d0',
         A: { mist: 0.95, glow: 0.75, hz: 0.8, cloud: 0.85, rim: 0.6, shade: 0.2, pool: 0.45, haze: 0.9 } },
     day: { s0: '#7fbdd0', s1: '#b3dcd8', s2: '#e6f1dc', gl: '#fff7d6', su: '#fffbe8', mi: '#e6f2e4', li: '#fff6d0',
-        r1: '#a5ccc9', m2: '#2b6950', g1: '#b7d174', g2: '#7fae50', pa: '#eee2b4', fd: '#27663d', fl: '#69a84a',
-        tk: '#5b4532', f1: '#163d2b', rm: '#f2f7a8', c1: '#ffffff', c2: '#f4fbf4', bl: '#fff5f2', bk: '#f6b6c6',
-        an: '#2e2a26', aw: '#8a6a48', ar: '#cf6f38', al: '#f4ecd8',
-        A: { mist: 0.5, glow: 0.55, hz: 0.25, cloud: 0.5, rim: 0.5, shade: 0.22, pool: 0.5, haze: 0.75 } },
+        r1: '#a5ccc9', m2: '#2b6950', g1: '#b9cf80', g2: '#84ac58', pa: '#e4dba8', fd: '#2a6644', fl: '#6ea550',
+        tk: '#4b3d30', f1: '#163d2b', rm: '#f2f7a8', c1: '#ffffff', c2: '#f4fbf4', bl: '#ffe4ea', bk: '#ef9cb6',
+        an: '#2e2a26', aw: '#8a6a48', ar: '#c8703c', al: '#f4ecd8',
+        A: { mist: 0.5, glow: 0.55, hz: 0.25, cloud: 0.5, rim: 0.22, shade: 0.22, pool: 0.5, haze: 0.75 } },
     gold: { s0: '#7ea4ba', s1: '#eed9ae', s2: '#f9bd74', gl: '#ffd27a', su: '#fff1c4', mi: '#f8d79c', li: '#ffdf9a',
         r1: '#d4b58c', m2: '#3b4f2e', g1: '#cfbc5c', g2: '#86923c', pa: '#f5dda6', fd: '#364c27', fl: '#a39c38',
-        tk: '#4a3424', f1: '#1f2d1b', rm: '#ffd070', c1: '#ffe6b4', c2: '#ffc98a', bl: '#fff0d8', bk: '#f7b49a',
+        tk: '#43301f', f1: '#1f2d1b', rm: '#ffd070', c1: '#ffe6b4', c2: '#ffc98a', bl: '#ffe9d2', bk: '#f3a487',
         an: '#2a211a', aw: '#8a5f38', ar: '#d9712f', al: '#ffe6b8',
         A: { mist: 0.65, glow: 0.85, hz: 0.8, cloud: 0.8, rim: 0.95, shade: 0.3, pool: 0.55, haze: 0.8 } },
     dusk: { s0: '#383b6e', s1: '#9c6c97', s2: '#f4a189', gl: '#ff9d7a', su: '#ffd0a8', mi: '#c996a8', li: '#ffb9a0',
         r1: '#94799f', m2: '#173742', g1: '#2e5a58', g2: '#1c4044', pa: '#7c7896', fd: '#132f36', fl: '#2a5652',
-        tk: '#16242a', f1: '#0b1f25', rm: '#f2a690', c1: '#f6a48e', c2: '#ffc4a0', bl: '#e8b8c8', bk: '#c98aa8',
+        tk: '#16242a', f1: '#0b1f25', rm: '#f2a690', c1: '#f6a48e', c2: '#ffc4a0', bl: '#e3b3c6', bk: '#b97a9c',
         an: '#0b181d', aw: '#2a3038', ar: '#5a3a3c', al: '#b9a0b0',
         A: { mist: 0.55, glow: 0.7, hz: 0.85, cloud: 0.8, rim: 0.6, shade: 0.25, pool: 0.35, haze: 0.7 } }
 };
@@ -212,7 +212,7 @@ function paletteAt(sky, season) {
     c.h4 = mix(c.m1, q.mi, 0.7 * hz); c.h5 = mix(q.m2, q.mi, 0.4 * hz);
     c.mh = mix(q.m2, q.fl, 0.42);
     c.hg = q.gl; c.mo = MOON; c.md = mix(q.s0, MOON, 0.14); c.st = STAR; c.ff = FIREFLY;
-    c.g3 = mix(q.g2, q.f1, 0.5); c.pb = mix(q.pa, q.mi, 0.45); c.gt = mix(q.g2, q.fd, 0.5); c.fw = mix(q.bl, q.li, 0.3);
+    c.g3 = mix(q.g2, q.f1, 0.5); c.ga = mix(q.g1, q.g2, 0.2); c.gb = mix(q.g1, q.g2, 0.5); c.gc = mix(q.g1, q.g2, 0.8); c.pb = mix(q.pa, q.mi, 0.45); c.gt = mix(q.g2, q.fd, 0.5); c.fw = mix(q.bl, q.li, 0.3);
     c.rk = lch(mix(q.mi, q.m2, 0.5), 0, 0.5, 0); c.rl = mix(c.rk, q.li, 0.45);
     c.sh = mix(q.f1, q.g2, 0.25); c.po = q.li;
     c.tl = mix(q.tk, q.li, 0.28); c.so = lch(q.tk, 0.03, 1.1, 0);
@@ -228,7 +228,7 @@ function paletteAt(sky, season) {
         sp: lch(q.fl, 0.09, 1.25, -18), tk: q.tk
     };
     const gh = mix(q.mi, q.g1, 0.5);                       // ground haze: receding rows drift towards it
-    Object.keys(sp).forEach((k) => { for (let d = 0; d < 3; d++) c[k + d] = d ? mix(sp[k], gh, d * 0.13) : sp[k]; });
+    Object.keys(sp).forEach((k) => { for (let d = 0; d < 4; d++) c[k + d] = d ? mix(sp[k], gh, d * 0.14) : sp[k]; });
 
     const hex = {};
     Object.keys(c).forEach((k) => { hex[k] = labHex(c[k]); });
@@ -327,17 +327,16 @@ function blade(x0, y0, len, ang, w, curl) {
 }
 
 /* ---------- trees of the grove: { tr trunk, cb crown, cl lit pads, cx, cy, rx, ry, top } ---------- */
-function gPine(x, y, h, r, full) {                          // stone pine: bare stem, umbrella crown
-    const lean = (r() - 0.5) * 0.26 * h, cw = h * (0.72 + r() * 0.2) * (full ? 1.1 : 1), ch = h * (0.3 + r() * 0.06);
-    const by = y - h + ch, cx = x + lean, tw = max(1.3, h * 0.05), fx = x + lean * 0.55, fy = y - (h - ch) * 0.72;
-    const tr = limb(x, y, fx, fy, tw * 1.35, tw * 0.85, lean * 0.2)
-        + limb(fx, fy, cx - cw * 0.24, by - ch * 0.15, tw * 0.8, tw * 0.35, -h * 0.015)
-        + limb(fx, fy, cx + cw * 0.22, by - ch * 0.15, tw * 0.8, tw * 0.35, h * 0.015)
-        + limb(fx, fy, cx + cw * 0.02, by - ch * 0.3, tw * 0.7, tw * 0.3, 0);
-    const cb = dome(cx, by, cw, ch, 5 + floor(r() * 2), r, ch * 0.16);
-    const cl = dome(cx - cw * (0.14 + r() * 0.06), by - ch * 0.4, cw * 0.5, ch * 0.5, 3, r, -ch * 0.07)
-        + dome(cx + cw * (0.2 + r() * 0.05), by - ch * 0.46, cw * 0.4, ch * 0.4, 3, r, -ch * 0.06)
-        + (full ? dome(cx - cw * 0.33, by - ch * 0.14, cw * 0.24, ch * 0.26, 2, r, -ch * 0.04) : '');
+function gPine(x, y, h, r, full) {                          // stone pine: bare stem, dense umbrella crown
+    const lean = (r() - 0.5) * 0.22 * h, cw = h * (0.78 + r() * 0.18) * (full ? 1.1 : 1), ch = h * (0.36 + r() * 0.06);
+    const by = y - h + ch, cx = x + lean, tw = max(1.4, h * 0.062), fx = x + lean * 0.6, fy = y - (h - ch) * 0.7;
+    const tr = limb(x, y, fx, fy, tw * 1.4, tw * 0.9, lean * 0.2)
+        + limb(fx, fy, cx - cw * 0.26, by - ch * 0.2, tw * 0.8, tw * 0.35, -h * 0.015)
+        + limb(fx, fy, cx + cw * 0.24, by - ch * 0.2, tw * 0.8, tw * 0.35, h * 0.015)
+        + limb(fx, fy, cx + cw * 0.02, by - ch * 0.35, tw * 0.75, tw * 0.3, 0);
+    const cb = dome(cx, by, cw, ch, 5 + floor(r() * 2), r, ch * 0.13);
+    const cl = dome(cx - cw * 0.03, by - ch * 0.33, cw * 0.84, ch * 0.62, 4, r, -ch * 0.09)
+        + (full ? dome(cx - cw * 0.3, by - ch * 0.12, cw * 0.3, ch * 0.3, 2, r, -ch * 0.05) : '');
     return { tr, cb, cl, cx, cy: by - ch * 0.48, rx: cw / 2, ry: ch * 0.5, top: y - h };
 }
 function gCypress(x, y, h, r, full) {                       // Mediterranean cypress: a narrow flame
@@ -345,24 +344,26 @@ function gCypress(x, y, h, r, full) {                       // Mediterranean cyp
     return { tr: limb(x, y, x, yb - fh * 0.1, tw * 1.3, tw, 0), cb: flame(x, yb, fh, w, tip, r),
         cl: flame(x - w * 0.13, yb - fh * 0.07, fh * 0.8, w * 0.42, tip * 0.8, r), cx: x, cy: yb - fh * 0.42, rx: w / 2, ry: fh * 0.42, top: y - h };
 }
-function gOak(x, y, h, r, full) {                           // young oak: rounded, a little lopsided
-    const lean = (r() - 0.5) * 0.14 * h, cw = h * (0.78 + r() * 0.14) * (full ? 1.08 : 1), ch = h * (0.66 + r() * 0.05);
-    const cx = x + lean, cy = y - h + ch * 0.5, tw = max(1.4, h * 0.06), fx = x + lean * 0.5, fy = y - (h - ch) * 0.9;
+function gOak(x, y, h, r, full) {                           // young oak: rounded, a little lopsided, lit from above
+    const lean = (r() - 0.5) * 0.14 * h, cw = h * (0.8 + r() * 0.14) * (full ? 1.08 : 1), ch = h * (0.64 + r() * 0.05);
+    const cx = x + lean, cy = y - h + ch * 0.5, tw = max(1.5, h * 0.07), fx = x + lean * 0.5, fy = y - (h - ch) * 0.85;
     const tr = limb(x, y, cx, cy + ch * 0.1, tw * 1.5, tw * 0.7, lean * 0.3)
-        + limb(fx, fy, cx - cw * 0.25, cy + ch * 0.05, tw * 0.7, tw * 0.3, -h * 0.02) + limb(fx, fy, cx + cw * 0.27, cy, tw * 0.7, tw * 0.3, h * 0.02);
-    const cb = cloud(cx, cy - ch * 0.04, cw * 0.4, ch * 0.44, 7, r, 0.42)
-        + cloud(cx - cw * 0.27, cy + ch * 0.16, cw * 0.24, ch * 0.24, 5, r, 0.42) + cloud(cx + cw * 0.28, cy + ch * 0.12, cw * 0.23, ch * 0.25, 5, r, 0.42);
-    const cl = dome(cx - cw * 0.1, cy - ch * 0.08, cw * 0.5, ch * 0.36, 3, r, -ch * 0.07)
-        + dome(cx + cw * 0.24, cy + ch * 0.06, cw * 0.3, ch * 0.22, 2, r, -ch * 0.05) + dome(cx - cw * 0.3, cy + ch * 0.2, cw * 0.28, ch * 0.18, 2, r, -ch * 0.04);
-    return { tr, cb, cl, cx, cy, rx: cw / 2, ry: ch / 2, top: y - h };
+        + limb(fx, fy, cx - cw * 0.27, cy + ch * 0.1, tw * 0.7, tw * 0.3, -h * 0.02) + limb(fx, fy, cx + cw * 0.29, cy + ch * 0.05, tw * 0.7, tw * 0.3, h * 0.02);
+    const A = [[0, -0.04, 0.4, 0.44, 7], [-0.27, 0.16, 0.24, 0.24, 5], [0.28, 0.12, 0.23, 0.25, 5]];
+    let cb = '', cl = '';
+    A.forEach((a) => { cb += cloud(cx + cw * a[0], cy + ch * a[1], cw * a[2], ch * a[3], a[4], r, 0.42); });
+    A.forEach((a) => { cl += cloud(cx + cw * (a[0] - 0.045), cy + ch * (a[1] - 0.1), cw * a[2] * 0.86, ch * a[3] * 0.8, a[4], r, 0.42); });
+    const hi = cloud(cx - cw * 0.12, cy - ch * 0.22, cw * 0.21, ch * 0.17, 5, r, 0.42) + cloud(cx + cw * 0.2, cy - ch * 0.03, cw * 0.11, ch * 0.09, 4, r, 0.42);
+    return { tr, cb, cl, hi, cx, cy, rx: cw / 2, ry: ch / 2, top: y - h };
 }
 function gOlive(x, y, h, r, full) {                         // olive: low, wide, forked, silvery
     const hh = h * 0.8, cw = hh * (1 + r() * 0.2) * (full ? 1.08 : 1), tw = max(1.5, hh * 0.085);
     const fx = x + (r() - 0.5) * hh * 0.08, fy = y - hh * 0.32, ax = x - cw * 0.24, ay = y - hh * 0.62, bx = x + cw * 0.22, by = y - hh * 0.7;
     const tr = limb(x, y, fx, fy, tw * 1.7, tw * 1.1, hh * 0.04) + limb(fx, fy, ax, ay, tw * 0.9, tw * 0.4, -hh * 0.05) + limb(fx, fy, bx, by, tw * 0.9, tw * 0.4, hh * 0.05);
-    const cb = cloud(ax, ay, cw * 0.3, hh * 0.24, 6, r, 0.4) + cloud(bx, by, cw * 0.31, hh * 0.25, 6, r, 0.4) + cloud(x, y - hh * 0.82, cw * 0.25, hh * 0.18, 5, r, 0.4);
-    const cl = dome(ax - cw * 0.02, ay - hh * 0.03, cw * 0.36, hh * 0.2, 2, r, -hh * 0.04) + dome(bx + cw * 0.02, by - hh * 0.05, cw * 0.36, hh * 0.2, 2, r, -hh * 0.04)
-        + dome(x, y - hh * 0.86, cw * 0.28, hh * 0.13, 2, r, -hh * 0.03);
+    const A = [[ax, ay, 0.3, 0.24, 6], [bx, by, 0.31, 0.25, 6], [x, y - hh * 0.82, 0.25, 0.18, 5]];
+    let cb = '', cl = '';
+    A.forEach((a) => { cb += cloud(a[0], a[1], cw * a[2], hh * a[3], a[4], r, 0.4); });
+    A.forEach((a) => { cl += cloud(a[0] - cw * 0.03, a[1] - hh * 0.05, cw * a[2] * 0.82, hh * a[3] * 0.74, a[4], r, 0.4); });
     return { tr, cb, cl, cx: x, cy: y - hh * 0.68, rx: cw / 2, ry: hh * 0.34, top: y - hh * 1.02 };
 }
 function gSapling(x, y, h, r) {
@@ -378,7 +379,7 @@ function gSprout(x, y, h, r) {
         cl: '', cx: x + b, cy: y - h * 0.7, rx: h * 0.6, ry: h * 0.35, top: y - h };
 }
 const GROW = { pine: gPine, cypress: gCypress, oak: gOak, olive: gOlive };
-const TONE = { pine: ['pd', 'pl'], cypress: ['cd', 'cl'], oak: ['od', 'om'], olive: ['vd', 'vl'] };
+const TONE = { pine: ['pd', 'pl'], cypress: ['cd', 'cl'], oak: ['od', 'om', 'ol'], olive: ['vd', 'vl'] };
 const STAGE_H = [0, 0.16, 0.38, 0.68, 1];
 function speciesOf(seed, key) { const v = rngFor(seed, 'sp', key)(); return v < 0.32 ? 'pine' : v < 0.54 ? 'cypress' : v < 0.82 ? 'oak' : 'olive'; }
 
@@ -399,17 +400,17 @@ function weekTree(wk, sl, U, seed) {
     if (st === 1) html += '<path class="foc-sp' + b + '" d="' + t.cb + '"/>';
     else {
         html += '<path class="fo-rim foc-rm" d="' + t.cb + '"/><path class="foc-' + (st === 2 ? tn[1] : tn[0]) + b + '" d="' + t.cb + '"/>';
-        if (t.cl) html += '<path class="foc-' + (st === 2 ? 'sp' : kind === 'oak' ? 'om' : tn[1]) + b + '" d="' + t.cl + '"/>';
-        if (kind === 'oak' && st >= 3) html += '<path class="foc-ol' + b + '" d="' + dome(t.cx - t.rx * 0.2, t.cy - t.ry * 0.3, t.rx * 0.62, t.ry * 0.42, 2, r, -t.ry * 0.07) + '"/>';
+        if (t.cl) html += '<path class="foc-' + (st === 2 ? 'sp' : tn[1]) + b + '" d="' + t.cl + '"/>';
+        if (t.hi) html += '<path class="foc-' + tn[2] + b + '" d="' + t.hi + '"/>';
     }
     const bloom = wk.bloom | 0;
     if (bloom > 0) {                                         // blossoms: a pink disc with a pale one on top
-        const nb = st >= 3 ? min(12, 2 + bloom * 2) : st === 2 ? min(3, bloom) : 1, br = max(1.25, 0.0042 * U * sl.s + 0.7);
+        const nb = st >= 3 ? min(9, 1 + bloom * 2) : st === 2 ? min(2, bloom) : 1, br = max(1.05, 0.0027 * U * sl.s + 0.6);
         let dl = '', dk = '';
         for (let i = 0; i < nb; i++) {
             const a = r() * TAU, q = Math.sqrt(r()) * 0.8, rad = br * (0.8 + r() * 0.5);
             const px = st === 1 ? t.cx : t.cx + cos(a) * t.rx * q, py = st === 1 ? t.top : t.cy + sin(a) * t.ry * q - t.ry * 0.12;
-            dk += ell(px + rad * 0.3, py + rad * 0.4, rad * 1.08, rad * 1.08); dl += ell(px, py, rad, rad);
+            dk += ell(px, py, rad * 1.2, rad * 1.2); dl += ell(px - rad * 0.2, py - rad * 0.22, rad * 0.62, rad * 0.62);
         }
         html += '<path class="foc-bk" d="' + dk + '"/><path class="foc-bl" d="' + dl + '"/>';
     }
@@ -418,8 +419,8 @@ function weekTree(wk, sl, U, seed) {
 
 /* ---------- the hero oak: ten growth stages ---------- */
 const OAKP = [null, null, null,                              // h, crown width, crown height, trunk width (x U), foliage clumps
-    [0.125, 0.085, 0.068, 0.0075, 3], [0.2, 0.16, 0.125, 0.013, 5], [0.295, 0.275, 0.195, 0.022, 8], [0.365, 0.33, 0.25, 0.028, 10],
-    [0.425, 0.41, 0.295, 0.036, 12], [0.465, 0.49, 0.325, 0.046, 14], [0.5, 0.56, 0.35, 0.058, 17]];
+    [0.125, 0.09, 0.07, 0.009, 3], [0.2, 0.17, 0.125, 0.016, 5], [0.295, 0.3, 0.195, 0.03, 8], [0.365, 0.36, 0.25, 0.038, 10],
+    [0.425, 0.44, 0.295, 0.047, 12], [0.465, 0.51, 0.325, 0.058, 14], [0.5, 0.58, 0.35, 0.07, 17]];
 function heroOak(x, y, U, level, seed) {
     const pa = (cls, d) => '<path class="' + cls + '" d="' + d + '"/>';
     const perch = {};
@@ -465,36 +466,38 @@ function heroOak(x, y, U, level, seed) {
         tr += 'M' + P(x - bw * 1.75, y + 1) + 'Q' + P(x - bw * 0.95, y - clear * 0.02) + ' ' + P(x - tw * 0.48, y - clear * 0.17) + 'L' + P(x - tw * 0.1, y + 1) + 'Z'
             + 'M' + P(x + tw * 0.1, y + 1) + 'L' + P(x + tw * 0.48, y - clear * 0.14) + 'Q' + P(x + bw * 0.9, y - clear * 0.02) + ' ' + P(x + bw * 1.6, y + 1) + 'Z';
     }
-    let cb = ell(cx, cyc - ch * 0.03, cw * 0.3, ch * 0.3), cm = '', cl = '';
+    let cb = ell(cx, cyc - ch * 0.08, cw * 0.3, ch * 0.3), cm = '', cl = '', pk = '';
     if (level >= 5) {                                        // one low bare bough: character, and a perch
         const sx = x + tw * 0.38, sy = y - clear * 0.7, ex = x + cw * 0.36, ey = yb + clear * 0.04, bend = clear * 0.08;
         tr += limb(sx, sy, ex, ey, tw * 0.36, tw * 0.13, bend);
         cb += cloud(ex + cw * 0.025, ey - ch * 0.035, cw * 0.075, ch * 0.085, 5, rr, 0.42);
-        cm += dome(ex + cw * 0.02, ey - ch * 0.03, cw * 0.115, ch * 0.08, 2, rr, -ch * 0.015);
+        cm += cloud(ex + cw * 0.018, ey - ch * 0.05, cw * 0.06, ch * 0.062, 5, rr, 0.42);
         const l = hypot(ex - sx, ey - sy) || 1, nx = -(ey - sy) / l, ny = (ex - sx) / l;
         perch.branch = [(sx + ex) / 2 + nx * bend * 0.5 - cw * 0.02, (sy + ey) / 2 + ny * bend * 0.5 - tw * 0.13];
     }
-    /* canopy: a ring of clumps over the dome plus a few inside; each clump gets a lit pad */
+    /* canopy: a ring of clumps over the dome plus a few inside. Shading treats it as one mass:
+       the mid tone is every clump nudged towards the light, the highlight only crowns the top */
     const ring = n <= 3 ? n : Math.round(n * 0.62), rc = cw * 0.5 * (n <= 3 ? 0.6 : 0.95 / Math.sqrt(n) + 0.08);
     for (let i = 0; i < n; i++) {
         const rj = rngFor(seed, 'oakc', i);
-        let px, py, k = 0.9 + rj() * 0.25;
+        let px, py, kk = 0.82 + rj() * 0.42;
         if (i < ring) {
-            const a = (lerp(202, -22, ring === 1 ? 0.5 : i / (ring - 1)) + (rj() - 0.5) * 70 / ring) * PI / 180;
+            const a = (lerp(208, -28, ring === 1 ? 0.5 : i / (ring - 1)) + (rj() - 0.5) * 80 / ring) * PI / 180;
             px = cx + cos(a) * (cw / 2 - rc * 0.8); py = cyc - sin(a) * (ch / 2 - rc * 0.62);
         } else {
             const m = n - ring, u = m === 1 ? 0.5 : (i - ring) / (m - 1);
-            px = cx + (u - 0.5) * cw * 0.52 + (rj() - 0.5) * rc * 0.4; py = cyc + ch * (0.1 + (rj() - 0.5) * 0.2); k *= 1.08;
+            px = cx + (u - 0.5) * cw * 0.5 + (rj() - 0.5) * rc * 0.5; py = cyc - ch * (0.02 + (rj() - 0.5) * 0.22); kk *= 1.06;
         }
-        const rx = rc * k, ry = rx * 0.8;
+        const rx = rc * kk, ry = rx * 0.8;
         cb += cloud(px, py, rx, ry, 6, rj, 0.4);
-        cm += dome(px - rx * 0.05, py + ry * 0.16, rx * 1.5, ry * 1.05, 3, rj, -ry * 0.2);
-        if (py < cyc + ch * 0.14) cl += dome(px - rx * 0.12, py - ry * 0.22, rx * 0.95, ry * 0.6, 2, rj, -ry * 0.12);
+        cm += cloud(px - rx * 0.1, py - ry * 0.22, rx * 0.9, ry * 0.86, 6, rj, 0.4);
+        if (py < cyc + ch * 0.02) cl += cloud(px - rx * 0.2, py - ry * 0.42, rx * 0.6, ry * 0.5, 5, rj, 0.4);
+        if (i % 2 === 0 && py < cyc + ch * 0.2) pk += leaf(px - rx * 0.55, py + ry * 0.62, px + rx * 0.5, py + ry * 0.7, ry * 0.2);
     }
     html += pa('foc-tk0', tr) + pa('foc-tl fo-o4', limb(x - tw * 0.26 + lean * 0.1, y - clear * 0.03, xf - tw * 0.25, yf, tw * 0.3, tw * 0.2, 0));
     if (level >= 8) html += pa('foc-an', ell(x + tw * 0.06, y - clear * 0.4, tw * 0.15, tw * 0.25));
     if (level === 3) html += pa('foc-tl', limb(x + tw * 2.4, y, x + tw * 2.4, y - h * 0.52, 1.6, 1.3, 0) + limb(x, y - h * 0.4, x + tw * 2.4, y - h * 0.44, 0.9, 0.9, 0));
-    html += pa('fo-rim fo-rim2 foc-rm', cb) + pa('foc-od0', cb) + pa('foc-om0', cm) + pa('foc-ol0', cl);
+    html += pa('fo-rim fo-rim2 foc-rm', cb) + pa('foc-od0', cb) + pa('foc-om0', cm) + pa('foc-od0 fo-o6', pk) + pa('foc-ol0', cl);
     perch.trunk = [x - tw * 0.5 + lean * 0.1, y - clear * 0.5, tw];
     perch.ground = [x + bw + U * 0.022, y + 1];
     return { html, shadow: ell(x + cw * 0.03, y + 1.5, cw * 0.44, max(2, cw * 0.06)), x, y, top: y - h, cx, rx: cw / 2, perch, level, tw };
@@ -513,24 +516,24 @@ const FAUNA = (() => {
         spikes += 'M' + P(-4 + cos(a1) * 27, -8 - sin(a1) * 22) + 'L' + P(-4 + c * 35, -8 - s * 29.5) + 'L' + P(-4 + cos(a2) * 27, -8 - sin(a2) * 22) + 'Z';
     }
     return {
-        deer: { h: 118, tone: 'aw', size: 0.06,
+        deer: { h: 118, tone: 'aw', size: 0.068,
             d: E(-4, -54, 30, 13.5, -3) + E(-25, -55, 14, 14) + E(17, -56, 13, 15) + L(17, -60, 31, -86, 15, 8, 3) + E(35, -90, 8.5, 5.5, 15) + L(36, -90, 48, -85, 7.5, 4, 0)
                 + L(30, -93, 22, -101, 4.5, 1.2, 1.5) + L(33, -94, 31, -114, 2.2, 1, -3) + L(31.6, -104, 39, -111, 1.7, 0.8, 1) + L(31.2, -109, 25, -117, 1.5, 0.7, -1)
                 + L(35, -94, 37, -112, 1.8, 0.9, 2) + L(36.4, -104, 43, -108, 1.4, 0.7, 1)
                 + L(20, -48, 21, 0, 6.5, 2.8, -1) + L(12, -48, 9.5, 0, 6.5, 2.8, 1) + L(-24, -50, -20, 0, 9, 2.8, -4) + L(-31, -50, -33, 0, 9, 2.8, -3) + E(-38, -60, 4, 6.5, 25),
             acc: [['al', E(-38.6, -58.5, 2.8, 5, 25)]] },
-        fox: { h: 78, tone: 'ar', size: 0.05,
+        fox: { h: 78, tone: 'ar', size: 0.052,
             d: E(-6, -16, 16, 16) + E(2, -32, 12, 20, -14) + E(10, -56, 10, 8.5) + 'M12 -61L30 -52.5L13 -49Z' + 'M2 -60L3 -76L11 -64Z' + 'M10 -63L14 -78L19 -62Z'
                 + L(9, -28, 11, 0, 7, 4, 0) + L(3, -26, 4, 0, 7, 4, 0) + L(-14, -8, -42, -11, 11, 14, 7) + E(-46, -12, 9, 7, -10),
             acc: [['al', E(-49, -12.5, 6, 5, -10) + E(8.5, -40, 4.2, 9, -12)]] },
-        hare: { h: 82, tone: 'aw', size: 0.045,
+        hare: { h: 82, tone: 'aw', size: 0.043,
             d: E(-5, -14, 15, 14) + E(3, -28, 10, 16, -15) + E(9, -47, 8.5, 7, -10) + L(6, -52, 0, -80, 5.5, 2.5, -2) + L(10, -53, 9, -82, 5.5, 2.5, 1.5)
                 + L(9, -24, 11, 0, 5, 3.2, 0) + E(0, -3, 13, 3.5),
             acc: [['al', E(-20, -9, 5, 5)]] },
         hedgehog: { h: 38, tone: 'aw', size: 0.024,
             d: 'M-30 0Q-36 -27 -8 -31Q14 -32 25 -15L39 -5Q38 0 30 0Z' + spikes + E(-17, -1.5, 4.5, 3) + E(13, -1.5, 4.5, 3),
             acc: [['al', 'M22 -14L39 -5Q38 0 30 0L19 0Q26 -6 22 -14Z'], ['an', E(38.4, -4.6, 1.9, 1.9) + E(28, -9.5, 1.3, 1.3)]] },
-        squirrel: { h: 60, tone: 'ar', size: 0.036,
+        squirrel: { h: 60, tone: 'ar', size: 0.031,
             d: E(-1, -9, 11, 9.5) + E(2, -21, 8.5, 13, -12) + E(8, -37, 7.5, 6.5, -8) + 'M3 -41L4 -51L9 -43Z' + L(5, -25, 13, -23, 4.5, 2.8, 1) + E(6, -1.8, 8, 2.4)
                 + L(-9, -5, -23, -28, 9, 14, 9) + L(-23, -28, -13, -52, 14, 9, 9) + E(-12, -53, 7.5, 6.5),
             acc: [['al', E(4.5, -19, 3.6, 8, -12)]] },
@@ -580,23 +583,22 @@ function animalMarkup(nm, x, y, U, flip, scale) {
 const XV = 0.6, YV = 0.625, YF = 0.85;       // vanishing point, and the y of the front row
 const OAK_X = 0.38, OAK_S = 0.64;            // the hero oak: left of centre, in the middle distance
 const GY = 0.655;                            // back edge of the clearing
-const LANES = [[0.8, 1], [0.145, 0.96], [0.985, 0.9], [0, 0.86], [1.22, 0.6], [-0.32, 0.62], [1.5, 0.42], [-0.62, 0.44], [1.9, 0.33], [-1, 0.34]];
+/* Grove slots, newest week first: rows on the ground plane (scale s, y = YV + (YF - YV) * s) and the
+   x of each tree in the row. Rows are staggered so a tree shows between the two in front of it; the
+   oak's foot, the path and three clear spots for animals stay free. */
+const ROWS = [[1, [0.8, 0.15]], [0.83, [0.945, 0.045, 0.275]], [0.69, [0.715, 0.215, 0.875]], [0.575, [0.79, 0.095, 0.525, 0.955]],
+    [0.48, [0.69, 0.29, 0.835, 0.155, 0.47]], [0.4, [0.735, 0.225, 0.565, 0.895, 0.045]], [0.335, [0.785, 0.1, 0.515, 0.95]],
+    /* from here on: weeks that have merged into the edge of the forest */
+    [0.28, [0.68, 0.83, 0.18, 0.56, 0.92, 0.27, 0.46, 0.74]], [0.235, [0.66, 0.71, 0.87, 0.14, 0.23, 0.53, 0.97, 0.06, 0.78, 0.47]],
+    [0.2, [0.69, 0.75, 0.82, 0.9, 0.1, 0.19, 0.3, 0.5, 0.57, 0.96]]];
 function groveSlots(seed) {
     const r = rngFor(seed, 'slots'), out = [];
-    LANES.forEach((ln) => {
-        for (let s = ln[1]; s > 0.165; s *= 0.8) {
-            const sj = s * (1 + (r() - 0.5) * 0.05), x = XV + (ln[0] - XV) * sj + (r() - 0.5) * 0.024 * sj, dx = abs(x - OAK_X);
-            if (x < 0.035 || x > 0.965) continue;
-            if ((sj > 0.52 && sj < 0.8 && dx < 0.085) || (sj <= 0.52 && dx < 0.05)) continue;      // keep the foot of the oak clear
-            out.push({ fx: x, fy: YV + (YF - YV) * sj, s: sj });
-        }
-    });
-    out.sort((a, b) => b.s - a.s);
+    ROWS.forEach((row) => { row[1].forEach((x) => { const sj = row[0] * (1 + (r() - 0.5) * 0.04); out.push({ fx: x + (r() - 0.5) * 0.022 * sj, fy: YV + (YF - YV) * sj, s: sj }); }); });
     return out;
 }
 /* the path: centre and half width (fractions of the width) at depth t: 0 where it enters the forest, 1 at the bottom edge */
-const pathC = (t) => 0.5 + 0.1 * pow(1 - t, 1.15) + 0.028 * sin(PI * t) - 0.012 * sin(TAU * t);
-const pathW = (t) => 0.006 + 0.155 * pow(t, 1.7);
+const pathC = (t) => 0.6 - 0.1 * t + 0.05 * sin(TAU * t);
+const pathW = (t) => 0.006 + 0.105 * pow(t, 1.7);
 function moonD(R, lit) {
     const rx = n1(R * abs(1 - 2 * lit));
     return 'M0 ' + n1(-R) + 'A' + n1(R) + ' ' + n1(R) + ' 0 0 1 0 ' + n1(R) + 'A' + rx + ' ' + n1(R) + ' 0 0 ' + (lit > 0.5 ? 1 : 0) + ' 0 ' + n1(-R) + 'Z';
@@ -675,13 +677,13 @@ function buildScene(W, H, o, uid, sky) {
             if (y > skyline(x) - 6) continue;
             if (big && tw.length < 6) tw.push([x, y, rad]); else sd += dot(x, y, rad);
         }
-        for (let i = 0; i < 4; i++) {                        // thin streaks of cloud that catch the low light
-            const cx = W * (0.06 + rc() * 0.88), cy = H * (0.12 + i * 0.07 + rc() * 0.04), w = W * (0.2 + rc() * 0.3), hh = H * (0.006 + rc() * 0.007);
-            cd += leaf(cx - w / 2, cy, cx + w / 2, cy, hh) + leaf(cx - w * 0.2, cy - hh * 0.5, cx + w * 0.36, cy - hh * 0.5, hh * 1.15);
-            ce += leaf(cx - w * 0.36, cy + hh * 0.45, cx + w * 0.4, cy + hh * 0.45, hh * 0.42);
+        for (let i = 0; i < 3; i++) {                        // a few stacked streaks of cloud that catch the low light
+            const cx = W * ([0.74, 0.2, 0.5][i] + (rc() - 0.5) * 0.12), cy = H * ([0.21, 0.3, 0.1][i] + rc() * 0.035), w = W * ([0.34, 0.26, 0.2][i] + rc() * 0.1), hh = H * (0.0075 + rc() * 0.004);
+            cd += leaf(cx - w / 2, cy, cx + w / 2, cy, hh) + leaf(cx - w * 0.3, cy - hh * 0.95, cx + w * 0.28, cy - hh * 0.95, hh * 0.9) + leaf(cx - w * 0.04, cy + hh * 1.15, cx + w * 0.44, cy + hh * 1.15, hh * 0.6);
+            ce += leaf(cx - w * 0.4, cy + hh * 0.55, cx + w * 0.34, cy + hh * 0.55, hh * 0.4);
         }
         s += '<g class="fo-cloud">' + pa('foc-c1', cd) + pa('foc-c2', ce) + '</g>' + pa('fo-stars foc-st', sd)
-            + '<g class="fo-moon" transform="' + a.mt + '"><circle r="' + n1(U * 0.13) + '" ' + url('mg') + '/><circle class="foc-md" r="' + n1(U * 0.027) + '"/><path class="fo-moonlit foc-mo" transform="' + a.mr + '" d="' + a.md + '"/></g>'
+            + '<g class="fo-moon" transform="' + a.mt + '"><circle r="' + n1(U * 0.13) + '" ' + url('mg') + '/><circle class="foc-mo" opacity=".07" r="' + n1(U * 0.027) + '"/><path class="fo-moonlit foc-mo" transform="' + a.mr + '" d="' + a.md + '"/></g>'
             + '<circle class="fo-sun foc-su" cx="' + a.sx + '" cy="' + a.sy + '" r="' + a.sr + '"/>';
         nodes.push({ cls: 'fo-l fo-sky', box: [0, 0, W, H * 0.66], html: s });
         nodes.push({ cls: 'fo-tws', kids: tw.map((t, i) => ({ cls: 'fo-tw', box: [t[0] - 3, t[1] - 3, 6, 6], style: 'animation-duration:' + (3.2 + i * 0.9) + 's;animation-delay:-' + (i * 1.7) + 's', html: '<path class="foc-st" d="' + dot(t[0], t[1], t[2]) + '"/>' })) });
@@ -759,14 +761,14 @@ function buildScene(W, H, o, uid, sky) {
 
     /* --- the clearing --- */
     const wk = o.weeks.slice().reverse();                    // newest first
-    const slotPx = (sl) => ({ x: sl.fx * W, y: sl.fy * H, s: sl.s, band: sl.s >= 0.74 ? 0 : sl.s >= 0.48 ? 1 : 2 });
+    const slotPx = (sl) => ({ x: sl.fx * W, y: sl.fy * H, s: sl.s, band: sl.s >= 0.9 ? 0 : sl.s >= 0.64 ? 1 : sl.s >= 0.45 ? 2 : 3 });
     const oak = heroOak(W * OAK_X, H * (YV + (YF - YV) * OAK_S), U, o.level, seed);
     const trees = {}, items = [];
     let shade = oak.shadow, pool = null;
     wk.slice(0, MAX_GROVE).forEach((w, i) => {
         if (!slots[i]) return;
         const t = weekTree(w, slotPx(slots[i]), U, seed);
-        t.slot = slots[i]; t.sway = i < 4 && t.stage >= 2; t.week = w;
+        t.slot = slots[i]; t.sway = i < 5 && t.stage >= 2; t.week = w;
         trees[w.key] = t; items.push(t);
         if (t.stage >= 2) shade += ell(t.x + t.rx * 0.08, t.y + 0.8, max(3, t.rx * 0.86), max(1.2, t.rx * 0.2));
         if (w.current && !pool) pool = [t.x, t.y + 1, max(0.062 * U * t.s, t.rx * 1.35)];
@@ -777,14 +779,20 @@ function buildScene(W, H, o, uid, sky) {
     const rock = (() => { const fy = YV + (YF - YV) * 0.7, td = (fy - GY) / (1 - GY); return [W * (pathC(td) + pathW(td) + 0.04), H * fy, 0.021 * U]; })();
     (() => {
         const r = rngFor(seed, 'meadow');
-        let s = '<defs>' + lg('gg', H * GY, H, [[0, 'g1'], [0.5, 'g2'], [1, 'g3']]) + lg('pg', H * GY, H, [[0, 'pb'], [1, 'pa']]) + rg('po', [[0, 'po', 0.9], [0.5, 'po', 0.35], [1, 'po', 0]]) + '</defs>';
-        let g = 'M' + P(-6, H + 2) + 'L' + P(-6, gy(-6));
-        for (let i = 0; i <= 12; i++) g += 'L' + P(W * i / 12, gy(W * i / 12));
-        s += '<path ' + url('gg') + ' d="' + g + 'L' + P(W + 6, gy(W)) + 'L' + P(W + 6, H + 2) + 'Z"/>'
-            + '<ellipse class="fo-glade" cx="' + n1(W * 0.56) + '" cy="' + n1(H * 0.755) + '" rx="' + n1(W * 0.52) + '" ry="' + n1(H * 0.1) + '" ' + url('po') + '/>';
-        const lp = [], rp = [];
-        for (let i = 0; i <= 8; i++) { const td = pow(i / 8, 1.3) * 1.03; lp.push([W * (pathC(min(td, 1)) - pathW(td)), H * (GY + (1 - GY) * td) - 1]); rp.push([W * (pathC(min(td, 1)) + pathW(td)), H * (GY + (1 - GY) * td) - 1]); }
-        s += '<path ' + url('pg') + ' d="' + smooth(lp.concat(rp.reverse()), 0.16) + '"/>';
+        let s = '<defs>' + lg('gg', H * GY, H * 0.74, [[0, 'g1'], [1, 'gb']]) + lg('g2', H * 0.715, H * 0.84, [[0, 'ga'], [1, 'gc']]) + lg('g3', H * 0.8, H, [[0, 'gb'], [0.75, 'g2'], [1, 'g3']])
+            + lg('pg', H * GY, H, [[0, 'pb'], [1, 'pa']]) + rg('po', [[0, 'po', 0.9], [0.5, 'po', 0.35], [1, 'po', 0]]) + '</defs>';
+        const roll = (f) => { let d = 'M' + P(-6, H + 2) + 'L' + P(-6, H * f(0)); for (let i = 1; i <= 6; i++) d += 'Q' + P(W * (i - 0.5) / 6, H * f((i - 0.5) / 6) * 2 - H * (f((i - 1) / 6) + f(i / 6)) / 2) + ' ' + P(W * i / 6 + (i === 6 ? 6 : 0), H * f(i / 6)); return d + 'L' + P(W + 6, H + 2) + 'Z'; };
+        const ph = (hashStr(String(seed)) % 628) / 100;
+        s += '<path ' + url('gg') + ' d="' + roll((u) => GY + 0.006 * sin(u * 5 + hashStr(String(seed)) % 7)) + '"/>'
+            + '<path ' + url('g2') + ' d="' + roll((u) => 0.733 + 0.011 * sin(u * 4.1 + ph) - 0.012 * u) + '"/>'
+            + '<path ' + url('g3') + ' d="' + roll((u) => 0.818 - 0.014 * sin(u * PI) + 0.006 * sin(u * 7 + ph)) + '"/>'
+            + '<ellipse class="fo-glade" cx="' + n1(W * 0.56) + '" cy="' + n1(H * 0.76) + '" rx="' + n1(W * 0.5) + '" ry="' + n1(H * 0.085) + '" ' + url('po') + '/>';
+        const edge = (wide) => {
+            const lp = [], rp = [];
+            for (let i = 0; i <= 8; i++) { const td = pow(i / 8, 1.3) * 1.03, c = pathC(min(td, 1)), hw = pathW(td) * wide + (wide > 1 ? 0.004 : 0), y = H * (GY + (1 - GY) * td) - 1; lp.push([W * (c - hw), y]); rp.push([W * (c + hw), y]); }
+            return smooth(lp.concat(rp.reverse()), 0.16);
+        };
+        s += pa('foc-pa fo-o3', edge(1.45)) + '<path ' + url('pg') + ' d="' + edge(1) + '"/>';
         let tuft = '', flo = '';
         for (let i = 0; i < 40; i++) {                       // grass tufts and small flowers, larger towards the viewer
             const td = pow(r(), 0.8), x = r() * W, y = H * (GY + (1 - GY) * td) + 2, sc = lerp(0.35, 1.2, td) * k, a = r();
@@ -830,10 +838,11 @@ function buildScene(W, H, o, uid, sky) {
     (() => {
         const corner = (tag, sx, flip) => {
             const r = rngFor(seed, tag), m = flip ? -1 : 1, X = (f) => W * (flip ? 1 - f : f);
-            const back = cloud(X(0.04), H * 0.985, W * 0.12, H * 0.05, 7, r, 0.4) + cloud(X(0.19), H * 1.005, W * 0.1, H * 0.04, 6, r, 0.4)
-                + frond(X(0.05), H * 0.975, U * (0.13 + r() * 0.03), m * (0.75 + r() * 0.2), m * U * 0.02) + frond(X(0.1), H * 0.99, U * (0.11 + r() * 0.03), m * (-0.35 + r() * 0.15), -m * U * 0.012);
-            let front = frond(X(0.02), H * 1.0, U * (0.15 + r() * 0.03), m * (0.32 + r() * 0.15), m * U * 0.02) + frond(X(0.16), H * 1.01, U * (0.1 + r() * 0.02), m * (0.95 + r() * 0.15), m * U * 0.016);
-            for (let i = 0; i < 7; i++) front += blade(X(0.02 + i * 0.038 + r() * 0.02), H * 1.005, U * (0.05 + r() * 0.05), m * (-0.5 + r() * 1.1), 3.2 * k, m * (r() - 0.3) * 5 * k);
+            const stem = (f, len, ang) => { const x0 = X(f), y0 = H * 1.0, x1 = x0 + m * sin(ang) * len, y1 = y0 - cos(ang) * len; return limb(x0, y0, x1, y1, 2 * k, 1.1 * k, m * len * 0.06) + cap(x1, y1 + 1.2 * k, 5.2 * k, 2.6 * k, 0.5 * k) + cap(x1 - 6 * k, y1 + 3.4 * k, 3.4 * k, 1.8 * k, 0.4 * k) + cap(x1 + 6.4 * k, y1 + 3 * k, 3.6 * k, 1.9 * k, 0.4 * k); };
+            let back = cloud(X(0.03), H * 0.985, W * 0.115, H * 0.05, 7, r, 0.4) + cloud(X(0.18), H * 1.005, W * 0.09, H * 0.036, 6, r, 0.4);
+            for (let i = 0; i < 6; i++) back += blade(X(0.0 + i * 0.045 + r() * 0.02), H * 0.99, U * (0.07 + r() * 0.06), m * (-0.35 + r() * 1.1), 3.4 * k, m * (r() - 0.25) * 7 * k);
+            let front = cloud(X(-0.01), H * 1.005, W * 0.09, H * 0.042, 6, r, 0.4) + cloud(X(0.11), H * 1.012, W * 0.07, H * 0.028, 5, r, 0.4) + stem(0.05, U * (0.12 + r() * 0.03), -0.06 + r() * 0.16) + stem(0.2, U * (0.085 + r() * 0.025), 0.2 + r() * 0.2);
+            for (let i = 0; i < 8; i++) front += blade(X(-0.01 + i * 0.036 + r() * 0.02), H * 1.004, U * (0.045 + r() * 0.06), m * (-0.55 + r() * 1.25), 3 * k, m * (r() - 0.3) * 6 * k);
             nodes.push({ cls: 'fo-fern ' + (flip ? 'fo-fern-r' : 'fo-fern-l'), box: [flip ? W * 0.58 : -W * 0.03, H * 0.74, W * 0.45, H * 0.27], html: pa('foc-f2', back) + pa('foc-f1', front) });
         };
         corner('fernL', 0, false); corner('fernR', 1, true);
@@ -871,7 +880,7 @@ function buildScene(W, H, o, uid, sky) {
 
     /* --- wildlife: where each animal lives; the layer is refilled when the time of day changes the cast --- */
     function fauna(shown) {
-        const SPOT = { A: [0.345, 0.805], B: [0.685, 0.818], C: [0.475, 0.752] }, WANT = { deer: 'CA', fox: 'CBA', hare: 'ABC', hedgehog: 'BA', badger: 'ABC' };
+        const SPOT = { A: [0.345, 0.805], B: [0.685, 0.818], C: [0.488, 0.768] }, WANT = { deer: 'CA', fox: 'CBA', hare: 'ABC', hedgehog: 'BA', badger: 'ABC' };
         const used = {}, fh = [];
         let s = '', x0 = W, y0 = H, x1 = 0, y1 = 0, branchUsed = false;
         shown.forEach((nm) => {
@@ -930,7 +939,7 @@ function paletteCss(sc, pal, sky, U, season, shown) {
     const rx = r3(lx * 1.7 * k), ry = r3(-(0.55 + 0.75 * (1 - abs(lx))) * k);
     const op = (cls, v) => { s += sc + ' ' + cls + '{opacity:' + r3(clamp(v, 0, 1)) + '}'; };
     const show = (cls, v, on) => { s += sc + ' ' + cls + (v > 0.03 && on !== false ? '{opacity:' + r3(min(1, v)) + '}' : '{display:none}'); };
-    op('.fo-o4', 0.4); op('.fo-o6', 0.6);
+    op('.fo-o3', 0.3); op('.fo-o4', 0.4); op('.fo-o6', 0.6);
     op('.fo-mist', a.mist); op('.fo-mist-c', a.mist * 0.4);
     op('.fo-sglow', a.glow); op('.fo-hglow', a.hz); op('.fo-cloud', a.cloud);
     op('.fo-shade', a.shade); op('.fo-pool', a.pool); op('.fo-glade', a.pool * 0.5);
