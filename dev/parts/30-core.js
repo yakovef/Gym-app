@@ -7,10 +7,16 @@
    audio/haptics, wake lock, theme, install + backup helpers.
    ===================================================================== */
 const APP_NAME = 'Gym Log';
-const APP_VERSION = '2.0.0';
-const STORE_KEY = 'gymlog.v2';
-const ACTIVE_KEY = 'gymlog.v2.active';
-const SNAP_KEY = 'gymlog.v2.snapshot';
+const APP_VERSION = '3.0.0';
+/* Release channel. build.py switches the next line for the preview build (--channel preview).
+   The preview is served from the same address as the live app, so it keeps its data under its own
+   keys and starts from a COPY of the live data: nothing done in the preview can touch the live app. */
+const CHANNEL = 'live'; /*@CHANNEL*/
+const LIVE_KEY = 'gymlog.v2';
+const STORE_KEY = CHANNEL === 'preview' ? 'gymlog.next' : LIVE_KEY;
+const ACTIVE_KEY = STORE_KEY + '.active';
+const SNAP_KEY = STORE_KEY + '.snapshot';
+const UI_KEY = STORE_KEY + '.ui';     /* last applied look, read by the inline script in <head> before first paint */
 const LB = 0.45359237;               // kg per lb
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
@@ -224,6 +230,18 @@ const ICON_PATHS = {
   crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
   zzz:'<path d="M4 9h6l-6 7h6M14 4h6l-6 7h6"/>',
   weight:'<path d="M6 8h12l2.5 12h-17z"/><circle cx="12" cy="5" r="2"/>',
+  /* forest set */
+  trees:'<path d="M8 3 4.6 8.8h2L3.4 14.5h9.2L9.4 8.800h2z"/><path d="M8 14.5V20.5"/><circle cx="17" cy="10.5" r="4"/><path d="M17 14.500v6"/>',
+  tree:'<path d="M7.6 14.5a4 4 0 0 1-1.300-7.500 5.800 5.800 0 0 1 11.400 0 4 4 0 0 1-1.300 7.500z"/><path d="M12 21v-9.500M12 16.500l3-2.800"/>',
+  pine:'<path d="M12 2.5 7.2 9.300h2.300L5.5 15.500h13l-4-6.200h2.300z"/><path d="M12 15.500V21"/>',
+  leaf:'<path d="M5 19C4.600 10.300 10.300 4.500 20 4c.5 9.700-5.300 15.400-15 15z"/><path d="M5 19l8.500-8.500"/>',
+  sprout:'<path d="M12 21v-9"/><path d="M12 13.500c0-3.600-2.600-6.200-6.800-6.200 0 3.900 2.600 6.200 6.800 6.200z"/><path d="M12 11.200c0-3.600 2.600-6.200 6.800-6.200 0 3.900-2.600 6.200-6.800 6.200z"/>',
+  acorn:'<path d="M5.500 10.500a6.500 4.600 0 0 1 13 0z"/><path d="M7 10.500c.2 4.800 2.200 8.500 5 9.500 2.800-1 4.800-4.700 5-9.500"/><path d="M12 5.900V3.500"/>',
+  mountain:'<path d="M2.500 19.500 9 7.500l4.200 7.200 2.300-3.700 6 8.500z"/>',
+  sunrise:'<path d="M3 18.500h18M6.500 18.500a5.500 5.500 0 0 1 11 0M12 9V4M10 6l2-2 2 2M4.300 10.700l1.600 1.600M19.700 10.700l-1.600 1.600"/>',
+  sunset:'<path d="M3 18.500h18M6.500 18.500a5.500 5.500 0 0 1 11 0M12 4v5M10 7l2 2 2-2M4.300 10.700l1.600 1.600M19.700 10.700l-1.600 1.600"/>',
+  paw:'<circle cx="6.800" cy="10.500" r="1.500"/><circle cx="10.200" cy="6.800" r="1.500"/><circle cx="13.800" cy="6.800" r="1.500"/><circle cx="17.200" cy="10.500" r="1.500"/><path d="M8.200 17.200c0-2.400 1.700-4.400 3.800-4.400s3.800 2 3.800 4.400c0 1.400-1.100 2.300-2.300 2.300-.6 0-1-.3-1.500-.3s-.9.300-1.500.300c-1.200 0-2.300-.900-2.300-2.300z"/>',
+  wand:'<path d="M4 20 14.500 9.500M12.500 7.500l4 4M17.500 3v3M16 4.500h3M20 10v2M19 11h2M8.500 3.500v2M7.500 4.500h2"/>',
 };
 function ic(name, size, cls){
   const p = ICON_PATHS[name] || ICON_PATHS.info;
@@ -240,9 +258,10 @@ function defaultState(){
   const now = Date.now();
   return {
     v: 2,
-    profile: { name:'', goal:'muscle', level:'intermediate', where:'gym', weeklyTarget:3, onboarded:false, createdAt:now, heightCm:null, sex:null, birthYear:null },
+    profile: { name:'', goal:'muscle', level:'intermediate', where:'gym', weeklyTarget:3, onboarded:false, createdAt:now, heightCm:null, sex:null, birthYear:null,
+      homeKit: { pullup:true, db:[8, 12, 16], bench:false, bands:false, kb:[] } },   /* what is available for training at home (kg) */
     settings: {
-      units: D.localeUnits(), theme:'system', accent:'ember',
+      units: D.localeUnits(), theme:'sun', accent:'evergreen',   /* theme: 'sun' | 'system' | 'day' | 'golden' | 'twilight' | 'night' ; accent = season */
       restSec:90, autoRest:true, sound:true, vibrate:true, keepAwake:true,
       barKg:20, platesKg:[25,20,15,10,5,2.5,1.25], platesLb:[45,35,25,10,5,2.5],
       weekStart: D.localeWeekStart(), showRPE:false, bonusCounts:false,
@@ -259,7 +278,9 @@ function defaultState(){
     pinned: [],          /* pinned exercise ids on Progress */
     achievements: {},    /* id → unlocked ts */
     active: null,        /* the in-progress workout (persisted under ACTIVE_KEY) */
-    meta: { created:now, lastBackup:0, backupNudgedAt:0, migrated:null, dismissed:{}, tips:{}, errors:[], lastOpen:now, installDismissed:0 },
+    meta: { schema:3, created:now, lastBackup:0, backupNudgedAt:0, migrated:null, dismissed:{}, tips:{}, errors:[], lastOpen:now, installDismissed:0,
+            forestSeed:0,      /* fixes the shape of this user's forest (0 = derive from created) */
+            preview:null },    /* {copiedAt, sessions} when this data started as a copy of the live app (preview channel) */
   };
 }
 /* Fill missing keys, coerce types and enums so old/partial/hand-edited data never crashes the UI. */
@@ -280,8 +301,14 @@ function normalizeState(raw){
   /* settings */
   const st = out.settings, ds = def.settings;
   st.units = st.units === 'lb' ? 'lb' : 'kg';
-  if(!['system', 'dark', 'light'].includes(st.theme)) st.theme = 'system';
-  if(!['ember', 'blue', 'teal', 'violet', 'rose', 'lime', 'gold'].includes(st.accent)) st.accent = 'ember';
+  /* schema 3 (forest redesign): the look follows the sun unless the owner locks it; accents became seasons */
+  const fromOld = !(Number(out.meta.schema) >= 3);
+  if(st.theme === 'light') st.theme = 'day'; else if(st.theme === 'dark') st.theme = 'night';
+  if(fromOld || !THEME_MODES.includes(st.theme)) st.theme = 'sun';
+  if(!SEASONS.some(a => a.id === st.accent)) st.accent = 'evergreen';
+  out.meta.schema = 3;
+  if(!(Number(out.meta.forestSeed) > 0)) out.meta.forestSeed = ((Number(out.meta.created) || Date.now()) % 2147483000) + 1;
+  if(!out.meta.preview || typeof out.meta.preview !== 'object') out.meta.preview = null;
   st.restSec = Math.round(num(st.restSec, ds.restSec, 0, 900));
   st.barKg = num(st.barKg, ds.barKg, 0, 60);
   st.weekStart = Number(st.weekStart) === 1 ? 1 : (Number(st.weekStart) === 0 && st.weekStart !== '' && st.weekStart != null ? 0 : ds.weekStart);
@@ -294,6 +321,9 @@ function normalizeState(raw){
   pr.weeklyTarget = Math.round(num(pr.weeklyTarget, 3, 1, 7));
   pr.name = typeof pr.name === 'string' ? pr.name.slice(0, 60) : '';
   pr.onboarded = !!pr.onboarded;
+  { const hk = (pr.homeKit && typeof pr.homeKit === 'object' && !Array.isArray(pr.homeKit)) ? pr.homeKit : {};
+    const kgList = (a) => Array.isArray(a) ? Array.from(new Set(a.map(parseNum).filter(n => n > 0 && n <= 200))).sort((x, y) => x - y) : null;
+    pr.homeKit = { pullup: hk.pullup !== false, db: kgList(hk.db) || [8, 12, 16], bench: !!hk.bench, bands: !!hk.bands, kb: kgList(hk.kb) || [] }; }
   /* routines */
   out.templates = out.templates.filter(t => t && typeof t === 'object' && t.id && Array.isArray(t.ex));
   out.templates.forEach(t => {
@@ -361,7 +391,16 @@ const Store = {
     let raw = null, activeRaw = null;
     try{ raw = localStorage.getItem(STORE_KEY); activeRaw = localStorage.getItem(ACTIVE_KEY); }
     catch(e){ this.storageOk = false; }
-    let state = null;
+    /* preview channel, first launch: start from a copy of the live app's data (its keys are only ever read) */
+    let copied = null;
+    if(!raw && CHANNEL === 'preview' && this.storageOk){
+      try{
+        const live = localStorage.getItem(LIVE_KEY);
+        const obj = live ? JSON.parse(live) : null;
+        if(obj && typeof obj === 'object' && !Array.isArray(obj)){ copied = obj; activeRaw = null; }
+      }catch(e){ copied = null; }
+    }
+    let state = copied;
     if(raw){
       try{ state = JSON.parse(raw); if(!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('saved data is not an object'); }
       catch(e){
@@ -381,9 +420,10 @@ const Store = {
     S = this.s = normalizeState(state);
     if(this.loadFailed) S.profile.onboarded = true; /* go to Home + recovery sheet, not onboarding */
     S.meta.lastOpen = Date.now();
+    if(copied){ S.meta.preview = {copiedAt: Date.now(), sessions: S.sessions.length}; S.meta.lastBackup = S.meta.lastBackup || 0; }
     S.active = null;
     if(activeRaw){ try{ S.active = sanitizeActive(JSON.parse(activeRaw)); }catch(e){ logError(e, 'store.active.parse'); } }
-    else if(state.active) S.active = sanitizeActive(state.active);
+    else if(state.active && !copied) S.active = sanitizeActive(state.active);
     if(S.active) this._hadActive = true;
     /* probe that writes work (private mode / disabled storage) */
     try{ localStorage.setItem(STORE_KEY + '.probe', '1'); localStorage.removeItem(STORE_KEY + '.probe'); }catch(e){ this.storageOk = false; }
@@ -392,6 +432,27 @@ const Store = {
     if(raw && !this.loadFailed){ try{ const c = Object.assign({}, S); delete c.active; this._lastJson = JSON.stringify(c); }catch(e){} }
     if(!raw && !this.loadFailed){ this.flush(true); if(S.active) this.flushActive(); }
     return migrated;
+  },
+  /* Preview channel only: throw the preview data away and copy the live app's data again. */
+  recopyLive(){
+    if(CHANNEL !== 'preview') return false;
+    let obj = null;
+    try{ const live = localStorage.getItem(LIVE_KEY); obj = live ? JSON.parse(live) : null; }catch(e){ obj = null; }
+    if(!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const keepTheme = S.settings.theme, keepSeason = S.settings.accent;
+    this.replace(obj);
+    S.settings.theme = keepTheme; S.settings.accent = keepSeason;
+    S.meta.preview = {copiedAt: Date.now(), sessions: S.sessions.length};
+    S.active = null; this._hadActive = true; this.flushActive();
+    this.commit(); this.flush(true);
+    return true;
+  },
+  /* How the live app's data compares with this copy (preview channel): {sessions, newer} or null. */
+  liveInfo(){
+    if(CHANNEL !== 'preview') return null;
+    try{ const o = JSON.parse(localStorage.getItem(LIVE_KEY) || 'null'); if(!o || !Array.isArray(o.sessions)) return null;
+      const have = new Set(S.sessions.map(x => x.id)); return {sessions: o.sessions.length, newer: o.sessions.filter(x => x && !have.has(x.id)).length}; }
+    catch(e){ return null; }
   },
   /* Call after any change that affects history/stats/templates/settings. */
   commit(){ this.rev++; this.saveSoon(); this.emit('change'); },
@@ -473,7 +534,7 @@ const Store = {
   },
   /* Replace everything (used by import-replace and reset). */
   replace(newState){
-    try{ Object.keys(localStorage).forEach(k => { if(/^gymlog\.v2\.(trdraft|draft\.)/.test(k)) localStorage.removeItem(k); }); }catch(e){}
+    try{ Object.keys(localStorage).forEach(k => { if(k.indexOf(STORE_KEY + '.trdraft') === 0 || k.indexOf(STORE_KEY + '.draft.') === 0) localStorage.removeItem(k); }); }catch(e){}
     const st = normalizeState(newState);
     const active = sanitizeActive(st.active);
     this.loadFailed = null;
@@ -1417,7 +1478,8 @@ const Calc = {
    Template: {id, name, color, note, ex:[{exId, sets, lo, hi, rest, note, link, w}], light, prog, created, lastUsed}
    Plan: {mode:'week'|'rotation', week:{'0'..'6': tplId}, order:[tplId], name}
    ===================================================================== */
-const TPL_COLORS = {ember:'#ff6a3d', blue:'#3b82f6', teal:'#14b8a6', violet:'#8b5cf6', rose:'#f43f5e', lime:'#65c728', gold:'#eab308', slate:'#64748b', cyan:'#06b6d4', pink:'#ec4899'};
+/* keys are stored in routines (do not rename); the values are forest-toned: maple, stream, spruce, heather, rosehip, fern, sun, stone, lake, blossom */
+const TPL_COLORS = {ember:'#d9743a', blue:'#4a86b8', teal:'#2f9a88', violet:'#8c78c8', rose:'#cf5a6c', lime:'#7fae3c', gold:'#d9a53a', slate:'#7b877f', cyan:'#3fa3b8', pink:'#d680a8'};
 const Tpl = {
   get(id){ return S.templates.find(t => t.id === id) || null; },
   all(){ return S.templates.filter(t => !t.archived); },
@@ -1539,6 +1601,7 @@ const Plan = {
    Router.register(name, {tab, full, render(params) → html, mount(root, params), unmount()})
    ===================================================================== */
 const TAB_ROOTS = {home:'home', history:'history', train:'train', progress:'progress', profile:'profile'};
+const TAB_SHOWN = {home:'home', train:'train', progress:'progress', history:'progress', profile:'home'};   /* which of the 3 tab buttons lights up */
 const Router = {
   defs: {},
   entries: [],      /* [{k:'r', name, params, scroll} | {k:'o', ov}] — source of truth */
@@ -1677,7 +1740,7 @@ const Router = {
     if(dir === 'forward' || dir === 'back' || dir === 'fade'){ void view.offsetWidth; view.classList.add(dir === 'forward' ? 'screen-enter' : dir === 'back' ? 'screen-back' : 'screen-fade'); }
     document.body.classList.toggle('no-tabbar', !!def.full);
     document.body.dataset.route = r.name;
-    const tab = def.tab || null;
+    const tab = TAB_SHOWN[def.tab] || null;
     $$('#tabbar .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     this.mounted = {name: r.name, def};
     if(dir !== 'none') this._navAt = performance.now();
@@ -2204,19 +2267,118 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
 /* =====================================================================
    THEME
    ===================================================================== */
+/* The look follows the real sun. Four phases, each used twice a day:
+     night → twilight (first light) → golden (after sunrise) → day → golden (before sunset) → twilight (afterglow) → night
+   day and golden are light, twilight and night are dark, so the light/dark flip happens exactly at sunrise and sunset.
+   The place comes from the phone's time zone (no location permission). settings.theme: 'sun' follows the sun,
+   'system' follows the phone's light/dark setting, or one phase name to lock it. */
+const PHASES = ['night', 'twilight', 'golden', 'day'];
+const THEME_MODES = ['sun', 'system', 'day', 'golden', 'twilight', 'night'];
+const PHASE_BAR = {night:'#07130f', twilight:'#141a1c', golden:'#f8ecdb', day:'#f4f1e6'};   /* browser bar colour = --bg of the phase */
 const Theme = {
   mq: window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null,
-  resolved(){ const t = S.settings.theme; if(t === 'light' || t === 'dark') return t; return this.mq && this.mq.matches ? 'light' : 'dark'; },
-  apply(){
-    const t = this.resolved();
-    document.documentElement.setAttribute('data-theme', t);
-    document.documentElement.setAttribute('data-accent', S.settings.accent || 'ember');
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if(meta) meta.setAttribute('content', t === 'light' ? '#f3f4f6' : '#0b0d10');
+  phase: null,          /* phase currently applied to the page */
+  _auto: null,          /* last sun phase (hysteresis memory) */
+  _place: null,
+  _subs: [],
+  on(fn){ this._subs.push(fn); },
+  /* {lat, lng, source:'zone'|'offset'|'default', label} */
+  place(){
+    if(!this._place){
+      try{ const o = Sun.zoneOffsets(new Date().getFullYear()); this._place = Sun.locate(Sun.detectZone(), o[0], o[1]); }
+      catch(e){ this._place = {lat:32, lng:35, source:'default', label:''}; }
+    }
+    return this._place;
   },
-  init(){ this.apply(); if(this.mq){ const fn = () => { if(S.settings.theme === 'system') this.apply(); }; if(this.mq.addEventListener) this.mq.addEventListener('change', fn); else if(this.mq.addListener) this.mq.addListener(fn); } },
+  scheme(phase){ return (phase === 'day' || phase === 'golden') ? 'light' : 'dark'; },
+  /* phase from the sun's altitude; the previous phase gives 0.3° of hysteresis so it never flickers at a boundary */
+  sunPhase(now){
+    let alt = 30;
+    try{ const p = this.place(); alt = Sun.sunAltitude(now || new Date(), p.lat, p.lng); }catch(e){ const h = (now || new Date()).getHours(); alt = (h >= 7 && h < 17) ? 30 : -30; }
+    const rank = PHASES.indexOf(this._auto), band = 0.3;
+    const above = (limit, n) => alt > (rank >= n ? limit - band : limit + band);
+    const ph = !above(-7, 1) ? 'night' : !above(-0.833, 2) ? 'twilight' : !above(7, 3) ? 'golden' : 'day';
+    this._auto = ph;
+    return ph;
+  },
+  resolved(){
+    const t = S.settings.theme;
+    if(PHASES.includes(t)) return t;
+    if(t === 'system') return this.mq && this.mq.matches ? 'day' : 'night';
+    return this.sunPhase();
+  },
+  /* The instant the forest should show: now, or a typical moment of the phase when the look is locked to one. */
+  skyDate(now){
+    const d = now || new Date(), t = S.settings.theme;
+    if(!PHASES.includes(t)) return d;
+    try{
+      const p = this.place(), st = Sun.sunTimes(d, p.lat, p.lng);
+      if(t === 'day' && st.solarNoon) return st.solarNoon;
+      if(t === 'golden' && st.sunset) return new Date(+st.sunset - 28 * 60000);
+      if(t === 'twilight' && st.sunset) return new Date(+st.sunset + 16 * 60000);
+      if(t === 'night' && st.nextNadir) return st.nextNadir;
+    }catch(e){}
+    return d;
+  },
+  /* Sky for the forest scene (Forest.mount opts.sky) plus a few facts for copy. */
+  sky(now){
+    const d = this.skyDate(now), p = this.place();
+    try{
+      const k = Sun.skyState(d, p.lat, p.lng);
+      return { alt: k.altitude, night: k.night, warm: k.warm, stars: k.stars, rising: k.rising,
+               sunX: k.sun.x, sunY: k.sun.y, moonX: k.moon.x, moonY: k.moon.y, moonLit: k.moon.fraction, moonWaxing: k.moon.waxing,
+               moonUp: k.moon.up, moonName: k.moon.name, moonRotation: k.moon.rotation, at: +d };
+    }catch(e){ const h = d.getHours() + d.getMinutes() / 60; return {hour: h, at: +d}; }
+  },
+  /* next sunrise or sunset for a line of copy: {name:'sunrise'|'sunset', at:Date} | null */
+  nextSun(now){
+    try{
+      const d = now || new Date(), p = this.place();
+      for(let i = 0; i < 2; i++){
+        const st = Sun.sunTimes(new Date(+d + i * 864e5), p.lat, p.lng);
+        const c = [['sunrise', st.sunrise], ['sunset', st.sunset]].filter(x => x[1] && x[1] > d).sort((a, b) => a[1] - b[1]);
+        if(c.length) return {name: c[0][0], at: c[0][1]};
+      }
+    }catch(e){}
+    return null;
+  },
+  apply(opts){
+    const ph = this.resolved(), root = document.documentElement;
+    const changed = ph !== this.phase, first = this.phase === null;
+    const set = () => {
+      root.setAttribute('data-phase', ph);
+      root.setAttribute('data-theme', this.scheme(ph));
+      root.setAttribute('data-accent', S.settings.accent || 'evergreen');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if(meta) meta.setAttribute('content', PHASE_BAR[ph]);
+    };
+    /* a phase change while the app is open cross-fades instead of snapping */
+    if(changed && !first && opts && opts.fade && document.startViewTransition && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)){
+      try{ root.classList.add('phase-fade'); const vt = document.startViewTransition(set); vt.finished.finally(() => root.classList.remove('phase-fade')); }
+      catch(e){ root.classList.remove('phase-fade'); set(); }
+    } else set();
+    this.phase = ph;
+    try{ localStorage.setItem(UI_KEY, JSON.stringify({phase: ph, accent: S.settings.accent || 'evergreen', auto: S.settings.theme === 'sun', at: Date.now()})); }catch(e){}
+    if(changed || (opts && opts.force)) for(const fn of this._subs){ try{ fn(ph); }catch(e){ logError(e, 'theme.listener'); } }
+  },
+  /* called once a minute and when the app comes back to the foreground; never changes the look while the owner is typing */
+  tick(){
+    if(S.settings.theme !== 'sun') return;
+    const ae = document.activeElement;
+    if(ae && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|file|color)$/i.test(ae.type)))) return;
+    const before = this._auto, ph = this.sunPhase();
+    if(ph !== this.phase) this.apply({fade: true}); else this._auto = ph || before;
+  },
+  init(){
+    this.apply();
+    if(this.mq){ const fn = () => { if(S.settings.theme === 'system') this.apply({fade: true}); }; if(this.mq.addEventListener) this.mq.addEventListener('change', fn); else if(this.mq.addListener) this.mq.addListener(fn); }
+    setInterval(() => { if(document.visibilityState === 'visible') this.tick(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ this._place = null; this.tick(); } });
+  },
 };
-const ACCENTS = [{id:'ember', name:'Ember', c:'#ff5a36'}, {id:'blue', name:'Electric', c:'#3b82f6'}, {id:'teal', name:'Teal', c:'#14b8a6'}, {id:'violet', name:'Violet', c:'#8b5cf6'}, {id:'rose', name:'Rose', c:'#f43f5e'}, {id:'lime', name:'Lime', c:'#65c728'}, {id:'gold', name:'Gold', c:'#eab308'}];
+/* Seasons replace the old accent colours: each shifts the accent of the interface and the foliage of the forest. */
+const SEASONS = [{id:'evergreen', name:'Evergreen', c:'#1f6b47'}, {id:'spring', name:'Spring', c:'#5f9f3a'}, {id:'autumn', name:'Autumn', c:'#b8642a'}, {id:'winter', name:'Winter', c:'#3f7f95'}];
+const ACCENTS = SEASONS;   /* old name, still used by settings */
 
 /* =====================================================================
    KEYBOARD — hide bottom chrome while typing; keep focused field visible
@@ -2376,9 +2538,9 @@ const App = {
   /* modules push functions here to run once after the first render (e.g. stale-draft check) */
   _afterBoot: [],
   tabIcons(){
-    const map = {home:['home', 'Home'], history:['history', 'History'], train:['dumbbell', 'Train'], progress:['chart', 'Progress'], profile:['user', 'Profile']};
+    const map = {home:['trees', 'Forest'], train:['dumbbell', 'Train'], progress:['chart', 'Progress']};
     $$('#tabbar .tab').forEach(b => {
-      const [icn, label] = map[b.dataset.tab];
+      const [icn, label] = map[b.dataset.tab] || ['info', ''];
       b.innerHTML = b.classList.contains('fab') ? `<span class="tab-fab">${ic(icn)}</span><span>${label}</span>` : `${ic(icn)}<span>${label}</span>`;
     });
   },

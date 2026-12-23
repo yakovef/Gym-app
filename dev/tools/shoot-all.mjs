@@ -1,6 +1,6 @@
 // Screenshot every screen (viewport only) for visual review.
-// Usage: node tools/shoot-all.mjs [--file dist/index.html] [--theme dark|light] [--out baseline] [--dpr 1] [--full]
-// Writes shots/<out>/<theme>/<nn>-<name>.png
+// Usage: node tools/shoot-all.mjs [--file dist/next.html] [--theme night|twilight|golden|day] [--out v3] [--dpr 1] [--full]
+// (--theme dark|light still works for builds of the old design). Writes shots/<out>/<theme>/<nn>-<name>.png
 import { open } from './harness.mjs';
 import fs from 'fs';
 import path from 'path';
@@ -12,9 +12,11 @@ const DPR = +arg('dpr', 1);
 const FULL = process.argv.includes('--full');
 const W = +arg('w', 390), H = +arg('h', 844);
 let n = 0;
-async function setTheme(t) {
-  if (THEME === 'light') await t.eval(() => { if (S.settings.theme !== undefined) { S.settings.theme = 'light'; Theme.apply(); } });
-}
+const LOCK = async (t) => t.eval((th) => {
+  if (typeof PHASES !== 'undefined') { S.settings.theme = (th === 'light' ? 'day' : th === 'dark' ? 'night' : th); Theme.apply(); }   // new design: lock one sun phase
+  else if (th === 'light') { S.settings.theme = 'light'; Theme.apply(); }
+}, THEME);
+async function setTheme(t) { await LOCK(t); }
 async function snap(t, name) {
   n++;
   const rel = path.join(OUT, THEME, String(n).padStart(2, '0') + '-' + name);
@@ -22,7 +24,8 @@ async function snap(t, name) {
   await t.page.waitForTimeout(350);
   await t.shot(rel, FULL);
 }
-const t = await open({ seed: 'demo', file: FILE, theme: THEME, width: W, height: H, dpr: DPR });
+const SCHEME = (THEME === 'light' || THEME === 'day' || THEME === 'golden') ? 'light' : 'dark';
+const t = await open({ seed: 'demo', file: FILE, theme: SCHEME, width: W, height: H, dpr: DPR });
 await t.page.waitForTimeout(500);
 await setTheme(t);
 const routes = await t.eval(() => Object.keys(Router.defs));
@@ -52,9 +55,9 @@ await t.eval(() => Router.tab('home')); await snap(t, 'home-in-progress');
 console.log('shots', n, 'errors', JSON.stringify(t.errors).slice(0, 400));
 await t.close();
 // first run
-const f = await open({ seed: 'fresh', file: FILE, theme: THEME, width: W, height: H, dpr: DPR });
+const f = await open({ seed: 'fresh', file: FILE, theme: SCHEME, width: W, height: H, dpr: DPR });
 await f.page.waitForTimeout(600);
-if (THEME === 'light') await f.eval(() => { S.settings.theme = 'light'; Theme.apply(); });
+await LOCK(f);
 await snap(f, 'onboarding');
 console.log('fresh errors', JSON.stringify(f.errors).slice(0, 300));
 await f.close();

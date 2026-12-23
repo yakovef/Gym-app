@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" data-accent="ember">
+<html lang="en" data-theme="dark" data-phase="night" data-accent="evergreen">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Gym Log</title>
-<meta name="description" content="Gym Log — offline workout tracker: routines, sets, rest timer, PRs, progress charts and body tracking in one file.">
-<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="Gym Log — offline workout tracker with a forest that grows as you train: routines, sets, rest timer, records and progress in one file.">
+<meta name="theme-color" content="#07130f">
 <meta name="color-scheme" content="dark light">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,18 +14,17 @@
 <meta name="format-detection" content="telephone=no">
 <!--ICONS-->
 <script>
-/* Apply theme + accent before first paint (no flash of the wrong theme). */
+/* Apply the last look before first paint (no flash). The core corrects it a moment later if the sun has moved on. */
 (function(){
-  var d = document.documentElement, theme = 'system', accent = 'ember';
+  var CH = 'live'; /*@CHANNEL*/
+  var d = document.documentElement, key = (CH === 'preview' ? 'gymlog.next' : 'gymlog.v2') + '.ui';
+  var h = new Date().getHours(), guess = (h >= 7 && h < 17) ? 'day' : 'night', phase = guess, accent = 'evergreen';
   try{
-    var raw = localStorage.getItem('gymlog.v2');
-    if(raw){ var s = JSON.parse(raw).settings || {}; theme = s.theme || theme; accent = s.accent || accent; }
-    else { var old = localStorage.getItem('gymlog_theme'); if(old) theme = old; }
+    var ui = JSON.parse(localStorage.getItem(key) || 'null');
+    if(ui && ui.phase){ accent = ui.accent || accent; phase = (ui.auto && Date.now() - ui.at > 15 * 60000) ? guess : ui.phase; }
   }catch(e){}
-  if(theme === 'system'){
-    theme = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
-  }
-  d.setAttribute('data-theme', theme);
+  d.setAttribute('data-phase', phase);
+  d.setAttribute('data-theme', (phase === 'day' || phase === 'golden') ? 'light' : 'dark');
   d.setAttribute('data-accent', accent);
 })();
 </script>

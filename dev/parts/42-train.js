@@ -27,7 +27,7 @@
     cable:'weight', bodyweight:'body', band:'repeat', cardio:'pulse', other:'dumbbell'};
   const REFRESH = new Set(['train', 'routine', 'plan', 'programs', 'program']);
   const FIRST_CHUNK = 70, CHUNK = 90;
-  const DRAFT_KEY = 'gymlog.v2.trdraft';   /* unsaved routine-editor drafts (survive reloads / the OS killing the app) */
+  const DRAFT_KEY = STORE_KEY + '.trdraft';   /* unsaved routine-editor drafts (survive reloads / the OS killing the app) */
   const DRAFT_MAX = 3;
 
   let rendRev = -1;              /* Store.rev at our last render (skip redundant refreshes) */
@@ -588,7 +588,7 @@
   }
   const edDirty = () => !!ed && JSON.stringify(ed.draft) !== ed.orig;
 
-  /* ---- draft persistence (localStorage 'gymlog.v2.trdraft' → {v, items:[{id, isNew, draft, at}]}, newest first) ---- */
+  /* ---- draft persistence (localStorage STORE_KEY + '.trdraft' → {v, items:[{id, isNew, draft, at}]}, newest first) ---- */
   function draftsAll(){
     try{
       const raw = localStorage.getItem(DRAFT_KEY);
