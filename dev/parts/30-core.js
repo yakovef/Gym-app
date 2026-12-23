@@ -2232,7 +2232,7 @@ const Fx = {
     if(this._unlocked && this.ctx && this.ctx.state === 'running') return;
     try{
       if(!this.ctx){ const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return; this.ctx = new AC(); }
-      if(this.ctx.state === 'suspended') this.ctx.resume();
+      if(this.ctx.state === 'suspended') this.wake();
       /* play a silent buffer to fully unlock on iOS */
       const b = this.ctx.createBuffer(1, 1, 22050), src = this.ctx.createBufferSource(); src.buffer = b; src.connect(this.ctx.destination); src.start(0);
       this._unlocked = true;
@@ -2246,17 +2246,33 @@ const Fx = {
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol || 0.25, t0 + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05);
   },
+  /* resume() answers with a promise that is refused when the browser wants a tap first: that is not an error */
+  wake(){ try{ const p = this.ctx.resume(); if(p && p.catch) p.catch(() => {}); }catch(e){} },
+  /* a struck wooden bar instead of a beep: the note plus a quieter overtone two octaves up that dies away first */
+  wood(freq, start, dur, vol){
+    const ctx = this.ctx; if(!ctx) return;
+    const t0 = ctx.currentTime + start, v = vol || 0.25;
+    const part = (f, peak, len) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(peak, t0 + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + len + 0.05);
+    };
+    part(freq, v, dur);
+    part(freq * 4, v * 0.22, Math.max(0.03, dur * 0.3));
+  },
   beep(kind){
     if(!S || !S.settings.sound) return;
     try{
       if(!this.ctx) this.unlock();
       if(!this.ctx) return;
-      if(this.ctx.state === 'suspended') this.ctx.resume();
-      if(kind === 'tick') this.tone(880, 0, 0.09, 0.12);
-      else if(kind === 'done'){ this.tone(880, 0, 0.16, 0.3); this.tone(880, 0.22, 0.16, 0.3); this.tone(1320, 0.44, 0.32, 0.32); }
-      else if(kind === 'success'){ this.tone(660, 0, 0.12, 0.2); this.tone(880, 0.1, 0.12, 0.2); this.tone(1175, 0.2, 0.25, 0.22); }
-      else if(kind === 'tap') this.tone(1200, 0, 0.04, 0.06, 'triangle');
-      else this.tone(880, 0, 0.15, 0.25);
+      if(this.ctx.state === 'suspended') this.wake();
+      /* struck-wood notes in a register small phone speakers carry across a gym */
+      if(kind === 'tick') this.wood(1046.5, 0, 0.10, 0.14);
+      else if(kind === 'done'){ this.wood(1046.5, 0, 0.30, 0.30); this.wood(1318.5, 0.17, 0.30, 0.30); this.wood(1568, 0.34, 0.50, 0.32); }
+      else if(kind === 'success'){ this.wood(784, 0, 0.22, 0.20); this.wood(1046.5, 0.09, 0.22, 0.20); this.wood(1318.5, 0.18, 0.24, 0.20); this.wood(1568, 0.27, 0.45, 0.22); }
+      else if(kind === 'tap') this.wood(1568, 0, 0.05, 0.05);
+      else this.wood(1046.5, 0, 0.20, 0.25);
     }catch(e){}
   },
   vibe(p){ try{ if(S && S.settings.vibrate && navigator.vibrate) navigator.vibrate(p); }catch(e){} },
