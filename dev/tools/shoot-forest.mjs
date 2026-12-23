@@ -2,6 +2,12 @@
 // Usage (from dev/):  node tools/shoot-forest.mjs [--out forest] [--times night,dawn,noon,golden,dusk,evening]
 //                       [--states new,3wk,owner,2yr | 26wk | lv0..lv9] [--size 390x490] [--sizes] [--only-sizes]
 //                       [--no-checks] [--no-sheets] [--no-shots] [--dpr 2] [--seed 7] [--season autumn] [--motion off]
+//                       [--src shots/forest-wip/34-forest.js] [--css shots/forest-wip/34-forest.css]   render a working copy
+//                       [--lineup levels,stages,hours,seasons]   extra study rows under <out>/lineup/ (implies no main shots):
+//                          levels  the hero oak at level 0..9 (noon; --hour 17.67 for another light)
+//                          stages  twelve weeks all at stage 1, 2, 3, 4
+//                          hours   the owner at the in-between hours 5.4 6.05 6.35 6.7 17.3 17.95 18.5 18.7 (or --hours a,b,c)
+//                          seasons the owner at noon in spring, summer, autumn, winter
 // Writes, under shots/<out>/ (git-ignored):
 //   <n>-<time>_<n>-<state>.png      6 times of day x 4 data states at 390x490 (one contact-sheet row per time)
 //   sizes/*.png                     the owner at golden hour and a three-week forest at dawn at 360x440 and 390x844,
@@ -68,8 +74,8 @@ export function dataState(name) {
 }
 const STATES = ['new', '3wk', 'owner', '2yr'];
 
-const css = fs.readFileSync(path.join(ROOT, 'parts', '34-forest.css'), 'utf8');
-const js = fs.readFileSync(path.join(ROOT, 'parts', '34-forest.js'), 'utf8');
+const css = fs.readFileSync(path.resolve(ROOT, arg('css', 'parts/34-forest.css')), 'utf8');
+const js = fs.readFileSync(path.resolve(ROOT, arg('src', 'parts/34-forest.js')), 'utf8');
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;background:#777}#host{position:absolute;left:0;top:0;height:490px;max-height:none;min-height:0}${css}</style></head>
 <body><div id="host"></div><script>${js}</script></body></html>`;
@@ -105,7 +111,18 @@ const times = (arg('times', '') ? arg('times', '').split(',') : TIMES.map((t) =>
 const states = (arg('states', '') ? arg('states', '').split(',') : STATES);
 const report = { out: OUT, seed: SEED, shots: [], sheets: [] };
 
-if (!has('no-shots')) {
+const LINEUP = arg('lineup', '') ? arg('lineup', '').split(',') : [];
+if (LINEUP.length) {
+  const dir = path.join(OUT, 'lineup'), base = { seed: SEED, season: SEASON, motion: MOTION }, hour = +arg('hour', 12);
+  const one = async (name, opts, w, h) => { const f = path.join(dir, name + '.png'); await mountScene(w || SW, h || SH, Object.assign({}, base, opts)); await shot(f, w || SW, h || SH); report.shots.push(f); };
+  if (LINEUP.includes('levels')) for (let lv = 0; lv <= 9; lv++) await one('lv' + lv + (hour === 12 ? '' : '-h' + hour), { hour, level: lv, weeks: [], wildlife: [] });
+  if (LINEUP.includes('stages')) { const k = weekKeys(12); for (let st = 1; st <= 4; st++) await one('st' + st, { hour, level: 0, wildlife: [], weeks: k.map((key, i) => ({ key, stage: st, full: i % 2 === 0, bloom: i % 3 === 0 ? 2 : 0, current: i === 11 })) }); }
+  if (LINEUP.includes('hours')) for (const h of (arg('hours', '5.4,6.05,6.35,6.7,17.3,17.95,18.5,18.7').split(',').map(Number))) await one('h' + String(h).replace('.', '_'), Object.assign({ hour: h }, dataState(arg('state', 'owner'))));
+  if (LINEUP.includes('seasons')) for (const se of ['spring', 'summer', 'autumn', 'winter']) await one('se-' + se, Object.assign({ hour }, dataState('owner'), { season: se }));
+  if (!has('no-sheets')) report.sheets = sheets(dir);
+}
+
+if (!has('no-shots') && !LINEUP.length) {
   for (const [ti, [tname, hour]] of TIMES.entries()) {
     if (!times.includes(tname) || has('only-sizes')) continue;
     for (const sname of states) {
@@ -134,7 +151,7 @@ if (!has('no-shots')) {
   }
 }
 
-if (!has('no-checks')) {
+if (!has('no-checks') && !LINEUP.length) {
   const checks = {};
   const owner = Object.assign({ seed: SEED, hour: 12, motion: 'off' }, dataState('owner'));
   // 1. same seed, same forest; another seed, another forest

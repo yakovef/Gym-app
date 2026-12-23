@@ -1,14 +1,18 @@
 /* =====================================================================
-   PROFILE (pf) — profile, goals, achievements, tools, settings,
-   backup & data, onboarding and about. Owns the Tools and Ach interfaces.
-   Routes: profile (tab root), goals, achievements, tools, settings, data,
-           onboarding (full), about
+   ME (pf) — one page: who, the oak and the animals, goals, home kit,
+   settings, backup and data, tools, about. Also the first-run setup.
+   Owns the Tools and Ach interfaces.
+   Routes: profile (the page; params {sec} opens it at a section);
+           achievements, goals, settings, data, tools, about (the same
+           page, opened at that section); onboarding (full)
    ===================================================================== */
 (() => {
   'use strict';
 
+  /* old route name → the section of the page it opens at */
+  const PAGE = {profile: null, achievements: 'animals', goals: 'goals', settings: 'settings', data: 'data', tools: 'tools', about: 'about'};
   /* routes that re-render when data changes elsewhere (never while typing) */
-  const MINE = new Set(['profile', 'achievements', 'goals', 'data', 'settings', 'tools', 'about']);
+  const MINE = new Set(Object.keys(PAGE));
   let lastRev = -1;
   let refreshTimer = null;
 
@@ -16,19 +20,14 @@
      small helpers
      ------------------------------------------------------------------ */
   const safe = (fn, fb) => { try{ const v = fn(); return v == null ? fb : v; }catch(e){ logError(e, 'pf'); return fb; } };
-  const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#view')); };
+  const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.closest('#view')); };
   /* in-place change: save, and don't let the change listener re-render this screen */
   function commit(){ Store.commit(); lastRev = Store.rev; }
   const nameOf = () => String((S.profile && S.profile.name) || '').trim();
-  function initials(name){
-    const w = String(name || '').trim().split(/\s+/).filter(Boolean);
-    if(!w.length) return '';
-    const f = (s) => Array.from(s)[0] || '';
-    return (f(w[0]) + (w.length > 1 ? f(w[w.length - 1]) : '')).toUpperCase();
-  }
   const pad2 = (n) => String(n).padStart(2, '0');
   const validKey = (k) => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k);
   const hhmm = (ts) => { const d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
+  const dayLabel = (ts) => D.fmt(D.fromTs(ts), {month:'short', day:'numeric', year:'numeric'});
   /* display number (kg or lb) → kg */
   const fromDisp = (v) => U.isLb() ? v * LB : v;
   /* smallest loadable jump on a barbell, in display units (2 × smallest plate) */
@@ -56,164 +55,134 @@
   function relDays(d){ d = Math.max(0, d || 0); return d === 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; }
   function bytesLabel(b){ return b >= 1024 * 1024 ? F.n(b / 1048576, 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
   function blurActive(){ const a = document.activeElement; if(a && a.blur) a.blur(); }
-  /* colored settings-style icon tile */
-  function tile(icon, color){ return `<span class="lr-icon pf-ic" style="background:${color}">${ic(icon)}</span>`; }
-  /* the same tile as UI.row options */
-  const ti = (icon, color) => ({icon, iconCls:'pf-ic', iconStyle:'background:' + color});
+  const tgt = () => { const n = Math.round(Number(S.profile.weeklyTarget)); return isNum(n) ? clamp(n, 1, 7) : 3; };
 
-  const COL = {rose:'#f43f5e', gold:'#e0a800', blue:'#3b82f6', violet:'#8b5cf6', slate:'#64748b', teal:'#14b8a6', green:'#22a55a', orange:'#f97316', pink:'#ec4899', indigo:'#6366f1', sky:'#0ea5e9', red:'#ef4444', cyan:'#06b6d4', purple:'#a855f7', amber:'#f59e0b'};
-
-  const GOALS = [
-    {v:'muscle', l:'Build muscle', sub:'Get bigger and more defined', icon:'dumbbell'},
-    {v:'strength', l:'Get stronger', sub:'Lift heavier on the big lifts', icon:'bolt'},
-    {v:'fatloss', l:'Lose fat', sub:'Lean out and keep your muscle', icon:'flame'},
-    {v:'general', l:'General fitness', sub:'Feel fit, healthy and capable', icon:'heart'},
-  ];
-  const LEVELS = [
-    {v:'beginner', l:'New to lifting', sub:'Less than 6 months of regular training', icon:'sparkle'},
-    {v:'intermediate', l:'Some experience', sub:'Comfortable with the main lifts', icon:'trend-up'},
-    {v:'advanced', l:'Experienced', sub:'Years of consistent, structured training', icon:'crown'},
-  ];
-  const WHERE = [
-    {v:'gym', l:'Full gym', sub:'Barbells, machines and cables', icon:'dumbbell'},
-    {v:'basic', l:'Basic gym', sub:'Barbell, rack, bench and dumbbells', icon:'weight'},
-    {v:'home', l:'Home with dumbbells', sub:'Dumbbells and a bench or chair', icon:'home'},
-    {v:'bodyweight', l:'Bodyweight only', sub:'No equipment needed', icon:'body'},
-  ];
-  const labelOf = (arr, v) => { const o = arr.find(x => x.v === v); return o ? o.l : ''; };
+  /* list row with a quiet icon tile: {icon, title, sub, subHtml, right, below, full, act, data, chev, cls, id} */
+  function row(o){
+    const tag = o.act ? 'button' : 'div';
+    return `<${tag} class="lrow pf-row${o.below ? ' pf-col' : ''}${o.cls ? ' ' + o.cls : ''}"${o.act ? ` data-act="${esc(o.act)}"` : ''}${attrs(o.data)}${o.id ? ` id="${esc(o.id)}"` : ''}>
+      <span class="pf-row-top">
+        ${o.icon ? `<span class="lr-icon">${ic(o.icon)}</span>` : ''}
+        <span class="lr-main"><span class="lr-title">${esc(o.title)}</span>${o.sub || o.subHtml ? `<span class="lr-sub">${o.subHtml || esc(o.sub)}</span>` : ''}</span>
+        ${o.right != null || o.chev ? `<span class="lr-right">${o.right || ''}${o.chev ? ic('chev-r', 18, 'lr-chev') : ''}</span>` : ''}
+      </span>
+      ${o.below ? `<span class="pf-below${o.full ? ' full' : ''}">${o.below}</span>` : ''}
+    </${tag}>`;
+  }
+  const sec = (id, title, inner) => `<section class="pf-sec" id="pf-sec-${id}"><div class="section-hd"><h2>${esc(title)}</h2></div>${inner}</section>`;
 
   /* ==================================================================
-     ACHIEVEMENTS
+     ANIMALS — the ten badges (names and wording come from Grove.ANIMALS)
+     k = the counter that earns it, max = how many
      ================================================================== */
-  const TON_LB = 907.18474; /* kg per US ton */
-  const bigVol = (kg) => U.isLb() ? F.int(kg / TON_LB) + ' tons' : F.int(kg / 1000) + ' tonnes';
-  /* k = which counter drives it; max = threshold (perfect week uses the weekly target) */
-  const DEFS = [
-    {id:'first_workout', cat:'Workouts', icon:'play', title:'First rep', desc:'Finish your first workout', k:'n', max:1},
-    {id:'workouts_10', cat:'Workouts', icon:'dumbbell', title:'Getting into it', desc:'Finish 10 workouts', k:'n', max:10},
-    {id:'workouts_25', cat:'Workouts', icon:'flame', title:'Regular', desc:'Finish 25 workouts', k:'n', max:25},
-    {id:'workouts_50', cat:'Workouts', icon:'medal', title:'Half century', desc:'Finish 50 workouts', k:'n', max:50},
-    {id:'workouts_100', cat:'Workouts', icon:'crown', title:'Century club', desc:'Finish 100 workouts', k:'n', max:100},
-    {id:'workouts_250', cat:'Workouts', icon:'trophy', title:'Iron veteran', desc:'Finish 250 workouts', k:'n', max:250},
-    {id:'perfect_week', cat:'Consistency', icon:'target', title:'Perfect week', desc:'Hit your weekly workout target', k:'pw', max:0},
-    {id:'streak_4', cat:'Consistency', icon:'calendar-check', title:'On a roll', desc:'Hit your weekly target 4 weeks in a row', k:'st', max:4},
-    {id:'streak_12', cat:'Consistency', icon:'bolt', title:'Unbreakable', desc:'Hit your weekly target 12 weeks in a row', k:'st', max:12},
-    {id:'streak_26', cat:'Consistency', icon:'shield', title:'Half-year habit', desc:'Hit your weekly target 26 weeks in a row', k:'st', max:26},
-    {id:'first_pr', cat:'Records', icon:'star', title:'Personal best', desc:'Set your first personal record', k:'pr', max:1},
-    {id:'prs_25', cat:'Records', icon:'trend-up', title:'Record breaker', desc:'Set 25 personal records', k:'pr', max:25},
-    {id:'prs_100', cat:'Records', icon:'rocket', title:'Unstoppable', desc:'Set 100 personal records', k:'pr', max:100},
-    {id:'volume_10t', cat:'Volume', icon:'weight', title:'Lifted a school bus', get desc(){ return 'Lift ' + bigVol(1e4) + ' in total — about a school bus'; }, k:'vol', max:1e4},
-    {id:'volume_100t', cat:'Volume', icon:'layers', title:'Lifted a blue whale', get desc(){ return 'Lift ' + bigVol(1e5) + ' in total — about a blue whale'; }, k:'vol', max:1e5},
-    {id:'volume_1000t', cat:'Volume', icon:'sparkle', title:'Lifted two jumbo jets', get desc(){ return 'Lift ' + bigVol(1e6) + ' in total — more than two loaded jumbo jets'; }, k:'vol', max:1e6},
-    {id:'early_bird', cat:'Habits', icon:'sun', title:'Early bird', desc:'Start 5 workouts before 8 am', k:'early', max:5},
-    {id:'night_owl', cat:'Habits', icon:'moon', title:'Night owl', desc:'Start 5 workouts after 9 pm', k:'night', max:5},
-  ];
-  const CATS = ['Workouts', 'Consistency', 'Records', 'Volume', 'Habits'];
-  const tgt = () => { const n = Math.round(Number(S.profile.weeklyTarget)); return isNum(n) ? clamp(n, 1, 14) : 3; };
-  const maxOf = (d, target) => d.k === 'pw' ? target : d.max;
+  const RULE = {first_workout:['n', 1], workouts_10:['n', 10], workouts_50:['n', 50], workouts_100:['n', 100], workouts_250:['n', 250],
+                perfect_week:['pw', 1], streak_4:['st', 4], streak_12:['st', 12], prs_25:['pr', 25], home_5:['home', 5]};
+  const movedIn = (name) => (/^[aeiou]/i.test(name) ? 'An ' : 'A ') + String(name).toLowerCase() + ' moved in';
+  const DEFS = ((typeof Grove !== 'undefined' && Grove && Array.isArray(Grove.ANIMALS)) ? Grove.ANIMALS : []).filter(a => a && RULE[a.badge]).map(a => ({
+    id: a.badge, animal: a.id, name: a.name, nick: a.title, title: movedIn(a.name), desc: a.desc, icon: 'paw', k: RULE[a.badge][0], max: RULE[a.badge][1],
+  }));
   const earned = (id) => !!(S.achievements && isNum(S.achievements[id]));
+  const sat = (d, v) => (v[d.k] || 0) >= d.max;
+  const ensureAch = () => { if(!S.achievements || typeof S.achievements !== 'object' || Array.isArray(S.achievements)) S.achievements = {}; };
 
-  /* One chronological pass over history: current counters + when each badge was first earned. */
+  /* One chronological pass over the log: the counters and the moment each badge was first earned.
+     skipId leaves one workout out (to see what the log looked like before it). */
   let scanCache = null;
-  function scan(){
+  function scan(skipId){
     const target = tgt();
     const key = Store.rev + '|' + target + '|' + (S.settings.bonusCounts ? 1 : 0) + '|' + S.settings.weekStart + '|' + D.today() + '|' + S.sessions.length;
-    if(scanCache && scanCache.key === key) return scanCache;
-    const v = {n:0, vol:0, early:0, night:0, pw:0, st:0, pr:0};
+    if(!skipId && scanCache && scanCache.key === key) return scanCache;
+    const v = {n:0, home:0, pw:0, st:0, stNow:0, pr:0, week:0};
     const at = {};
-    const reach = (k, val, ts) => { for(const d of DEFS) if(d.k === k && !at[d.id] && val >= maxOf(d, target)) at[d.id] = ts; };
-    const ss = safe(() => Calc.sessions(), []);
+    const reach = (k, val, ts) => { for(const d of DEFS) if(d.k === k && !at[d.id] && val >= d.max) at[d.id] = ts; };
+    const ss = safe(() => Calc.sessions(), []).filter(s => s && s.id !== skipId);
     const weekCount = {}, hit = new Set();
     let bestRun = 0;
     for(const s of ss){
       const ts = isNum(s.start) ? s.start : D.parse(s.date).getTime();
-      v.n++; reach('n', v.n, ts);
-      const vol = safe(() => Calc.sstats(s).vol, 0);
-      if(isNum(vol) && vol > 0){ v.vol += vol; reach('vol', v.vol, ts); }
-      const h = new Date(ts).getHours();
-      if(h >= 4 && h < 8){ v.early++; reach('early', v.early, ts); }
-      if(h >= 21 || h < 4){ v.night++; reach('night', v.night, ts); }
-      if(safe(() => Calc.counts(s), true) && s.date){
+      const counted = !!safe(() => Calc.counts(s), true);
+      if(counted){ v.n++; reach('n', v.n, ts); }
+      if(s.place === 'home' || s.bonus){ v.home++; reach('home', v.home, ts); }
+      if(counted && s.date){
         const wk = D.weekStart(s.date);
         const c = weekCount[wk] = (weekCount[wk] || 0) + 1;
-        if(c > v.pw) v.pw = Math.min(c, target);
-        if(c === target){
+        const goal = Math.max(1, safe(() => Calc.goalFor(wk, target), target));
+        if(c === goal){
           hit.add(wk);
-          reach('pw', target, ts);
           let run = 1, k = D.add(wk, -7);
           while(hit.has(k)){ run++; k = D.add(k, -7); }
           bestRun = Math.max(bestRun, run);
+          reach('pw', 1, ts);
           reach('st', run, ts);
         }
       }
     }
-    /* unlocking uses the best run ever; progress shows the run that can still grow (the current one) */
-    const sk = safe(() => Calc.streak(), {current:0, best:0});
-    v.st = Math.max(bestRun, sk.best || 0);
+    const sk = safe(() => Calc.streak(), {current:0, best:0, thisWeek:0});
+    v.st = skipId ? bestRun : Math.max(bestRun, sk.best || 0);
     v.stNow = sk.current || 0;
-    /* PRs: one per exercise per session — the same rule as Calc.prCount() everywhere else */
-    const feed = safe(() => Calc.prMap().feed, []);
-    const seen = new Set();
-    for(let i = feed.length - 1; i >= 0; i--){
-      const r = feed[i], k = r.sid + '|' + r.exId;
-      if(seen.has(k)) continue;
-      seen.add(k);
-      if(seen.size <= 100) reach('pr', seen.size, r.start || Date.now());
-    }
-    v.pr = safe(() => Calc.prCount(), seen.size);
-    scanCache = {key, v, at, target};
-    return scanCache;
+    v.pw = (hit.size || v.st >= 1) ? 1 : 0;
+    v.week = sk.thisWeek || 0;
+    /* records, oldest first */
+    const feed = safe(() => Calc.prMap().feed, []).filter(r => r && r.sid !== skipId);
+    v.pr = feed.length;
+    for(let i = feed.length - 1, n = 0; i >= 0; i--){ n++; const r = feed[i]; reach('pr', n, isNum(r.start) ? r.start : (validKey(r.date) ? D.parse(r.date).getTime() : Date.now())); }
+    const out = {key, v, at, target};
+    if(!skipId) scanCache = out;
+    return out;
   }
-  function progLabel(d, val, max, sc){
-    if(d.k === 'vol') return F.vol(val) + ' / ' + F.vol(max);
-    /* "in a row" badges need a NEW run of `max` weeks: progress is the current run (the best run is shown separately) */
-    if(d.k === 'st') return 'Streak ' + val + ' / ' + max + ' weeks';
-    if(d.k === 'pw') return 'Best week: ' + val + ' / ' + max;
-    return F.int(val) + ' / ' + F.int(max);
+  /* progress toward a badge that is not here yet: {value, max, label} */
+  function towards(d, sc){
+    const v = sc.v;
+    if(d.k === 'pw'){ const max = sc.target, value = Math.min(v.week, max); return {value, max, label: value + ' of ' + max + ' this week'}; }
+    if(d.k === 'st'){ const value = Math.min(v.stNow, d.max); return {value, max: d.max, label: value + ' of ' + d.max + ' weeks'}; }
+    const value = Math.min(v[d.k] || 0, d.max);
+    const what = d.k === 'pr' ? 'records' : d.k === 'home' ? 'sessions' : 'workouts';
+    return {value, max: d.max, label: F.int(value) + ' of ' + F.int(d.max) + ' ' + what};
   }
   function achList(){
     const sc = scan();
-    const ach = S.achievements || {};
     return DEFS.map(d => {
-      const max = maxOf(d, sc.target);
-      const val = Math.min((d.k === 'st' ? sc.v.stNow : sc.v[d.k]) || 0, max);
-      const ts = isNum(ach[d.id]) ? ach[d.id] : null;
-      const best = d.k === 'st' ? Math.min(sc.v.st || 0, max) : 0;
-      return {id: d.id, cat: d.cat, icon: d.icon, title: d.title, desc: d.desc, unlocked: ts, progress: ts ? 1 : clamp(max ? val / max : 0, 0, 1), label: progLabel(d, val, max, sc), value: val, max, best: best > val ? best : null};
+      const ts = earned(d.id) ? S.achievements[d.id] : null;
+      const t = towards(d, sc);
+      return Object.assign({}, d, {unlocked: ts, progress: ts ? 1 : clamp(t.max ? t.value / t.max : 0, 0, 1), value: ts ? t.max : t.value, label: t.label});
     });
   }
-  /* mark every already-earned badge with the date it was first earned — no celebration */
-  function markEarnedSilently(){
+  /* Everything the log has already earned is marked with the day it was earned: no toast, no queue.
+     Returns how many were marked; the caller saves. */
+  function markQuietly(){
+    if(!S.sessions.length) return 0;
     const sc = scan();
-    if(!S.achievements || typeof S.achievements !== 'object') S.achievements = {};
+    ensureAch();
     let n = 0;
     for(const d of DEFS){
-      if(earned(d.id)) continue;
-      if((sc.v[d.k] || 0) >= maxOf(d, sc.target)){ S.achievements[d.id] = sc.at[d.id] || Date.now(); n++; }
+      if(earned(d.id) || !sat(d, sc.v)) continue;
+      S.achievements[d.id] = sc.at[d.id] || Date.now();
+      n++;
     }
-    if(n) Store.commit();
     return n;
   }
   Object.assign(Ach, {
     defs: DEFS,
-    /* evaluate; records + returns newly unlocked [{id, title, desc, icon}] */
+    /* Called right after a workout is saved. Records every badge the log has earned and returns only the ones
+       that this workout earned: [{id, title, desc, icon, animal, name}]. Anything the log had already earned
+       before it (copied history, a changed weekly target) is marked without being announced. */
     check(){
       const sc = scan();
-      if(!S.achievements || typeof S.achievements !== 'object') S.achievements = {};
+      const open = DEFS.filter(d => !earned(d.id) && sat(d, sc.v));
+      if(!open.length) return [];
+      ensureAch();
+      const last = S.sessions.length ? S.sessions[S.sessions.length - 1] : null;
+      const before = last ? safe(() => scan(last.id), null) : null;
       const out = [];
-      for(const d of DEFS){
-        if(earned(d.id)) continue;
-        if((sc.v[d.k] || 0) >= maxOf(d, sc.target)){ S.achievements[d.id] = Date.now(); out.push({id: d.id, title: d.title, desc: d.desc, icon: d.icon}); }
+      for(const d of open){
+        if(before && sat(d, before.v)) S.achievements[d.id] = before.at[d.id] || sc.at[d.id] || Date.now();
+        else { S.achievements[d.id] = Date.now(); out.push({id: d.id, title: d.title, desc: d.desc, icon: d.icon, animal: d.animal, name: d.name}); }
       }
-      if(out.length) Store.commit();
+      Store.commit();
       return out;
     },
     list(){ return achList(); },
   });
-  function revealNew(){
-    const fresh = safe(() => Ach.check(), []);
-    if(fresh.length) UI.toast(fresh.length === 1 ? 'Achievement unlocked: ' + fresh[0].title : plural(fresh.length, 'new achievement') + ' unlocked', {type:'ok', ms:3200});
-  }
 
   /* ==================================================================
      GOALS (lift goals are kept in sync with records)
@@ -245,82 +214,16 @@
     const open = gs.filter(g => !g.doneAt);
     return (open.length ? open : gs).slice().sort((a, b) => (b.created || 0) - (a.created || 0))[0];
   }
-  function goalsSummary(){
-    const parts = [plural(tgt(), 'workout') + ' a week'];
-    const open = liftGoals().filter(g => !g.doneAt).length;
-    if(open) parts.push(plural(open, 'lift goal'));
-    else if(bwGoal()) parts.push('weight goal');
-    return parts.join(' · ');
-  }
-
-  /* ==================================================================
-     ROUTE: profile (tab root)
-     ================================================================== */
-  function renderProfile(){
-    lastRev = Store.rev;
-    const name = nameOf();
-    const ini = initials(name);
-    const total = S.sessions.length;
-    const prs = safe(() => Calc.prCount(), 0);
-    const sk = safe(() => Calc.streak(), {best:0, thisWeek:0, target: tgt()});
-    const since = D.fmt(sinceKey(), {month:'long', year:'numeric'});
-    const tags = (S.meta.pfAsked || S.meta.migrated) ? [labelOf(GOALS, S.profile.goal), labelOf(LEVELS, S.profile.level)].filter(Boolean) : [];
-    const list = achList();
-    const got = list.filter(a => a.unlocked).sort((a, b) => b.unlocked - a.unlocked);
-    const latest = got.slice(0, 3).map(a => `<span class="pf-mini-medal">${ic(a.icon)}</span>`).join('');
-    const bw = latestBw();
-    const days = Backup.daysSince();
-    const due = safe(() => Backup.due(), false);
-    const backupSub = days == null && !total ? 'Export or restore a backup' : 'Last backup: ' + (days == null ? 'never' : relDays(days));
-    /* third stat: best streak once there is one — before that, this week's progress (never a "0 wks" for someone just starting) */
-    const third = sk.best > 0
-      ? `<div><b class="num">${F.int(sk.best)}<small>${sk.best === 1 ? 'wk' : 'wks'}</small></b><span>Best streak</span></div>`
-      : `<div><b class="num">${F.int(Math.min(sk.thisWeek || 0, 99))}<small>/ ${F.int(safe(() => Calc.weekGoal().goal, sk.target || tgt()))}</small></b><span>This week</span></div>`;
-    let h = UI.largeTitle('Profile', 'Goals, badges & settings', `<button class="icon-btn filled" data-act="nav:go" data-to="settings" aria-label="Settings">${ic('settings')}</button>`);
-    h += `<section class="hero-card pf-hero rise">
-      <button class="pf-id" data-act="pf:editName" aria-label="Edit your name">
-        <span class="pf-avatar${ini ? '' : ' empty'}">${ini ? esc(ini) : ic('user')}</span>
-        <span class="pf-id-main">
-          <span class="pf-name">${name ? `<span class="ellipsis">${esc(name)}</span>` : '<span class="pf-name-add">Add your name</span>'}${ic('edit', 15, 'pf-edit-ic')}</span>
-          <span class="pf-since">${total ? 'Training since ' : 'Joined '}${esc(since)}</span>
-          ${tags.length ? `<span class="pf-tags">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</span>` : ''}
-        </span>
-      </button>
-      ${total ? `<div class="pf-stats">
-        <div><b class="num">${F.int(total)}</b><span>${total === 1 ? 'Workout' : 'Workouts'}</span></div>
-        <div><b class="num">${F.int(prs)}</b><span>${prs === 1 ? 'PR' : 'PRs'}</span></div>
-        ${third}
-      </div>` : `<div class="pf-stats-empty">${ic('sparkle', 16)}<span>Your workouts, PRs and streaks show up here after your first session.</span></div>`}
-    </section>`;
-    h += `<div class="list-hd">Training</div><div class="list rise" style="--i:1">
-      ${UI.row({...ti('target', COL.rose), title:'Goals', sub: goalsSummary(), chev:true, act:'nav:go', data:{to:'goals'}})}
-      ${UI.row({...ti('trophy', COL.gold), title:'Achievements', sub: got.length + ' of ' + list.length + ' unlocked', right: latest ? `<span class="pf-mini-medals">${latest}</span>` : '', chev:true, act:'nav:go', data:{to:'achievements'}})}
-      ${UI.row({...ti('scale', COL.blue), title:'Body & measurements', sub: bw ? U.fmt(bw.w) + ' · ' + D.rel(bw.date) : 'Weight, body fat and measurements', chev:true, act:'pf:body'})}
-    </div>`;
-    h += `<div class="list-hd">App</div><div class="list rise" style="--i:2">
-      ${UI.row({...ti('calc', COL.violet), title:'Tools', sub:'Plates, 1RM and warm-up', chev:true, act:'nav:go', data:{to:'tools'}})}
-      ${UI.row({...ti('settings', COL.slate), title:'Settings', sub:'Units, light and season, rest timer', chev:true, act:'nav:go', data:{to:'settings'}})}
-      ${UI.row({...ti('shield', COL.teal), title:'Backup & data', subHtml: `<span class="${due ? 'warn' : ''}">${esc(backupSub)}</span>`, right: due ? `<span class="pf-dot-warn" aria-label="Backup due"></span>` : '', chev:true, act:'nav:go', data:{to:'data'}})}
-      ${safe(() => Install.standalone(), true) ? '' : UI.row({...ti('phone', COL.indigo), title:'Install app', sub:'Open full-screen from your Home Screen', chev:true, act:'pf:install'})}
-      ${UI.row({...ti('info', COL.cyan), title:'About', sub:'Version ' + APP_VERSION + ' · privacy', chev:true, act:'nav:go', data:{to:'about'}})}
-    </div>`;
-    h += `<p class="pf-foot">${ic('lock', 13)}<span>Your data stays on this device</span></p>`;
-    return h;
-  }
-
-  /* ==================================================================
-     ROUTE: goals
-     ================================================================== */
+  /* where the bodyweight goal stands: {line (plain text), bar (html)} */
   function bwBlock(){
     const g = bwGoal();
     const cur = latestBw();
-    let status;
-    if(!g) status = cur ? 'Optional — set a target weight to track your progress.' : 'Optional — set a target and log your weight to track it.';
-    else if(!cur) status = 'Log your weight to see how far you have to go.';
+    let line;
+    if(!g) line = cur ? 'Now ' + U.fmt(cur.w) + '. No target set.' : 'No target set.';
+    else if(!cur) line = 'Log your weight to see how far there is to go.';
     else {
       const dd = Math.abs((U.toDisp(cur.w) || 0) - (U.toDisp(g.target) || 0));
-      if(dd < 0.25) status = `<span class="success semibold">${ic('check', 14)} You're at your goal — nice work!</span>`;
-      else status = (cur.w > g.target ? 'Lose' : 'Gain') + ` <b class="num">${esc(F.n(dd, 1) + ' ' + U.u)}</b> to reach your goal`;
+      line = dd < 0.25 ? 'Now ' + U.fmt(cur.w) + '. You are at your target.' : 'Now ' + U.fmt(cur.w) + ' · ' + F.n(dd, 1) + ' ' + U.u + ' to go';
     }
     let bar = '';
     if(g && cur){
@@ -334,120 +237,314 @@
         bar = `<div class="pf-bw-bar">${UI.bar(p, p >= 1 ? 'success' : '')}<div class="between xsmall faint mt-1"><span class="num">Start ${esc(U.fmt(start.w))}</span><span class="num">${esc(F.pct(p))}</span></div></div>`;
       }
     }
-    return {status, bar};
-  }
-  function liftCard(g){
-    const st = liftState(g);
-    const kindLbl = st.kind === 'e1rm' ? 'Est. 1RM' : 'Heaviest';
-    const done = !!g.doneAt;
-    const goal = U.fmt(g.target) + (isNum(g.reps) && g.reps > 1 ? ' × ' + g.reps : '');
-    const left = st.cur > 0 ? Math.max(0, g.target - st.cur) : null;
-    let foot;
-    if(done) foot = `<span class="tag success">${ic('check')}Achieved ${esc(D.short(D.fromTs(g.doneAt)))}</span>
-        <button class="btn sm tinted" data-act="pf:liftNew"${attrs({id: g.id})}>${ic('target')}New target</button>`;
-    else foot = `<span class="small muted num">${left == null ? 'Log a set to start tracking' : esc(U.fmt(left)) + ' to go'}</span>
-        <span class="small semibold num accent">${esc(F.pct(st.pct))}</span>`;
-    return `<div class="card pf-lg${done ? ' done' : ''}">
-      <div class="pf-lg-top">
-        <button class="pf-lg-main" data-act="pf:liftEdit"${attrs({id: g.id})} aria-label="${esc('Edit goal for ' + Ex.name(g.exId))}">
-          <span class="pf-lg-name ellipsis">${esc(Ex.name(g.exId))}</span>
-          <span class="pf-lg-sub"><span class="pf-lg-goal num">Goal ${esc(goal)}</span>${st.cur > 0 ? ' · ' + esc(kindLbl) + ' <span class="num">' + esc(U.fmt(st.cur)) + '</span>' : ''}</span>
-        </button>
-        <button class="icon-btn sm" data-act="pf:liftDel"${attrs({id: g.id})} aria-label="Remove goal">${ic('trash')}</button>
-      </div>
-      ${UI.bar(st.pct, done ? 'success' : '')}
-      <div class="between pf-lg-ft">${foot}</div>
-    </div>`;
-  }
-  function renderGoals(){
-    lastRev = Store.rev;
-    if(syncGoals()) setTimeout(() => commit(), 0);
-    const t = tgt();
-    const sk = safe(() => Calc.streak(), {current:0, thisWeek:0});
-    const wg = safe(() => Calc.weekGoal(), null);
-    const wgGoal = Math.max(1, (wg && wg.goal) || t), wgFirst = !!(wg && wg.first);
-    const g = bwGoal();
-    const cur = latestBw();
-    const bw = bwBlock();
-    const lifts = liftGoals().slice().sort((a, b) => (!!a.doneAt - !!b.doneAt) || ((a.created || 0) - (b.created || 0)));
-    let h = UI.hdr({title:'Goals', back:true});
-    h += `<section class="card pf-gcard rise">
-      <div class="pf-gc-hd">${tile('calendar-check', COL.rose)}<div class="grow"><h3>Weekly workouts</h3><p>How many times you plan to train each week</p></div></div>
-      <div class="pf-target">
-        <button class="pf-step" data-act="pf:target" data-d="-1" aria-label="Fewer"${t <= 1 ? ' disabled' : ''}>${ic('minus')}</button>
-        <div class="pf-target-v"><b class="num">${t}</b><span>${t === 1 ? 'workout' : 'workouts'} a week</span></div>
-        <button class="pf-step" data-act="pf:target" data-d="1" aria-label="More"${t >= 7 ? ' disabled' : ''}>${ic('plus')}</button>
-      </div>
-      ${S.sessions.length ? `<div class="pf-week">
-        <div class="between small"><span class="muted">${wgFirst ? 'Your first week' : 'This week'}</span><span class="semibold num">${Math.min(sk.thisWeek || 0, 99)} of ${wgGoal}</span></div>
-        ${UI.bar((sk.thisWeek || 0) / wgGoal, (sk.thisWeek || 0) >= wgGoal ? 'success' : '')}
-        <div class="xsmall faint mt-2">${sk.current ? `${ic('flame', 12, 'pf-inline-ic')} ${plural(sk.current, 'week')} in a row on target` : 'Hit your target this week to start a streak'}</div>
-      </div>` : `<div class="pf-week pf-week-new small muted">${ic('flame', 15, 'pf-inline-ic')}<span>Your first workout starts the count. Hit ${plural(t, 'workout')} in a week to start a streak.</span></div>`}
-    </section>`;
-    h += `<section class="card pf-gcard rise" style="--i:1">
-      <div class="pf-gc-hd">${tile('scale', COL.blue)}<div class="grow"><h3>Bodyweight goal</h3><p>${cur ? 'Now <span class="num">' + esc(U.fmt(cur.w)) + '</span> · ' + esc(D.rel(cur.date)) : 'No weigh-ins yet'}</p></div>${cur ? '' : `<button class="btn sm tinted" data-act="pf:logBw">${ic('plus')}Log</button>`}</div>
-      <div class="field pf-bw-field"><label for="pf-bw">Target weight</label>
-        <div class="input-suffix"><input class="input num" id="pf-bw" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${cur ? esc(U.num(cur.w)) : 'e.g. ' + (U.isLb() ? '175' : '78')}" value="${g ? esc(U.input(g.target)) : ''}" data-change="pf:bwGoal" data-enter="pf:blur"><span>${esc(U.u)}</span></div>
-      </div>
-      <div class="pf-bw-st small" id="pf-bw-st">${bw.status}</div>
-      <div id="pf-bw-bar">${bw.bar}</div>
-    </section>`;
-    h += `<div class="section">${UI.sectionHd('Lift goals', lifts.length ? 'Add' : '', 'pf:liftAdd')}`;
-    if(!lifts.length){
-      h += `<div class="card pf-lg-empty">
-        <span class="pf-lg-empty-ic">${ic('trophy')}</span>
-        <div class="grow"><b>Set a lift target</b><p>Pick a lift and a one-rep max to chase, like a ${esc(U.fmt(U.isLb() ? 225 * LB : 100, 0))} squat. We'll track it from your logged sets.</p></div>
-      </div>
-      <button class="btn tinted block mt-3" data-act="pf:liftAdd">${ic('plus')}Add lift goal</button>`;
-    } else {
-      h += lifts.map(liftCard).join('');
-    }
-    h += `</div>`;
-    return h;
+    return {line, bar};
   }
 
   /* ==================================================================
-     ROUTE: achievements
+     THE PAGE — sections, top to bottom
      ================================================================== */
-  function achTile(a, i){
-    const isNew = a.unlocked && (Date.now() - a.unlocked) < 3 * 864e5;
-    return `<div class="pf-ach ${a.unlocked ? 'on' : 'off'} rise" style="--i:${Math.min(i, 5)}">
-      <div class="pf-ach-top"><span class="pf-medal">${ic(a.icon)}</span>${isNew ? '<span class="tag accent">New</span>' : (a.unlocked ? '' : `<span class="pf-lock">${ic('lock', 14)}</span>`)}</div>
-      <div class="pf-ach-t">${esc(a.title)}</div>
-      <div class="pf-ach-d">${esc(a.desc)}</div>
-      <div class="pf-ach-ft">${a.unlocked
-        ? `<span class="pf-ach-when">${ic('check', 13)}${esc(D.fmt(D.fromTs(a.unlocked), {month:'short', day:'numeric', year:'numeric'}))}</span>`
-        : `${UI.bar(a.progress)}<span class="pf-ach-lbl num">${esc(a.label)}${a.best ? `<small>Best run: ${esc(plural(a.best, 'week'))}</small>` : ''}</span>`}</div>
+  let selAnimal = null;   /* the animal whose note is shown under the grid */
+
+  /* --- who, the oak, the animals (forest voice) --- */
+  function levelHtml(){
+    const lv = safe(() => Grove.level(), null);
+    if(!lv) return '';
+    const n = lv.workouts || 0;
+    const steps = (Grove.LEVELS || []).length || 10;
+    const to = lv.next ? F.int(lv.toNext) + (lv.toNext === 1 ? ' workout to ' : ' workouts to ') + String(lv.next.name).toLowerCase() : 'Fully grown';
+    return `<div class="pf-lv">
+      <div class="pf-lv-row">
+        <span class="pf-lv-ic">${ic(lv.n === 0 ? 'acorn' : lv.n < 3 ? 'sprout' : 'tree')}</span>
+        <div class="grow"><div class="pf-eyebrow">Your oak</div><div class="pf-lv-name">${esc(lv.name)}</div></div>
+        <span class="pf-lv-step num" aria-label="Stage ${lv.n + 1} of ${steps}">${lv.n + 1}<small> of ${steps}</small></span>
+      </div>
+      ${UI.bar(lv.progress, 'pf-lv-bar')}
+      <div class="pf-lv-ft num"><span>${n ? esc(plural(n, 'workout')) + ' so far' : 'It grows with every workout'}</span><span>${esc(to)}</span></div>
     </div>`;
   }
-  function renderAchievements(){
-    lastRev = Store.rev;
-    const list = achList();
+  function animalRows(){
+    const prog = {};
+    for(const a of safe(() => achList(), [])) prog[a.id] = a;
+    return safe(() => Grove.animals(), []).map(a => Object.assign({}, a, {p: prog[a.badge] || null}));
+  }
+  /* the note under the grid starts on the animal that is closest to moving in */
+  function pickAnimal(list){
+    if(selAnimal && list.some(a => a.id === selAnimal)) return selAnimal;
+    const open = list.filter(a => !a.unlocked);
+    if(open.length) return open.slice().sort((a, b) => ((b.p && b.p.progress) || 0) - ((a.p && a.p.progress) || 0))[0].id;
+    const got = list.slice().sort((a, b) => (b.unlocked || 0) - (a.unlocked || 0));
+    return got.length ? got[0].id : null;
+  }
+  function animalNote(a){
+    if(!a) return '';
+    if(a.unlocked) return `<b>${esc(a.name)} · ${esc(a.title)}</b><span>${esc(a.desc)}. Moved in ${esc(dayLabel(a.unlocked))}.</span>`;
+    return `<b>${esc(a.name)}</b><span>${esc(a.desc)}${a.p && a.p.value > 0 ? ' · ' + esc(a.p.label) : ''}</span>`;
+  }
+  function animalsHtml(){
+    const list = animalRows();
+    if(!list.length) return '';
     const got = list.filter(a => a.unlocked).length;
-    const next = list.filter(a => !a.unlocked).sort((a, b) => b.progress - a.progress)[0];
-    let h = UI.hdr({title:'Achievements', back:true});
-    h += `<section class="hero-card pf-ach-hero rise">
-      ${UI.ring(list.length ? got / list.length : 0, {size:76, stroke:8, label:`<b class="num">${got}</b><small>of ${list.length}</small>`, color:'var(--gold)'})}
-      <div class="grow">
-        <div class="pf-ach-hero-t">${got === list.length ? 'Every badge unlocked' : got ? got + ' of ' + list.length + ' unlocked' : 'Your first badge awaits'}</div>
-        <div class="small muted">${next ? 'Next up: <b>' + esc(next.title) + '</b> · ' + esc(next.label + (next.best ? ' · best ' + next.best : '')) : 'You did it all. Legendary.'}</div>
-      </div>
+    const sel = pickAnimal(list);
+    return `<div class="pf-an-hd"><span class="pf-eyebrow">Wildlife</span><span class="pf-an-count num">${got} of ${list.length}</span></div>
+      <div class="pf-ans">${list.map(a => `<button class="pf-an${a.unlocked ? ' on' : ''}${a.id === sel ? ' sel' : ''}" data-act="pf:animal" data-id="${esc(a.id)}" aria-pressed="${a.id === sel}" aria-label="${esc(a.name + (a.unlocked ? ', lives here' : ', not here yet'))}"><i>${safe(() => Grove.icon(a.id, 30), '')}</i><span>${esc(a.name)}</span></button>`).join('')}</div>
+      <div class="pf-an-note" id="pf-an-note" aria-live="polite">${animalNote(list.find(a => a.id === sel))}</div>`;
+  }
+  function topHtml(){
+    const name = nameOf();
+    const since = D.fmt(sinceKey(), {month:'long', year:'numeric'});
+    return `<section class="pf-sec pf-top" id="pf-sec-top">
+      <button class="pf-id" data-act="pf:editName" aria-label="Edit your name">
+        <span class="pf-name">${name ? `<span class="ellipsis">${esc(name)}</span>` : '<span class="pf-name-add">Add your name</span>'}${ic('edit', 16, 'pf-edit-ic')}</span>
+        <span class="pf-since">${S.sessions.length ? 'Training since ' : 'Here since '}${esc(since)}</span>
+      </button>
+      <div class="card pf-grove">${levelHtml()}<div class="pf-an-wrap" id="pf-sec-animals">${animalsHtml()}</div></div>
     </section>`;
-    let i = 0;
-    for(const cat of CATS){
-      const items = list.filter(a => a.cat === cat);
-      if(!items.length) continue;
-      h += `<div class="list-hd">${esc(cat)}</div><div class="pf-ach-grid">${items.map(a => achTile(a, i++)).join('')}</div>`;
+  }
+
+  /* --- goals --- */
+  function liftRow(g){
+    const st = liftState(g);
+    const done = !!g.doneAt;
+    const goal = U.fmt(g.target) + (isNum(g.reps) && g.reps > 1 ? ' × ' + g.reps : '');
+    const kind = st.kind === 'e1rm' ? 'Est. 1RM' : 'Heaviest';
+    const sub = done ? 'Reached ' + D.short(D.fromTs(g.doneAt)) + ' · ' + goal + ' · tap for the next target'
+      : st.cur > 0 ? kind + ' ' + U.fmt(st.cur) + ' of ' + goal : 'Target ' + goal + ' · log a set to start';
+    return `<div class="lrow pf-row pf-lift${done ? ' done' : ''}">
+      <button class="pf-lift-main" data-act="${done ? 'pf:liftNew' : 'pf:liftEdit'}"${attrs({id: g.id})} aria-label="${esc((done ? 'Next target for ' : 'Edit goal for ') + Ex.name(g.exId))}">
+        <span class="lr-icon${done ? ' pf-ic-sun' : ''}">${ic(done ? 'check' : 'trophy')}</span>
+        <span class="lr-main"><span class="lr-title">${esc(Ex.name(g.exId))}</span><span class="lr-sub num">${esc(sub)}</span>${UI.bar(st.pct, done ? 'success' : '')}</span>
+      </button>
+      <button class="icon-btn" data-act="pf:liftDel"${attrs({id: g.id})} aria-label="Remove goal">${ic('trash')}</button>
+    </div>`;
+  }
+  function goalsHtml(){
+    const t = tgt();
+    const wg = safe(() => Calc.weekGoal(), null);
+    const n = wg ? Math.min(wg.n || 0, 99) : 0, goal = Math.max(1, (wg && wg.goal) || t);
+    const g = bwGoal();
+    const bw = bwBlock();
+    const lifts = liftGoals().slice().sort((a, b) => (!!a.doneAt - !!b.doneAt) || ((a.created || 0) - (b.created || 0)));
+    const stepper = `<span class="pf-stp">
+        <button class="pf-stp-b" data-act="pf:target" data-d="-1" aria-label="One fewer"${t <= 1 ? ' disabled' : ''}>${ic('minus')}</button>
+        <b class="num" id="pf-target-v">${t}</b>
+        <button class="pf-stp-b" data-act="pf:target" data-d="1" aria-label="One more"${t >= 7 ? ' disabled' : ''}>${ic('plus')}</button>
+      </span>`;
+    return sec('goals', 'Goals', `<div class="list">
+      ${row({icon:'calendar-check', title:'Workouts a week', sub: S.sessions.length ? 'This week: ' + n + ' of ' + goal : 'How often you plan to train', right: stepper})}
+      ${row({icon:'scale', title:'Bodyweight', sub: bw.line, right: g ? `<span class="num">${esc(U.fmt(g.target))}</span>` : '', chev:true, act:'pf:bwOpen'})}
+      ${lifts.map(liftRow).join('')}
+      ${row({icon:'plus', title:'Add a lift goal', sub: lifts.length ? '' : 'A one-rep max to work towards', act:'pf:liftAdd', cls:'pf-add'})}
+    </div>`);
+  }
+
+  /* --- home kit (S.profile.homeKit; weights in kg) --- */
+  function kitHtml(){
+    const k = Kit.home();
+    const chips = (key, arr, what) => `<span class="pf-chips">${arr.map(w => `<button class="chip pf-kchip" data-act="pf:kitDel" data-k="${key}" data-w="${w}" aria-label="${esc('Remove the ' + U.fmt(w) + ' ' + what)}"><span class="num">${esc(U.fmt(w))}</span>${ic('x')}</button>`).join('')}<button class="chip pf-kadd" data-act="pf:kitAdd" data-k="${key}">${ic('plus')}Add</button></span>`;
+    return `<div class="pf-kit" id="pf-kit">
+      <p class="pf-note" id="pf-kit-label">${esc(Kit.label())}</p>
+      <div class="list">
+        ${row({title:'Pull-up bar', right: UI.switch('pf:kitSw', k.pullup, {k:'pullup'})})}
+        ${row({title:'Dumbbells', sub: k.db.length ? 'The weight of one dumbbell. Tap one to remove it.' : 'None', below: chips('db', k.db, 'dumbbell'), full:true})}
+        ${row({title:'Kettlebells', sub: k.kb.length ? 'Tap one to remove it.' : 'None', below: chips('kb', k.kb, 'kettlebell'), full:true})}
+        ${row({title:'Bench', right: UI.switch('pf:kitSw', k.bench, {k:'bench'})})}
+        ${row({title:'Bands', right: UI.switch('pf:kitSw', k.bands, {k:'bands'})})}
+      </div>
+    </div>`;
+  }
+  const kitSec = () => sec('kit', 'Home kit', kitHtml());
+  function patchKit(){ const el = $('#pf-kit'); if(el) el.outerHTML = kitHtml(); }
+
+  /* --- settings --- */
+  const REST_OPTS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+  const PLATES_KG = [25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5];
+  const PLATES_LB = [45, 35, 25, 15, 10, 5, 2.5, 1.25];
+  const BAR_MAP = [[20, 45], [15, 35], [10, 25]];
+  function convertBar(toUnit){
+    const kg = S.settings.barKg;
+    for(const [k, l] of BAR_MAP){
+      if(toUnit === 'lb' && Math.abs(kg - k) < 0.01) return l * LB;
+      if(toUnit === 'kg' && Math.abs(kg - l * LB) < 0.01) return k;
     }
-    return h;
+    return kg;
+  }
+  const sw = (key, on) => UI.switch('pf:set', !!on, {k: key});
+  const PHASE_UI = [{v:'day', l:'Day', icon:'sun'}, {v:'golden', l:'Golden', icon:'sunrise'}, {v:'twilight', l:'Twilight', icon:'sunset'}, {v:'night', l:'Night', icon:'moon'}];
+  /* the ground colour of a phase other than the one on screen: only the core knows it (PHASE_BAR) */
+  const phaseBg = (p) => (typeof PHASE_BAR !== 'undefined' && PHASE_BAR && PHASE_BAR[p]) || 'var(--surface-3)';
+  /* Look: follow the sun (default), follow the phone, or one fixed moment of the day. Season = the accent colour. */
+  function lookHtml(){
+    const st = S.settings;
+    const season = SEASONS.some(a => a.id === st.accent) ? st.accent : 'evergreen';
+    const look = st.theme === 'sun' || st.theme === 'system' ? st.theme : 'fixed';
+    const phases = PHASE_UI.map(x => { const dark = x.v === 'twilight' || x.v === 'night'; return `<button class="pf-phase${st.theme === x.v ? ' on' : ''}" data-act="pf:theme" data-v="${x.v}" style="--pc:${phaseBg(x.v)};--pk:${phaseBg(dark ? 'day' : 'night')}" aria-pressed="${st.theme === x.v}"><i>${ic(x.icon, 18)}</i><span>${esc(x.l)}</span></button>`; }).join('');
+    const seasons = SEASONS.map(a => `<button class="pf-season${a.id === season ? ' on' : ''}" data-act="pf:accent" data-v="${esc(a.id)}" style="--sw:${a.c}" aria-pressed="${a.id === season}"><i></i><span>${esc(a.name)}</span></button>`).join('');
+    const place = safe(() => Theme.place(), null);
+    const next = safe(() => Theme.nextSun(), null);
+    const lookSub = look === 'sun'
+      ? 'Light by day, dark at night, warm around sunrise and sunset' + (next ? ` · ${next.name === 'sunrise' ? 'sunrise' : 'sunset'} ${D.time(+next.at)}` : '') + (place && place.label ? ` (${place.label})` : '')
+      : look === 'system' ? 'Uses your phone’s light or dark setting' : 'Always the same, whatever the time';
+    return `<div class="list-hd">Light and season</div><div class="list">
+      ${row({icon:'sun', title:'Light', sub: lookSub, below: UI.seg('pf:look', [{v:'sun', l:'Follow the sun'}, {v:'system', l:'My phone'}, {v:'fixed', l:'Fixed'}], look) + (look === 'fixed' ? `<span class="pf-phases">${phases}</span>` : ''), full:true})}
+      ${row({icon:'leaf', title:'Season', sub:'The colour of buttons and highlights', below: `<span class="pf-seasons">${seasons}</span>`, full:true})}
+    </div>`;
+  }
+  function settingsHtml(){
+    const st = S.settings;
+    const plates = U.isLb() ? PLATES_LB : PLATES_KG;
+    const have = new Set((U.plates() || []).map(Number));
+    const vib = safe(() => Fx.canVibrate(), false);
+    const wake = safe(() => Wake.supported(), false);
+    let h = lookHtml();
+    h += `<div class="list-hd">Units and week</div><div class="list">
+      ${row({icon:'scale', title:'Weight units', sub:'Stored in kg either way', right: UI.seg('pf:units', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], st.units === 'lb' ? 'lb' : 'kg')})}
+      ${row({icon:'calendar', title:'Week starts on', right: UI.seg('pf:week', [{v:'0', l:'Sun'}, {v:'1', l:'Mon'}], String(st.weekStart === 0 ? 0 : 1))})}
+    </div>`;
+    h += `<div class="list-hd">Rest timer</div><div class="list">
+      ${row({icon:'timer', title:'Default rest', sub:'Between sets, unless an exercise has its own', right: `<span class="num">${esc(F.rest(isNum(st.restSec) ? st.restSec : 90))}</span>`, chev:true, act:'pf:rest'})}
+      ${row({icon:'play', title:'Start the timer by itself', sub:'When a set is ticked off', right: sw('autoRest', st.autoRest)})}
+      ${row({icon:'sound', title:'Sounds', sub:'A beep when rest is over', right: sw('sound', st.sound)})}
+      ${vib ? row({icon:'phone', title:'Vibration', sub:'When rest is over', right: sw('vibrate', st.vibrate)}) : ''}
+      ${wake ? row({icon:'eye', title:'Keep the screen awake', sub:'While a workout is running', right: sw('keepAwake', st.keepAwake)}) : ''}
+    </div>`;
+    h += `<div class="list-hd">Logging</div><div class="list">
+      ${row({icon:'pulse', title:'RPE column', sub:'Rate how hard each set felt, 1–\u206010', right: sw('showRPE', st.showRPE)})}
+      ${row({icon:'trend-up', title:'Progression', sub: st.progression === 'all' ? 'Add weight once every working set reaches the top of the rep range' : 'Add weight once the best set reaches the top of the rep range', below: UI.seg('pf:prog', [{v:'top', l:'Top set'}, {v:'all', l:'All sets'}], st.progression === 'all' ? 'all' : 'top')})}
+      ${row({icon:'zzz', title:'Count rest-day sessions', sub:'Light rest-day routines count toward the weekly target', right: sw('bonusCounts', st.bonusCounts)})}
+    </div>`;
+    h += `<div class="list-hd">Bar and plates</div><div class="list">
+      ${row({icon:'weight', title:'Bar weight', sub:'For the plate and warm-up calculators', right: `<span class="num">${esc(F.n(U.barDisp(), 2) + ' ' + U.u)}</span>`, chev:true, act:'pf:bar'})}
+      ${row({icon:'plate', title:'Plates', sub:'The plates you can load, in ' + U.u, full:true, below: `<span class="pf-chips pf-plates">${plates.map(p => `<button class="chip${have.has(p) ? ' on' : ''}" data-act="pf:plate" data-v="${p}" aria-pressed="${have.has(p)}">${have.has(p) ? ic('check') : ''}${esc(F.n(p, 2))}</button>`).join('')}</span>`})}
+    </div>`;
+    return sec('settings', 'Settings', h);
+  }
+
+  /* --- backup and data --- */
+  function previewHtml(){
+    if(CHANNEL !== 'preview') return '';
+    const pv = S.meta && S.meta.preview;
+    const info = safe(() => Store.liveInfo(), null);
+    const lead = pv && isNum(pv.copiedAt)
+      ? 'This is a preview. It works on a copy of your log from ' + dayLabel(pv.copiedAt) + ' (' + plural(pv.sessions || 0, 'workout') + ').'
+      : 'This is a preview. It keeps its own log, apart from your real one.';
+    const live = !info ? 'No log from the main app was found on this phone.'
+      : info.newer ? 'Your real log has ' + plural(info.newer, 'workout') + ' that this copy does not.'
+      : 'Your real log has ' + plural(info.sessions, 'workout') + ', nothing newer than this copy.';
+    return `<div class="card pf-pv" id="pf-preview">
+      <div class="pf-pv-hd">${UI.tag('Preview', 'info', 'eye')}</div>
+      <p class="pf-pv-lead">${esc(lead)}</p>
+      <p class="pf-pv-sub">Nothing you do here changes your real log. ${esc(live)}</p>
+      <button class="btn outline block" data-act="pf:recopy"${info ? '' : ' disabled'}>${ic('refresh')}Copy my log again</button>
+    </div>`;
+  }
+  function dataHtml(){
+    const days = Backup.daysSince();
+    const due = safe(() => Backup.due(), false);
+    const n = S.sessions.length;
+    const bytes = Store.usageBytes();
+    const snap = Store.getSnapshot();
+    const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
+    const full = bytes > 3.5 * 1048576;
+    let h = previewHtml();
+    h += `<div class="card pf-bk${due ? ' due' : ''}">
+      <div class="pf-bk-top">
+        <span class="lr-icon pf-bk-ic">${ic('shield')}</span>
+        <div class="grow"><div class="pf-bk-v">${days == null ? 'No backup yet' : 'Last backup ' + esc(relDays(days))}</div>
+        <div class="pf-bk-s">Your log is stored only on this phone. A backup is one small file with everything in it.</div></div>
+      </div>
+      <div class="pf-bk-btns">
+        <button class="btn ${due ? 'primary' : 'tinted'} grow" data-act="pf:backup">${ic('download')}Export backup</button>
+        <button class="btn outline" data-act="pf:copy" aria-label="Copy the backup as text">${ic('copy')}Copy</button>
+      </div>
+    </div>`;
+    h += `<div class="list-hd">Import</div><div class="list">
+      ${row({icon:'folder', title:'From a file', sub:'A Gym Log backup (.json), old or new', chev:true, act:'pf:importFile'})}
+      ${row({icon:'clipboard', title:'Paste backup text', sub:'The text that Copy gives you', chev:true, act:'pf:importPaste'})}
+      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : ''), chev:true, act:'pf:restoreSnap'}) : ''}
+    </div>
+    <p class="pf-hint">New phone: export a backup here, send the file to yourself, then import it there. Phones do not sync by themselves.</p>`;
+    h += `<div class="list-hd">Export</div><div class="list">
+      ${row({icon:'list', title:'Sets as CSV', sub: n ? 'Every set, for Excel or Sheets' : 'Nothing to export yet', chev:true, act:'pf:csv'})}
+      ${row({icon:'calendar', title:'Schedule to calendar', sub: hasWeek ? 'A weekly event for each planned day' : 'Needs a weekly schedule in your plan', chev:true, act:'pf:ics'})}
+    </div>`;
+    h += `<div class="list-hd">Storage</div><div class="list">
+      <div class="lrow pf-row pf-store"><span class="pf-row-top">
+        <span class="lr-icon">${ic('database')}</span>
+        <span class="lr-main"><span class="lr-title">Storage used</span><span class="lr-sub${full ? ' warn' : ''}">${full ? 'Getting full. Export a backup and keep it safe.' : esc(plural(n, 'workout')) + ' on this phone'}</span>${UI.bar(bytes / (5 * 1048576), full ? 'pf-bar-warn' : '')}</span>
+        <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
+      </span></div>
+      ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
+    </div>`;
+    if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
+    return sec('data', 'Backup and data', h);
+  }
+
+  /* --- tools --- */
+  function toolsHtml(){
+    return sec('tools', 'Tools', `<div class="list">
+      ${row({icon:'plate', title:'Plate calculator', sub:'Which plates go on each side of the bar', chev:true, act:'pf:toolPlates'})}
+      ${row({icon:'calc', title:'1RM calculator', sub:'Estimate a max and its percentages', chev:true, act:'pf:toolRM'})}
+      ${row({icon:'flame', title:'Warm-up calculator', sub:'A short ramp up to your working weight', chev:true, act:'pf:toolWarmup'})}
+    </div>`);
+  }
+
+  /* --- about --- */
+  function aboutHtml(){
+    const credit = (typeof BodyMap !== 'undefined' && BodyMap && BodyMap.credit) || '';
+    return sec('about', 'About', `<div class="card pf-about">
+      <div class="pf-about-hd"><b>${esc(APP_NAME)}</b><span class="num">Version ${esc(APP_VERSION)}${CHANNEL === 'preview' ? ' · preview' : ''}</span></div>
+      <p>Works offline. Your data stays on this phone: no account, nothing uploaded.</p>
+      <p>It is kept in this browser’s storage. Another browser, a private tab and the Home Screen app each keep their own log, and clearing website data deletes it. Keep a backup.</p>
+    </div>
+    <div class="list mt-3">
+      ${safe(() => Install.standalone(), true) ? '' : row({icon:'phone', title:'Install the app', sub:'Open it full screen from your Home Screen', chev:true, act:'pf:install'})}
+      ${row({icon:'repeat', title:'Run setup again', sub:'Name, weekly target, home kit and a program', chev:true, act:'pf:rerun'})}
+    </div>
+    <div class="pf-credits">
+      <div class="list-hd">Credits</div>
+      <p>Typeface: National Park. SIL Open Font License 1.1, The National Park Project Authors.</p>
+      ${credit ? `<p>${esc(credit)}</p>` : ''}
+      <p>Sun and moon maths after NOAA and Jean Meeus, Astronomical Algorithms.</p>
+    </div>`);
+  }
+
+  const SECS = {top: topHtml, goals: goalsHtml, kit: kitSec, settings: settingsHtml, data: dataHtml, tools: toolsHtml, about: aboutHtml};
+  /* re-draw one section in place (the page keeps its scroll; nothing else moves) */
+  function refreshSec(name){
+    const el = $('#pf-sec-' + name);
+    if(el && SECS[name]) el.outerHTML = SECS[name]();
+    else if(MINE.has((Router.cur() || {}).name)) Router.refresh();
+  }
+  function renderMe(){
+    lastRev = Store.rev;
+    /* a log that already earned animals (copied history, an import) gets them marked without any fuss */
+    if(safe(() => markQuietly(), 0) || safe(() => syncGoals(), false)) setTimeout(() => commit(), 0);
+    return UI.hdr({title:'Me', back:true}) + `<div class="pf-me">
+      ${topHtml()}${goalsHtml()}${kitSec()}${settingsHtml()}${dataHtml()}${toolsHtml()}${aboutHtml()}
+      <p class="pf-foot">${ic('lock', 13)}<span>Everything stays on this phone</span></p>
+    </div>`;
+  }
+  /* open at a section: once per visit, so coming back or a refresh keeps the scroll where it was */
+  const opened = new WeakSet();
+  function mountMe(section){
+    const e = Router.cur();
+    if(!section || !e || opened.has(e)) return;
+    opened.add(e);
+    requestAnimationFrame(() => {
+      const el = $('#pf-sec-' + section);
+      if(!el || Router.cur() !== e) return;
+      const hdr = $('#view .hdr');
+      window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - (hdr ? hdr.offsetHeight : 56) - 10));
+    });
   }
 
   /* ==================================================================
      TOOLS — plate math, plate calculator, 1RM, warm-up
      ================================================================== */
-  const PLATE_KG = {25:['#e5484d', 1, 15], 20:['#3e7bfa', .95, 13], 15:['#f2c230', .86, 12], 10:['#2fa462', .74, 10], 5:['#eef0f3', .58, 8], 2.5:['#30343c', .47, 7], 2:['#3e7bfa', .44, 6], 1.25:['#c4cad3', .4, 6], 1:['#2fa462', .37, 5], 0.5:['#c4cad3', .32, 5]};
-  const PLATE_LB = {45:['#3e7bfa', 1, 15], 35:['#f2c230', .9, 13], 25:['#2fa462', .8, 11], 15:['#e5484d', .7, 10], 10:['#eef0f3', .62, 8], 5:['#30343c', .52, 7], 2.5:['#c4cad3', .44, 6], 1.25:['#c4cad3', .38, 5]};
-  const plateInfo = (p) => (U.isLb() ? PLATE_LB : PLATE_KG)[p] || ['#8b95a3', clamp(0.3 + p / 60, .3, 1), 7];
+  /* plate → [colour token, height share, thickness] (the usual colour code, in the data-series tokens) */
+  const PLATE_KG = {25:['var(--c3)', 1, 15], 20:['var(--c1)', .95, 13], 15:['var(--c4)', .86, 12], 10:['var(--c2)', .74, 10], 5:['var(--text-2)', .58, 8], 2.5:['var(--text-3)', .47, 7], 2:['var(--c1)', .44, 6], 1.25:['var(--text-3)', .4, 6], 1:['var(--c2)', .37, 5], 0.5:['var(--text-3)', .32, 5]};
+  const PLATE_LB = {45:['var(--c1)', 1, 15], 35:['var(--c4)', .9, 13], 25:['var(--c2)', .8, 11], 15:['var(--c3)', .7, 10], 10:['var(--text-2)', .62, 8], 5:['var(--text-3)', .52, 7], 2.5:['var(--text-3)', .44, 6], 1.25:['var(--text-3)', .38, 5]};
+  const plateInfo = (p) => (U.isLb() ? PLATE_LB : PLATE_KG)[p] || ['var(--text-3)', clamp(0.3 + p / 60, .3, 1), 7];
   /* greedy plates per side for a total (display units) on a bar (display units) */
   function plateMath(total, bar, plates){
     if(!isNum(total)) return null;
@@ -464,7 +561,6 @@
   }
   function barbellSvg(perSide){
     const W = 340, H = 140, cy = 70, maxH = 124;
-    const gid = uid('pfb');
     const sleeveL = 104; /* usable sleeve length per side */
     const items = perSide.map(p => { const [c, hf, th] = plateInfo(p); return {p, c, h: Math.max(26, maxH * hf), th}; });
     const need = sum(items, x => x.th + 2);
@@ -476,17 +572,14 @@
       const y = cy - it.h / 2, rx = Math.min(3, th / 2);
       plates += `<rect class="pf-plate" x="${xr.toFixed(1)}" y="${y.toFixed(1)}" width="${th.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${rx}" style="fill:${it.c}"/>`;
       plates += `<rect class="pf-plate" x="${(xl - th).toFixed(1)}" y="${y.toFixed(1)}" width="${th.toFixed(1)}" height="${it.h.toFixed(1)}" rx="${rx}" style="fill:${it.c}"/>`;
-      plates += `<rect x="${(xr + th * .2).toFixed(1)}" y="${(y + 3).toFixed(1)}" width="${(th * .22).toFixed(1)}" height="${(it.h - 6).toFixed(1)}" rx="1" fill="#fff" opacity=".22"/>`;
-      plates += `<rect x="${(xl - th * .8).toFixed(1)}" y="${(y + 3).toFixed(1)}" width="${(th * .22).toFixed(1)}" height="${(it.h - 6).toFixed(1)}" rx="1" fill="#fff" opacity=".22"/>`;
       xr += th + gap; xl -= th + gap;
     });
     return `<svg class="pf-barbell" viewBox="0 0 ${W} ${H}" role="img" aria-label="Barbell loading">
-      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e9edf2"/><stop offset=".5" stop-color="#9aa3ae"/><stop offset="1" stop-color="#5d6672"/></linearGradient></defs>
-      <rect x="120" y="${cy - 3.5}" width="100" height="7" rx="2" fill="url(#${gid})"/>
-      <rect x="4" y="${cy - 7}" width="108" height="14" rx="3" fill="url(#${gid})"/>
-      <rect x="228" y="${cy - 7}" width="108" height="14" rx="3" fill="url(#${gid})"/>
-      <rect x="111" y="${cy - 15}" width="9" height="30" rx="2.5" fill="url(#${gid})"/>
-      <rect x="220" y="${cy - 15}" width="9" height="30" rx="2.5" fill="url(#${gid})"/>
+      <rect class="pf-steel" x="120" y="${cy - 3.5}" width="100" height="7" rx="2"/>
+      <rect class="pf-steel" x="4" y="${cy - 7}" width="108" height="14" rx="3"/>
+      <rect class="pf-steel" x="228" y="${cy - 7}" width="108" height="14" rx="3"/>
+      <rect class="pf-collar" x="111" y="${cy - 15}" width="9" height="30" rx="2.5"/>
+      <rect class="pf-collar" x="220" y="${cy - 15}" width="9" height="30" rx="2.5"/>
       ${plates}
     </svg>`;
   }
@@ -502,11 +595,11 @@
     const bar = U.barDisp();
     const u = U.u;
     if(!isNum(total) || total <= 0){
-      return `${barbellSvg([])}<div class="pf-pl-res"><div class="pf-pl-big">Enter a total weight</div><div class="small muted">We'll show the plates for each side of a ${esc(F.n(bar, 2) + ' ' + u)} bar.</div></div>`;
+      return `${barbellSvg([])}<div class="pf-pl-res"><div class="pf-pl-big">Enter a total weight</div><div class="small muted">You get the plates for each side of a ${esc(F.n(bar, 2) + ' ' + u)} bar.</div></div>`;
     }
     const r = plateMath(total, bar, U.plates());
     if(r.below) return `${barbellSvg([])}<div class="pf-pl-res"><div class="pf-pl-big">Less than the bar</div><div class="small muted">The empty bar weighs ${esc(F.n(bar, 2) + ' ' + u)}.</div></div>`;
-    if(r.tooMany) return `${barbellSvg([])}<div class="pf-pl-res"><div class="pf-pl-big">That's a lot of plates</div><div class="small muted">Try a smaller total.</div></div>`;
+    if(r.tooMany) return `${barbellSvg([])}<div class="pf-pl-res"><div class="pf-pl-big">That is a lot of plates</div><div class="small muted">Try a smaller total.</div></div>`;
     const counts = {};
     r.perSide.forEach(p => { counts[p] = (counts[p] || 0) + 1; });
     const chips = Object.keys(counts).map(Number).sort((a, b) => b - a).map(p => `<span class="pf-pchip"><i style="background:${plateInfo(p)[0]}"></i><b class="num">${esc(F.n(p, 2))}</b>${counts[p] > 1 ? `<small>× ${counts[p]}</small>` : ''}</span>`).join('');
@@ -517,7 +610,7 @@
     h += `<div class="xsmall faint mt-2 num">Bar ${esc(F.n(bar, 2))} + 2 × ${esc(F.n(round2(sum(r.perSide)), 2))} = ${esc(F.n(r.loaded, 2) + ' ' + u)}</div>`;
     if(r.rem > 0.001){
       const up = round2(r.loaded + plateStep());
-      h += `<div class="pf-warn" id="pf-pl-rem">${ic('warn', 16)}<span><b class="num">${esc(F.n(r.rem, 2) + ' ' + u)}</b> can't be loaded with your plates. Closest: <span class="num">${esc(F.n(r.loaded, 2))}</span> or <span class="num">${esc(F.n(up, 2) + ' ' + u)}</span>.</span></div>`;
+      h += `<div class="pf-warn" id="pf-pl-rem">${ic('warn', 16)}<span><b class="num">${esc(F.n(r.rem, 2) + ' ' + u)}</b> cannot be loaded with your plates. Closest: <span class="num">${esc(F.n(r.loaded, 2))}</span> or <span class="num">${esc(F.n(up, 2) + ' ' + u)}</span>.</span></div>`;
     }
     h += `</div>`;
     return h;
@@ -547,7 +640,7 @@
   const roundDisp = (v) => U.isLb() ? Math.round(v) : Math.round(v * 2) / 2;
   function rmOut(wDisp, reps){
     if(!isNum(wDisp) || wDisp <= 0 || !isNum(reps) || reps < 1){
-      return `<div class="pf-rm-ph">${ic('calc', 22)}<span>Enter a weight and the reps you did to estimate your one-rep max.</span></div>`;
+      return `<div class="pf-ph">${ic('calc', 22)}<span>Enter a weight and the reps you did with it to estimate a one-rep max.</span></div>`;
     }
     reps = Math.round(reps);
     const e = Calc.e1rm(wDisp, Math.min(reps, 30));
@@ -623,11 +716,11 @@
   let wuEx = 'squat_bb';
   let wuSheet = null;
   function wuOut(wDisp){
-    if(!isNum(wDisp) || wDisp <= 0) return `<div class="pf-rm-ph">${ic('flame', 22)}<span>Enter your working weight to get a quick warm-up ramp.</span></div>`;
+    if(!isNum(wDisp) || wDisp <= 0) return `<div class="pf-ph">${ic('flame', 22)}<span>Enter your working weight to get a short warm-up ramp.</span></div>`;
     const kg = fromDisp(wDisp);
     const sets = warmup(wuEx, kg);
     const ex = Ex.get(wuEx);
-    if(!sets.length) return `<div class="pf-rm-ph">${ic('check', 22)}<span>${kg < 20 ? 'Light enough to skip a warm-up — do a few easy reps first.' : 'No warm-up sets needed.'}</span></div>`;
+    if(!sets.length) return `<div class="pf-ph">${ic('check', 22)}<span>${kg < 20 ? 'Light enough to skip a warm-up. A few easy reps first is plenty.' : 'No warm-up sets needed.'}</span></div>`;
     const isBar = !!BAR_EQ[ex.eq];
     const bar = U.toDisp(barKgFor(ex.eq)) || 0;
     let rows = sets.map((s, i) => {
@@ -640,7 +733,7 @@
       return `<div class="pf-wu-row"><span class="pf-wu-n">W${i + 1}</span><span class="grow"><b class="num">${esc(F.n(d, 2) + ' ' + U.u)} × ${s.r}</b><small>${esc(sub)}</small></span><span class="pf-wu-pct num">${Math.round(d / wDisp * 100)}%</span></div>`;
     }).join('');
     rows += `<div class="pf-wu-row work"><span class="pf-wu-n">${ic('dumbbell', 16)}</span><span class="grow"><b class="num">${esc(F.n(wDisp, 2) + ' ' + U.u)}</b><small>Your working sets</small></span><span class="pf-wu-pct num">100%</span></div>`;
-    return `<div class="pf-wu-list">${rows}</div><p class="xsmall faint mt-3">Rest about a minute between warm-up sets. Warm-ups don't count toward records.</p>`;
+    return `<div class="pf-wu-list">${rows}</div><p class="xsmall faint mt-3">Rest about a minute between warm-up sets. Warm-ups do not count toward records.</p>`;
   }
   function openWarmup(){
     wuSheet = UI.sheet({title:'Warm-up calculator', cls:'pf-sheet', onClose: () => { wuSheet = null; }, body: `
@@ -661,162 +754,16 @@
     oneRM(kg, reps){ openOneRM(kg, reps); },
   });
 
-  function renderTools(){
-    lastRev = Store.rev;
-    const tool = (act, icon, color, title, sub, i) => `<button class="card tap pf-tool rise" style="--i:${i}" data-act="${act}">
-      <span class="pf-tool-ic" style="background:${color}">${ic(icon)}</span>
-      <span class="grow"><span class="pf-tool-t">${esc(title)}</span><span class="pf-tool-s">${esc(sub)}</span></span>
-      ${ic('chev-r', 18, 'lr-chev')}
-    </button>`;
-    return UI.hdr({title:'Tools', back:true}) + `<div class="pf-tools">
-      ${tool('pf:toolPlates', 'plate', COL.red, 'Plate calculator', 'Which plates to load on each side of the bar', 0)}
-      ${tool('pf:toolRM', 'calc', COL.violet, '1RM calculator', 'Estimate your max and see training percentages', 1)}
-      ${tool('pf:toolWarmup', 'flame', COL.orange, 'Warm-up calculator', 'A quick ramp of sets up to your working weight', 2)}
-    </div>
-    <p class="xsmall faint center mt-4">Tip: tap the plate icon above the keyboard during a workout to open the plate calculator.</p>`;
-  }
-
   /* ==================================================================
-     ROUTE: settings
+     DATA — import, reset, CSV, calendar file
      ================================================================== */
-  const REST_OPTS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
-  const PLATES_KG = [25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5];
-  const PLATES_LB = [45, 35, 25, 15, 10, 5, 2.5, 1.25];
-  const BAR_MAP = [[20, 45], [15, 35], [10, 25]];
-  function convertBar(toUnit){
-    const kg = S.settings.barKg;
-    for(const [k, l] of BAR_MAP){
-      if(toUnit === 'lb' && Math.abs(kg - k) < 0.01) return l * LB;
-      if(toUnit === 'kg' && Math.abs(kg - l * LB) < 0.01) return k;
-    }
-    return kg;
-  }
-  /* settings row: {icon, color, title, sub, right, below, act, data, chev, id} */
-  function srow(o){
-    const tag = o.act ? 'button' : 'div';
-    return `<${tag} class="lrow pf-srow${o.below ? ' pf-col' : ''}"${o.act ? ` data-act="${esc(o.act)}"` : ''}${attrs(o.data)}${o.id ? ` id="${o.id}"` : ''}>
-      <span class="pf-srow-top">
-        ${tile(o.icon, o.color)}
-        <span class="lr-main"><span class="lr-title" style="display:block">${esc(o.title)}</span>${o.sub ? `<span class="lr-sub pf-wrap" style="display:block">${esc(o.sub)}</span>` : ''}</span>
-        ${o.right != null || o.chev ? `<span class="lr-right">${o.right || ''}${o.chev ? ic('chev-r', 18, 'lr-chev') : ''}</span>` : ''}
-      </span>
-      ${o.below ? `<span class="pf-below${o.full ? ' full' : ''}">${o.below}</span>` : ''}
-    </${tag}>`;
-  }
-  const sw = (key, on) => UI.switch('pf:set', !!on, {k: key});
-  function renderSettings(){
-    lastRev = Store.rev;
-    const st = S.settings;
-    const plates = U.isLb() ? PLATES_LB : PLATES_KG;
-    const have = new Set((U.plates() || []).map(Number));
-    /* Look: follow the sun (default), follow the phone, or one fixed moment of the day. Season = the accent colour. */
-    const season = SEASONS.some(a => a.id === st.accent) ? st.accent : 'evergreen';
-    const look = st.theme === 'sun' || st.theme === 'system' ? st.theme : 'fixed';
-    const PH = [{v:'day', l:'Day', c:'#f5f3e7', k:'#155b3a'}, {v:'golden', l:'Golden hour', c:'#faefda', k:'#b8642a'}, {v:'twilight', l:'Twilight', c:'#0f181f', k:'#e89a7a'}, {v:'night', l:'Night', c:'#081613', k:'#76d69a'}];
-    const phases = PH.map(x => `<button class="pf-phase${st.theme === x.v ? ' on' : ''}" data-act="pf:theme" data-v="${x.v}" style="--pc:${x.c};--pk:${x.k}" aria-pressed="${st.theme === x.v}"><i></i><span>${esc(x.l)}</span></button>`).join('');
-    const seasons = SEASONS.map(a => `<button class="pf-season${a.id === season ? ' on' : ''}" data-act="pf:accent" data-v="${esc(a.id)}" style="--sw:${a.c}" aria-pressed="${a.id === season}"><i>${a.id === season ? ic('check', 14) : ''}</i><span>${esc(a.name)}</span></button>`).join('');
-    const place = safe(() => Theme.place(), null);
-    const next = safe(() => Theme.nextSun(), null);
-    const lookSub = look === 'sun'
-      ? 'Light by day, dark at night, warm around sunrise and sunset' + (next ? ` · ${next.name === 'sunrise' ? 'sunrise' : 'sunset'} ${D.time(+next.at)}` : '') + (place && place.label ? ` (${place.label})` : '')
-      : look === 'system' ? 'Uses your phone’s light or dark setting' : 'Always the same, whatever the time';
-    let h = UI.hdr({title:'Settings', back:true});
-    h += `<div class="list-hd">Units</div><div class="list">
-      ${srow({icon:'scale', color:COL.blue, title:'Weight units', sub:'Data is stored in kg either way', right: UI.seg('pf:units', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], st.units === 'lb' ? 'lb' : 'kg')})}
-    </div>`;
-    h += `<div class="list-hd">Appearance</div><div class="list">
-      ${srow({icon:'sun', color:'var(--sun-ink)', title:'Light', sub: lookSub, below: UI.seg('pf:look', [{v:'sun', l:'Follow the sun'}, {v:'system', l:'My phone'}, {v:'fixed', l:'Fixed'}], look) + (look === 'fixed' ? `<span class="pf-phases">${phases}</span>` : ''), full:true})}
-      ${srow({icon:'leaf', color:'var(--accent)', title:'Season', sub:'The colour of buttons and highlights', below: `<span class="pf-seasons">${seasons}</span>`, full:true})}
-    </div>`;
-    const vib = safe(() => Fx.canVibrate(), false);
-    const wake = safe(() => Wake.supported(), false);
-    h += `<div class="list-hd">Workout</div><div class="list">
-      ${srow({icon:'timer', color:COL.orange, title:'Default rest', sub:'Between sets, unless an exercise has its own', right: `<span class="num">${esc(F.rest(isNum(st.restSec) ? st.restSec : 90))}</span>`, chev:true, act:'pf:rest'})}
-      ${srow({icon:'play', color:COL.green, title:'Auto-start rest timer', sub:'When you tick off a set', right: sw('autoRest', st.autoRest)})}
-      ${srow({icon:'sound', color:COL.pink, title:'Sounds', sub:'Rest timer beeps', right: sw('sound', st.sound)})}
-      ${vib ? srow({icon:'phone', color:COL.purple, title:'Vibration', sub:'When rest is over', right: sw('vibrate', st.vibrate)}) : ''}
-      ${wake ? srow({icon:'sun', color:COL.amber, title:'Keep screen awake', sub:'While a workout is running', right: sw('keepAwake', st.keepAwake)}) : ''}
-      ${srow({icon:'pulse', color:COL.red, title:'Show RPE column', sub:'Rate how hard each set felt (1–\u206010)', right: sw('showRPE', st.showRPE)})}
-      ${srow({icon:'trend-up', color:COL.teal, title:'Progression rule', sub: st.progression === 'all' ? 'Add weight once every working set reaches the top of the rep range' : 'Add weight once your best set reaches the top of the rep range', below: UI.seg('pf:prog', [{v:'top', l:'Top set'}, {v:'all', l:'All sets'}], st.progression === 'all' ? 'all' : 'top')})}
-      ${srow({icon:'zzz', color:COL.cyan, title:'Count rest-day workouts', sub:'Light rest-day routines count toward your weekly goal', right: sw('bonusCounts', st.bonusCounts)})}
-    </div>`;
-    h += `<div class="list-hd">Calendar</div><div class="list">
-      ${srow({icon:'calendar', color:COL.rose, title:'Week starts on', right: UI.seg('pf:week', [{v:'0', l:'Sun'}, {v:'1', l:'Mon'}], String(st.weekStart === 0 ? 0 : 1))})}
-    </div>`;
-    h += `<div class="list-hd">Plates & bar</div><div class="list">
-      ${srow({icon:'weight', color:COL.slate, title:'Bar weight', sub:'Used by the plate and warm-up calculators', right: `<span class="num">${esc(F.n(U.barDisp(), 2) + ' ' + U.u)}</span>`, chev:true, act:'pf:bar'})}
-      ${srow({icon:'plate', color:COL.sky, title:'Available plates', sub:'Tap to turn plates on or off (' + U.u + ')', full:true, below: `<span class="chips wrap-chips pf-plates">${plates.map(p => `<button class="chip${have.has(p) ? ' on' : ''}" data-act="pf:plate" data-v="${p}" aria-pressed="${have.has(p)}">${have.has(p) ? ic('check') : ''}${esc(F.n(p, 2))}</button>`).join('')}</span>`})}
-    </div>`;
-    h += `<div class="list-hd">Profile</div><div class="list">
-      ${srow({icon:'user', color:COL.slate, title:'Name', right: `<span class="pf-maxw ellipsis">${esc(nameOf() || 'Add')}</span>`, chev:true, act:'pf:editName'})}
-      ${srow({icon:'refresh', color:COL.purple, title:'Re-run setup', sub:'Update your goal and get a plan suggestion', chev:true, act:'pf:rerun'})}
-    </div>`;
-    h += `<div class="list mt-6">
-      ${srow({icon:'shield', color:COL.teal, title:'Backup & data', chev:true, act:'nav:go', data:{to:'data'}})}
-      ${srow({icon:'info', color:COL.cyan, title:'About', chev:true, act:'nav:go', data:{to:'about'}})}
-    </div>
-    <p class="pf-foot">${esc(APP_NAME)} ${esc(APP_VERSION)}</p>`;
-    return h;
-  }
-
-  /* ==================================================================
-     ROUTE: data (backup, import, export, storage, reset)
-     ================================================================== */
-  function renderData(){
-    lastRev = Store.rev;
-    const days = Backup.daysSince();
-    const due = safe(() => Backup.due(), false);
-    const n = S.sessions.length;
-    const bytes = Store.usageBytes();
-    const snap = Store.getSnapshot();
-    const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
-    let h = UI.hdr({title:'Backup & data', back:true});
-    h += `<section class="card pf-bk${due ? ' due' : ''} rise">
-      <div class="pf-bk-top">
-        <span class="pf-bk-ic">${ic('shield')}</span>
-        <div class="grow"><div class="pf-bk-k">Last backup</div><div class="pf-bk-v${due ? ' warn' : ''}">${days == null ? 'Never' : esc(relDays(days).replace(/^./, c => c.toUpperCase()))}</div></div>
-        ${n ? `<span class="tag${due ? ' warn' : ' success'}">${due ? ic('warn') + 'Due' : ic('check') + 'Safe'}</span>` : ''}
-      </div>
-      <p class="small muted">Your log lives only on this phone. Save a backup to Files, Drive or email every couple of weeks — it's one small file with everything in it.</p>
-      <button class="btn primary block mt-4" data-act="pf:backup">${ic('download')}Export backup</button>
-      <button class="btn ghost block sm mt-2" data-act="pf:copy">${ic('copy')}Copy backup as text</button>
-    </section>`;
-    h += `<div class="list-hd">Import</div><div class="list">
-      ${UI.row({...ti('folder', COL.blue), title:'From a file', sub:'A Gym Log backup (.json), old or new', chev:true, act:'pf:importFile'})}
-      ${UI.row({...ti('clipboard', COL.violet), title:'Paste backup text', sub:'From “Copy backup as text”', chev:true, act:'pf:importPaste'})}
-    </div>
-    <div class="card pf-note mt-3">
-      <div class="pf-note-hd">${ic('phone', 18)}<b>Moving to a new phone?</b></div>
-      <p>Phones don't sync automatically. Export a backup here, send the file to yourself (AirDrop, email or Drive), then on the new phone open Gym Log › Profile › Backup &amp; data › Import.</p>
-    </div>`;
-    h += `<div class="list-hd">Export</div><div class="list">
-      ${UI.row({...ti('list', COL.green), title:'Export sets as CSV', sub: n ? 'Every set, ready for Excel or Sheets' : 'Log a workout first', chev:true, act:'pf:csv'})}
-      ${UI.row({...ti('calendar', COL.rose), title:'Add schedule to calendar', sub: hasWeek ? 'Weekly events for your scheduled days' : 'Needs a weekly schedule in your plan', chev:true, act:'pf:ics'})}
-    </div>`;
-    const warn = bytes > 3.5 * 1048576;
-    h += `<div class="list-hd">Storage</div><div class="list">
-      <div class="lrow pf-store">
-        ${tile('database', COL.slate)}
-        <span class="lr-main"><span class="lr-title" style="display:block">Storage used</span><span class="lr-sub pf-wrap${warn ? ' warn' : ''}" style="display:block">${warn ? 'Getting full — export a backup and keep it safe' : plural(n, 'workout') + ' on this device'}</span>${UI.bar(bytes / (5 * 1048576), warn ? 'pf-bar-warn' : '')}</span>
-        <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
-      </div>
-      ${snap && snap.state ? UI.row({...ti('refresh', COL.amber), title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : ''), chev:true, act:'pf:restoreSnap'}) : ''}
-    </div>`;
-    h += `<div class="list-hd">Danger zone</div><div class="list">
-      ${UI.row({...ti('trash', COL.red), title:'Reset all data', sub:'Delete everything on this device', cls:'danger', act:'pf:reset'})}
-    </div>`;
-    if(!Store.storageOk) h += `<div class="pf-warn mt-3">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept — export a backup before closing.</span></div>`;
-    return h;
-  }
-
-  /* --- import pipeline --- */
   let pending = null;
   async function importText(text){
     if(text == null) return;
     if(!String(text).trim()){ UI.toast('That backup is empty', {type:'err'}); return; }
     let parsed;
     try{ parsed = Store.parseImport(text); }
-    catch(e){ await UI.alert({title:'Can\'t import this', msg: (e && e.message) || 'This does not look like a Gym Log backup.', icon:'warn'}); return; }
+    catch(e){ await UI.alert({title:'This cannot be imported', msg: (e && e.message) || 'This does not look like a Gym Log backup.', icon:'warn'}); return; }
     if(parsed.kind === 'legacy' && !parsed.summary.sessions){ await UI.alert({title:'Nothing to import', msg:'This backup has no workouts in it.', icon:'info'}); return; }
     pending = parsed;
     const sm = parsed.summary || {};
@@ -829,12 +776,12 @@
       <div class="pf-imp">
         <div class="pf-imp-hd"><span class="pf-imp-ic">${ic(parsed.kind === 'legacy' ? 'history' : 'database')}</span><div class="grow"><b>${esc(kind)}</b><span class="num">${esc(range)}</span></div></div>
         <div class="pf-imp-stats">${stats.map(s => `<div><b class="num">${esc(s[0])}</b><span>${esc(s[1])}</span></div>`).join('')}</div>
-        ${sm.future ? `<div class="pf-imp-safe" style="color:var(--warn)">${ic('warn', 15)}<span>${esc(plural(sm.future, 'workout'))} in this backup ${sm.future === 1 ? 'is' : 'are'} dated in the future — check your phone’s date, or delete ${sm.future === 1 ? 'it' : 'them'} from History after importing.</span></div>` : ''}
-        <button class="btn primary block lg" data-act="pf:impApply" data-mode="merge">${ic('layers')}Merge (recommended)</button>
-        <p class="pf-imp-note">Adds workouts you don't have yet. Nothing on this phone is deleted.</p>
+        ${sm.future ? `<div class="pf-imp-safe pf-imp-warn">${ic('warn', 15)}<span>${esc(plural(sm.future, 'workout'))} in this backup ${sm.future === 1 ? 'is' : 'are'} dated in the future. Check your phone’s date, or delete ${sm.future === 1 ? 'it' : 'them'} from the log after importing.</span></div>` : ''}
+        <button class="btn primary block lg" data-act="pf:impApply" data-mode="merge">${ic('layers')}Merge</button>
+        <p class="pf-imp-note">Adds the workouts you do not have yet. Nothing on this phone is deleted.</p>
         <button class="btn danger block" data-act="pf:impApply" data-mode="replace">Replace everything</button>
-        <p class="pf-imp-note">Deletes what's on this phone and uses the backup instead.</p>
-        <div class="pf-imp-safe">${ic('shield', 15)}<span>A safety copy of your current data is saved first, so you can undo this from Backup &amp; data.</span></div>
+        <p class="pf-imp-note">Deletes what is on this phone and uses the backup instead.</p>
+        <div class="pf-imp-safe">${ic('shield', 15)}<span>A safety copy of your current data is saved first, so you can undo this under Backup and data.</span></div>
       </div>`});
   }
   async function applyImport(el, mode){
@@ -848,26 +795,26 @@
     try{ res = Store.applyImport(parsed, mode); }
     catch(e){
       /* expected failure (e.g. no safety copy could be written before Replace): say why, change nothing */
-      await UI.alert({title: mode === 'replace' ? 'Nothing was replaced' : 'Couldn\u2019t import this backup', msg: (e && e.message) || 'Your data was not changed.', icon:'warn'});
+      await UI.alert({title: mode === 'replace' ? 'Nothing was replaced' : 'This backup could not be imported', msg: (e && e.message) || 'Your data was not changed.', icon:'warn'});
       return;
     }
     pending = null;
     try{ Theme.apply(); }catch(e){}
     if(S.sessions.length){ S.profile.onboarded = true; delete S.meta.onb; }
-    safe(() => markEarnedSilently(), 0);
+    scanCache = null;
+    safe(() => markQuietly(), 0);
     safe(() => syncGoals(), false);
     Store.commit(); Store.flush();
     const added = (res && res.added) || 0;
-    const msg = mode === 'replace' ? 'Restored ' + plural(S.sessions.length, 'workout') : added ? 'Added ' + plural(added, 'workout') : 'Already up to date — nothing new to add';
+    const msg = mode === 'replace' ? 'Restored ' + plural(S.sessions.length, 'workout') : added ? 'Added ' + plural(added, 'workout') : 'Already up to date, nothing new to add';
     Router.tab('home');
     UI.toast(msg, {type:'ok', ms:3500});
   }
   function pasteSheet(){
-    const sh = UI.sheet({title:'Paste backup text', cls:'pf-sheet', body: `
-      <p class="small muted mb-3">Paste the text you copied with “Copy backup as text”, or the contents of a backup file.</p>
+    return UI.sheet({title:'Paste backup text', cls:'pf-sheet', body: `
+      <p class="small muted mb-3">Paste the text you copied from a backup, or the contents of a backup file.</p>
       <textarea class="input mono pf-paste" id="pf-paste" placeholder="{&quot;app&quot;:&quot;gymlog&quot;, …}" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>`,
       footer: `<button class="btn ghost" data-act="ui:close">Cancel</button><button class="btn primary" data-act="pf:pasteGo">Continue</button>`});
-    return sh;
   }
   async function pickFile(){
     const text = await Files.pickText();
@@ -877,16 +824,18 @@
   function importMenu(){
     return UI.choose({title:'Restore a backup', options:[
       {value:'file', label:'From a file', sub:'Choose a .json backup', icon:'folder'},
-      {value:'paste', label:'Paste backup text', sub:'From “Copy backup as text”', icon:'clipboard'},
+      {value:'paste', label:'Paste backup text', sub:'The text that Copy gives you', icon:'clipboard'},
     ]}).then(v => { if(v === 'file') pickFile(); else if(v === 'paste') pasteSheet(); });
   }
 
   /* --- reset --- */
-  /* everything the original Gym Log (v1) kept in this browser */
+  /* What the first version of the app kept in this browser. It belongs to the LIVE app: the preview build
+     never looks at it and never offers to delete it (the preview only ever touches STORE_KEY-based keys). */
   const V1_KEYS = ['gymlog', 'gymlog_bonus', 'gymlog_variants', 'gymlog_draft', 'gymlog_theme', 'gymlog_named_v1', 'gymlog_v1_snapshot'];
   function v1Info(){
     const keys = [];
     let workouts = 0;
+    if(CHANNEL !== 'live') return {keys, workouts};
     try{
       for(const k of V1_KEYS) if(localStorage.getItem(k) != null) keys.push(k);
       const raw = localStorage.getItem('gymlog');
@@ -902,15 +851,15 @@
     return new Promise((resolve) => {
       let result = null;
       const sh = UI.sheet({title:'Reset all data', cls:'pf-sheet pf-rs', onClose: () => { rsCtx = null; resolve(result); }, body: `
-        <div class="pf-rs-hd"><span class="pf-rs-ic">${ic('trash')}</span><p>Every workout, routine, body log entry and setting on this device will be deleted.</p></div>
+        <div class="pf-rs-hd"><span class="pf-rs-ic">${ic('trash')}</span><p>Every workout, routine, body log entry and setting on this phone will be deleted.</p></div>
         ${v1.keys.length ? `<div class="pf-rs-v1" id="pf-rs-v1">
-          <span class="grow"><b>Also delete original Gym Log data</b><small>${esc(v1.workouts ? plural(v1.workouts, 'workout') + ' from the first version of the app are still stored here.' : 'Data from the first version of the app is still stored here.')}</small></span>
+          <span class="grow"><b>Also delete the original Gym Log data</b><small>${esc(v1.workouts ? plural(v1.workouts, 'workout') + ' from the first version of the app are still stored here.' : 'Data from the first version of the app is still stored here.')}</small></span>
           ${UI.switch('pf:resetV1', true)}
         </div>` : ''}
         <div class="field mt-4"><label for="pf-rs-in">Type DELETE to confirm</label>
           <input class="input" id="pf-rs-in" type="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="DELETE" data-input="pf:resetType" data-enter="pf:resetGo">
         </div>
-        <div class="pf-imp-safe">${ic('shield', 15)}<span>A safety copy is saved first, so you can undo this from Backup &amp; data.</span></div>`,
+        <div class="pf-imp-safe">${ic('shield', 15)}<span>A safety copy is saved first, so you can undo this under Backup and data.</span></div>`,
         footer: `<button class="btn ghost" data-act="ui:close">Cancel</button><button class="btn danger" data-act="pf:resetGo" id="pf-rs-go" disabled>${ic('trash')}Delete everything</button>`});
       rsCtx = {sh, done: (r) => { result = r; sh.close(); }};
     });
@@ -987,37 +936,40 @@
   }
 
   /* ==================================================================
-     ROUTE: onboarding (full screen)
-     Every step is its own history entry — Router.go('onboarding', {step}) —
-     so the phone's Back button walks back through the steps, like the
-     on-screen ‹ button. First-run answers and the step live in S.meta.onb,
-     so a reload (or the OS killing the tab) resumes at the same step.
-     A re-run from Settings keeps its answers in memory (keyed by a flow id).
+     ROUTE: onboarding (full screen) — three short steps
+       1  the forest idea, your name, workouts a week
+       2  where you train, units, what you have at home
+       3  a program, or start empty
+     Every step is its own history entry (Router.go('onboarding', {step})) so
+     the phone's Back button walks back through the steps. First-run answers
+     and the step live in S.meta.onb, so a reload resumes at the same step.
+     A re-run from Me keeps its answers in memory (keyed by a flow id).
+     Units and the home kit are saved as they are changed, like on Me.
      ================================================================== */
-  const OB_LAST = 6;
-  const OB_DAYS = [2, 3, 4, 5, 6];
-  let ob = null;          /* answers of the flow on screen */
-  let obStep = 0;         /* step on screen */
+  const OB_LAST = 3;
+  let ob = null;          /* answers of the flow on screen: {name, days, where:'gym'|'home', prog: id|'none'|null, step} */
+  let obStep = 1;         /* step on screen */
   let obParams = {};      /* route params on screen */
-  let obRerun = null;     /* re-run answers {flow, goal, …} */
+  let obRerun = null;     /* re-run answers {flow, …} */
   let obBooted = false;   /* the resume-after-reload check has run */
   let obLast = -1;        /* last rendered step → slide direction */
-  const unitsNow = () => S.settings.units === 'lb' ? 'lb' : 'kg';
+  let obScene = null;     /* the small forest on step 1 */
   const isRerun = (params) => !!(params && params.rerun);
+  const homeish = (w) => w === 'home' || w === 'bodyweight';
   function obClean(o){
     o = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
-    const ok = (arr, v) => arr.some(x => x.v === v) ? v : null;
+    const days = Math.round(Number(o.days));
     return {
-      goal: ok(GOALS, o.goal), level: ok(LEVELS, o.level), where: ok(WHERE, o.where),
-      days: OB_DAYS.includes(Number(o.days)) ? Number(o.days) : null,
-      units: o.units === 'lb' || o.units === 'kg' ? o.units : unitsNow(),
       name: typeof o.name === 'string' ? o.name.slice(0, 40) : '',
-      step: clamp(Math.round(Number(o.step)) || 0, 0, OB_LAST),
+      days: isNum(days) && days >= 1 && days <= 7 ? days : tgt(),
+      where: homeish(o.where) ? 'home' : 'gym',
+      prog: typeof o.prog === 'string' ? o.prog : null,
+      step: clamp(Math.round(Number(o.step)) || 1, 1, OB_LAST),
     };
   }
   function obFromProfile(flow){
     const p = S.profile || {};
-    const o = obClean({goal: p.goal, level: p.level, where: p.where, days: isNum(p.weeklyTarget) ? clamp(Math.round(p.weeklyTarget), 2, 6) : null, units: unitsNow(), name: nameOf(), step: 1});
+    const o = obClean({name: nameOf(), days: p.weeklyTarget, where: p.where, step: 1});
     o.flow = flow;
     return o;
   }
@@ -1030,190 +982,111 @@
     S.meta.onb = obClean(S.meta.onb);
     return S.meta.onb;
   }
-  const obFirstMissing = (o) => !o.goal ? 1 : !o.level ? 2 : !o.where ? 3 : !o.days ? 4 : OB_LAST;
-  function obStepFor(params, o){
-    const rr = isRerun(params);
-    let s = params && params.step != null ? Math.round(Number(params.step)) : (rr ? 1 : 0);
-    if(!isNum(s)) s = rr ? 1 : 0;
-    return clamp(Math.min(s, obFirstMissing(o)), rr ? 1 : 0, OB_LAST);
+  function obStepFor(params){
+    const s = params && params.step != null ? Math.round(Number(params.step)) : 1;
+    return clamp(isNum(s) ? s : 1, 1, OB_LAST);
   }
   /* persist first-run answers (debounced save; flushed on pagehide) */
   function obSave(){ if(!isRerun(obParams)) Store.commit(); }
 
-  /* ---- plan recommendation ---- */
-  const progs = () => (typeof PROGRAMS !== 'undefined' && Array.isArray(PROGRAMS)) ? PROGRAMS : [];
-  const progById = (id) => progs().find(p => p && p.id === id && Array.isArray(p.days) && p.days.length) || null;
-  /* equipment each answer allows (null = everything) */
-  const EQ_OK = {
-    gym: null,
-    basic: ['barbell', 'dumbbell', 'bodyweight', 'ezbar', 'kettlebell', 'band'],
-    home: ['dumbbell', 'bodyweight', 'kettlebell', 'band'],
-    bodyweight: ['bodyweight'],
-  };
-  const EQ_NAME = {barbell:'a barbell', dumbbell:'dumbbells', machine:'machines', cable:'cables', smith:'a Smith machine', kettlebell:'kettlebells', band:'bands', ezbar:'an EZ bar', trapbar:'a trap bar', cardio:'cardio machines', other:'extra equipment'};
-  function recommend(){
-    const days = ob.days || 3;
-    const first = (...ids) => ids.find(id => progById(id)) || null;
-    let id = null;
-    switch(ob.where){
-      case 'bodyweight': id = first('bw3', 'home3'); break;
-      case 'home': id = first('home3', 'bw3'); break;
-      /* basic gym: strength goals get the barbell 5×5 at any frequency (extra days = lighter technique work) */
-      case 'basic': id = ob.goal === 'strength' ? first('str5', 'fw3', 'fb3') : first('fw3', 'fb3', 'str5'); break;
-      default:
-        if(ob.goal === 'strength') id = days <= 3 || (days === 4 && ob.level === 'beginner') ? first('str5', 'fb3') : first('ul4', 'str5');
-        else if(ob.level === 'beginner') id = days >= 4 ? first('ul4', 'fb3') : first('fb3');
-        else if(days >= 5 && ob.goal === 'muscle') id = first('ppl', 'ul4');
-        else if(days >= 4) id = first('ul4', 'ppl');
-        else if(ob.goal === 'muscle') id = first('ppl', 'fb3');
-        else id = first('fb3');
-    }
-    return id || (progs().find(p => p && Array.isArray(p.days) && p.days.length) || {}).id || null;
+  /* ---- programs ---- */
+  const progs = () => (typeof PROGRAMS !== 'undefined' && Array.isArray(PROGRAMS)) ? PROGRAMS.filter(p => p && p.id && Array.isArray(p.days)) : [];
+  const progById = (id) => progs().find(p => p.id === id) || null;
+  /* the programs that fit the place, the suggested one first */
+  function obProgs(){
+    const home = ob.where === 'home';
+    const list = progs().filter(p => homeish(p.where) === home);
+    const rec = obRecommend(list);
+    return list.slice().sort((a, b) => (b.id === rec) - (a.id === rec));
   }
-  /* fixed weekdays a week-mode program schedules (null for rotation) */
+  function obRecommend(list){
+    const has = (id) => (list || progs()).some(p => p.id === id);
+    const first = (...ids) => ids.find(has) || null;
+    if(ob.where === 'home'){ const k = Kit.home(); return (k.db.length || k.kb.length) ? first('home3', 'bw3') : first('bw3', 'home3'); }
+    const d = ob.days || 3;
+    return d >= 5 ? first('ppl', 'ul4', 'fb3') : d === 4 ? first('ul4', 'ppl', 'fb3') : first('fb3', 'fw3', 'str5');
+  }
+  /* what is picked on step 3: a program id or 'none' */
+  function obPick(){
+    if(ob.prog === 'none' || (ob.prog && obProgs().some(p => p.id === ob.prog))) return ob.prog;
+    if(isRerun(obParams) && S.templates.length) return 'none';
+    return obRecommend(obProgs()) || 'none';
+  }
+  /* fixed weekdays a week-mode program schedules (null for a rotation) */
   const schedDays = (p) => (p.mode || 'week') === 'week' && Array.isArray(p.schedule) && p.schedule.length ? p.schedule.length : null;
-  /* weekly target: never more than a week-mode plan schedules; rotation plans take the days picked */
+  /* weekly target: never more than a week-mode plan schedules; rotations take the days picked */
   function obTarget(p){
     const days = ob.days || (p && p.perWeek) || tgt();
     const sd = p ? schedDays(p) : null;
     return sd ? Math.min(days, sd) : days;
   }
-  /* equipment the program uses that the user said they don't have */
-  function missingEquip(p){
-    const ok = EQ_OK[ob.where];
-    if(!ok) return [];
-    const out = [];
-    for(const d of p.days || []) for(const r of d.ex || []){
-      if(!Array.isArray(r) || !Ex.exists(r[0])) continue;
-      const eq = Ex.get(r[0]).eq || 'other';
-      if(!ok.includes(eq) && !out.includes(eq)) out.push(eq);
-    }
-    return out;
-  }
-  const andList = (a) => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 
-  function obValid(){
-    switch(obStep){
-      case 1: return !!ob.goal;
-      case 2: return !!ob.level;
-      case 3: return !!ob.where;
-      case 4: return !!ob.days;
-      default: return true;
-    }
-  }
-  function choiceCard(field, o){
-    const on = ob[field] === o.v;
-    return `<button class="pf-ob-card${on ? ' on' : ''}" data-act="pf:obPick" data-f="${field}" data-v="${esc(o.v)}" aria-pressed="${on}">
-      <span class="pf-ob-ic">${ic(o.icon)}</span>
-      <span class="pf-ob-ct"><b>${esc(o.l)}</b><span>${esc(o.sub)}</span></span>
-      <span class="pf-ob-ck">${ic('check', 16)}</span>
-    </button>`;
-  }
-  const DAY_HINT = {2:'Short on time? Two solid sessions still move you forward.', 3:'The sweet spot for most people.', 4:'Great for building muscle — each muscle twice a week.', 5:'Lots of training. Sleep and food matter even more.', 6:'High volume. Keep some sessions lighter.'};
   function obHead(title, sub){ return `<div class="pf-ob-k">Step ${obStep} of ${OB_LAST}</div><h2 class="pf-ob-h">${esc(title)}</h2>${sub ? `<p class="pf-ob-p">${esc(sub)}</p>` : ''}`; }
   function obStepHtml(){
-    switch(obStep){
-      case 0: return `<div class="pf-ob-welcome">
-          <div class="pf-ob-logo">${ic('logo')}</div>
-          <h1 class="pf-ob-title">${esc(APP_NAME)}</h1>
-          <p class="pf-ob-lead">Your training log — offline and private</p>
-          <ul class="pf-ob-feats">
-            <li><span>${ic('calendar-check')}</span><div><b>A plan that fits you</b><small>Pick a proven program or build your own</small></div></li>
-            <li><span>${ic('timer')}</span><div><b>Log sets in seconds</b><small>Smart targets, rest timer and live PRs</small></div></li>
-            <li><span>${ic('chart')}</span><div><b>Watch yourself progress</b><small>Charts, records, streaks and badges</small></div></li>
-            <li><span>${ic('lock')}</span><div><b>Private by design</b><small>No account — your data stays on this phone</small></div></li>
-          </ul>
+    const rr = isRerun(obParams);
+    if(obStep === 1){
+      const d = ob.days;
+      return `<div class="pf-ob-art" id="pf-ob-art" aria-hidden="true"></div>
+        <h1 class="pf-ob-title">${rr ? 'Your forest so far' : 'Every workout grows a forest'}</h1>
+        <p class="pf-ob-lead">${rr ? 'Change what you like. Nothing you have logged is touched.' : 'An oak that grows as you train, a tree for each week, and a log that stays on this phone.'}</p>
+        <div class="field"><label for="pf-ob-name">Your name <span class="pf-opt">optional</span></label>
+          <input class="input" id="pf-ob-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="First name" value="${esc(ob.name)}" data-input="pf:obName" data-enter="pf:blur">
+        </div>
+        <div class="pf-ob-days">
+          <div class="grow"><div class="pf-ob-days-t">Workouts a week</div><div class="pf-ob-days-s">A week on target grows a full tree</div></div>
+          <span class="pf-stp">
+            <button class="pf-stp-b" data-act="pf:obDays" data-d="-1" aria-label="One fewer"${d <= 1 ? ' disabled' : ''}>${ic('minus')}</button>
+            <b class="num" id="pf-ob-days-v">${d}</b>
+            <button class="pf-stp-b" data-act="pf:obDays" data-d="1" aria-label="One more"${d >= 7 ? ' disabled' : ''}>${ic('plus')}</button>
+          </span>
         </div>`;
-      case 1: return obHead('What\'s your main goal?', 'We\'ll suggest a plan that fits.') + `<div class="pf-ob-cards">${GOALS.map(o => choiceCard('goal', o)).join('')}</div>`;
-      case 2: return obHead('How experienced are you?', 'Be honest — it helps us pick the right starting point.') + `<div class="pf-ob-cards">${LEVELS.map(o => choiceCard('level', o)).join('')}</div>`;
-      case 3: return obHead('Where do you train?', 'So your plan only uses equipment you have.') + `<div class="pf-ob-cards">${WHERE.map(o => choiceCard('where', o)).join('')}</div>`;
-      case 4: return obHead('How many days a week?', 'Pick what you can keep up — consistency beats intensity.') + `
-          <div class="pf-ob-days">${OB_DAYS.map(d => `<button class="pf-ob-day${ob.days === d ? ' on' : ''}" data-act="pf:obPick" data-f="days" data-v="${d}" aria-pressed="${ob.days === d}"><b class="num">${d}</b><span>days</span></button>`).join('')}</div>
-          <p class="pf-ob-hint" id="pf-ob-hint">${ob.days ? esc(DAY_HINT[ob.days]) : 'You can change this any time in Goals.'}</p>`;
-      case 5: return obHead('A few last details', null) + `
-          <div class="pf-lbl">Weight units</div>
-          <div class="pf-ob-units">
-            ${[['kg', 'Kilograms', 'kg'], ['lb', 'Pounds', 'lb']].map(([v, l, s]) => `<button class="pf-ob-unit${ob.units === v ? ' on' : ''}" data-act="pf:obPick" data-f="units" data-v="${v}" aria-pressed="${ob.units === v}"><b>${s}</b><span>${l}</span></button>`).join('')}
-          </div>
-          <div class="field mt-6"><label for="pf-ob-name">Your name <span class="pf-opt">optional</span></label>
-            <input class="input" id="pf-ob-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="What should we call you?" value="${esc(ob.name)}" data-input="pf:obName" data-enter="pf:blur">
-          </div>`;
-      case 6: return obRecHtml();
     }
-    return '';
-  }
-  function obRecHtml(){
-    const p = progById(recommend());
-    const why = [labelOf(GOALS, ob.goal), labelOf(LEVELS, ob.level), labelOf(WHERE, ob.where), ob.days ? ob.days + ' days a week' : ''].filter(Boolean);
-    let h = `<div class="pf-ob-k">Your plan</div><h2 class="pf-ob-h">${p ? 'We recommend' : 'Build your own'}</h2>`;
-    if(!p) return h + `<p class="pf-ob-p">Create routines from the exercise library and schedule them on your week.</p>`;
-    const sd = schedDays(p);
-    const target = obTarget(p);
-    const sched = sd ? p.schedule.map(d => D.dayName(d, 'short')).join(' · ') : 'Runs in order — do the next one whenever you train';
-    /* how the plan fits the days picked: week plans cap the goal at their training days; rotations take the days picked */
-    const per = isNum(p.perWeek) && p.perWeek > 0 ? p.perWeek : null;
-    const range = /(\d+)\s*[–-]\s*(\d+)\s*days?/i.exec(p.short || '');   /* e.g. "3–6 days · push, pull, legs" */
-    const lo = range ? +range[1] : per, hi = range ? +range[2] : per;
-    let goalLine = 'Weekly goal: ' + plural(target, 'workout');
-    if(sd && target < (ob.days || target)) goalLine = `Weekly goal set to ${target} to match the plan's training days`;
-    else if(!sd && hi && target > hi) goalLine += ` — built for ${hi}, so keep the extra sessions lighter`;
-    else if(!sd && lo && target < lo) goalLine += ' — it simply picks up where you left off';
-    const need = missingEquip(p).map(eq => EQ_NAME[eq] || eq);
-    const have = S.templates.some(t => t.prog === p.id);
-    h += `<section class="hero-card pf-ob-prog">
-      <span class="tag accent">${ic('sparkle')}Best match</span>
-      <h3>${esc(p.name)}</h3>
-      <div class="pf-ob-short">${esc(p.short || '')}</div>
-      <p>${esc(p.desc || '')}</p>
-      <div class="pf-ob-plan">
-        ${(p.days || []).map(d => { const n = (d.ex || []).filter(r => Array.isArray(r) && Ex.exists(r[0])).length; return `<div class="pf-ob-pd"><i style="background:${TPL_COLORS[d.color] || TPL_COLORS.slate}"></i><span class="grow ellipsis">${esc(d.name)}</span><span class="muted small num">${plural(n, 'exercise')}</span></div>`; }).join('')}
-      </div>
-      <div class="pf-ob-facts">
-        <div class="pf-ob-sched">${ic('calendar', 14)}<span>${esc(sched)}</span></div>
-        <div class="pf-ob-sched" id="pf-ob-goal">${ic('target', 14)}<span>${esc(goalLine)}</span></div>
-        ${need.length ? `<div class="pf-ob-sched warn" id="pf-ob-equip">${ic('warn', 14)}<span>${esc('Some exercises use ' + andList(need) + ' — swap them in the routine editor if you don’t have them.')}</span></div>` : ''}
-        ${have ? `<div class="pf-ob-sched">${ic('check', 14)}<span>Already in your routines — we won't add it twice.</span></div>` : ''}
-      </div>
-    </section>
-    <div class="pf-ob-why">${why.map(w => `<span class="tag">${esc(w)}</span>`).join('')}</div>
-    <p class="pf-ob-safe">${ic('heart', 13)}<span>Train within your limits; consult a professional if you have health concerns.</span></p>`;
-    return h;
+    if(obStep === 2){
+      const opt = (v, l, s, icon) => `<button class="pf-ob-where${ob.where === v ? ' on' : ''}" data-act="pf:obPick" data-f="where" data-v="${v}" aria-pressed="${ob.where === v}"><span class="pf-ob-ic">${ic(icon)}</span><b>${l}</b><small>${s}</small></button>`;
+      return obHead('Where do you train?', 'Pick the place you train most.') + `
+        <div class="pf-ob-wheres">${opt('gym', 'At a gym', 'Bars, machines, cables', 'dumbbell')}${opt('home', 'At home', 'With what you have', 'home')}</div>
+        <div class="pf-ob-sub">
+          <div class="grow"><div class="pf-ob-sub-t">At home I have</div><div class="pf-ob-sub-s">For the days you train at home</div></div>
+          <span id="pf-ob-units">${UI.seg('pf:obUnits', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], U.u)}</span>
+        </div>
+        ${kitHtml()}`;
+    }
+    const pick = obPick();
+    const rec = obRecommend(obProgs());
+    const card = (v, title, sub, desc, tag) => `<button class="pf-ob-opt${pick === v ? ' on' : ''}" data-act="pf:obPick" data-f="prog" data-v="${esc(v)}" aria-pressed="${pick === v}">
+        <span class="pf-ob-ck">${ic('check', 14)}</span>
+        <span class="pf-ob-ct"><b>${esc(title)}${tag ? ` <span class="tag accent">${esc(tag)}</span>` : ''}</b><span>${esc(sub)}</span>${desc ? `<span class="pf-ob-desc">${esc(desc)}</span>` : ''}</span>
+      </button>`;
+    const keep = rr && S.templates.length;
+    return obHead('Pick a program', ob.where === 'home' ? 'These work at home. You can change or rebuild everything later in Train.' : 'You can change or rebuild everything later in Train.') + `
+      <div class="pf-ob-opts">
+        ${obProgs().map(p => card(p.id, p.name, p.short || '', (S.templates.some(t => t.prog === p.id) ? 'Already in your routines: it will not be added twice. ' : '') + (p.desc || ''), p.id === rec ? 'Suggested' : '')).join('')}
+        ${card('none', keep ? 'Keep my routines' : 'Start empty', keep ? 'Change nothing in Train' : 'Build your own routines in Train', '', '')}
+      </div>`;
   }
   function obTopHtml(){
     const rr = isRerun(obParams);
     const left = rr ? `<button class="icon-btn" data-act="pf:obClose" aria-label="Close setup">${ic('x')}</button>` : '<span class="pf-ob-sp"></span>';
-    const dots = obStep > 0 ? `<div class="pf-dots" role="img" aria-label="Step ${obStep} of ${OB_LAST}">${Array.from({length: OB_LAST}, (_, i) => `<i class="${i + 1 === obStep ? 'on' : i + 1 < obStep ? 'done' : ''}"></i>`).join('')}</div>` : '';
-    const right = (!rr && obStep >= 1 && obStep < OB_LAST) ? `<button class="link-btn pf-ob-skip" data-act="pf:obSkip">Skip</button>` : '<span class="pf-ob-sp"></span>';
+    const dots = `<div class="pf-dots" role="img" aria-label="Step ${obStep} of ${OB_LAST}">${Array.from({length: OB_LAST}, (_, i) => `<i class="${i + 1 === obStep ? 'on' : i + 1 < obStep ? 'done' : ''}"></i>`).join('')}</div>`;
+    const right = !rr ? `<button class="link-btn pf-ob-skip" data-act="pf:obSkip">Skip</button>` : '<span class="pf-ob-sp"></span>';
     return left + dots + right;
   }
   function obFooterHtml(){
     const rr = isRerun(obParams);
-    if(obStep === 0){
-      const tip = (IS_IOS && !safe(() => Install.standalone(), true)) ? `<button class="link-btn pf-ob-tip" data-act="pf:install">${ic('phone', 14)}Tip: install to your Home Screen first</button>` : '';
-      return `<button class="btn primary lg block" data-act="pf:obNext">Get started${ic('arrow-r')}</button>
-        <button class="btn ghost block" data-act="pf:obRestore">${ic('upload')}Restore a backup</button>${tip}`;
-    }
-    if(obStep === OB_LAST){
-      const p = progById(recommend());
-      const own = rr && S.templates.length ? 'Keep my routines' : 'I\'ll build my own';
-      return `<div class="pf-ob-row">
-          <button class="btn outline lg pf-ob-back" data-act="pf:obBack" aria-label="Back">${ic('back')}</button>
-          ${p ? `<button class="btn primary lg grow" data-act="pf:obFinish" data-m="plan">${ic('check')}Start with this plan</button>` : `<button class="btn primary lg grow" data-act="pf:obFinish" data-m="own">Finish</button>`}
-        </div>
-        <div class="pf-ob-row">
-          <button class="btn ghost sm grow" data-act="pf:obFinish" data-m="programs">${ic('layers')}See all programs</button>
-          ${p ? `<button class="btn ghost sm grow" data-act="pf:obFinish" data-m="own">${ic('edit')}${esc(own)}</button>` : ''}
-        </div>`;
+    if(obStep === 1){
+      const tip = (!rr && IS_IOS && !safe(() => Install.standalone(), true)) ? `<button class="link-btn pf-ob-tip" data-act="pf:install">${ic('phone', 14)}Tip: add it to your Home Screen first</button>` : '';
+      return `<button class="btn primary lg block" data-act="pf:obNext">Continue${ic('arrow-r')}</button>
+        ${rr ? '' : `<button class="btn ghost block" data-act="pf:obRestore">${ic('upload')}Restore a backup</button>`}${tip}`;
     }
     return `<div class="pf-ob-row">
       <button class="btn outline lg pf-ob-back" data-act="pf:obBack" aria-label="Back">${ic('back')}</button>
-      <button class="btn primary lg grow" data-act="pf:obNext" id="pf-ob-next"${obValid() ? '' : ' disabled'}>Continue</button>
+      ${obStep === OB_LAST ? `<button class="btn primary lg grow" data-act="pf:obFinish">${ic('check')}Finish</button>` : `<button class="btn primary lg grow" data-act="pf:obNext">Continue</button>`}
     </div>`;
   }
   function renderOnboarding(params){
     obParams = params || {};
     ob = obData(obParams);
-    obStep = obStepFor(obParams, ob);
+    obStep = obStepFor(obParams);
     const dir = obLast < 0 || obLast === obStep ? 0 : obStep < obLast ? -1 : 1;
     obLast = obStep;
     return `<div class="pf-ob s${obStep}" id="pf-ob">
@@ -1222,9 +1095,25 @@
       <div class="pf-ob-ft"><div class="pf-ob-ft-in" id="pf-ob-ft">${obFooterHtml()}</div></div>
     </div>`;
   }
-  /* remember the step on screen (also when the system Back button changed it) */
+  /* a picture of the idea on step 1: a few months of training (the owner's own forest when setup is run again) */
+  function obSceneOpts(){
+    if(isRerun(obParams) && S.sessions.length) return Grove.opts({});
+    const cur = D.weekStart(D.today());
+    const wk = (i, stage, bloom) => ({key: D.add(cur, -7 * i), stage, full: stage === 4, bloom: bloom || 0, current: i === 0});
+    return Grove.opts({level: 5, weeks: [wk(5, 4, 2), wk(4, 3), wk(3, 4), wk(2, 4, 1), wk(1, 2), wk(0, 3)], wildlife: ['robin', 'squirrel', 'hare', 'fox']});
+  }
   function mountOnboarding(){
+    /* remember the step on screen (also when the system Back button changed it) */
     if(!isRerun(obParams) && obBooted && ob && ob.step !== obStep){ ob.step = obStep; Store.commit(); }
+    const host = $('#pf-ob-art');
+    if(!host) return;
+    try{
+      if(typeof Forest === 'undefined' || !Forest || typeof Forest.mount !== 'function') throw new Error('no forest');
+      obScene = Forest.mount(host, obSceneOpts());
+    }catch(e){ obScene = null; host.classList.add('pf-ob-art-none'); host.innerHTML = ic('trees', 44); }
+  }
+  function unmountOnboarding(){
+    if(obScene){ try{ obScene.destroy(); }catch(e){} obScene = null; }
   }
   function obGo(step){
     if(isRerun(obParams)) Router.go('onboarding', {rerun: true, flow: obParams.flow, step});
@@ -1239,82 +1128,48 @@
     else for(let i = 0; i < k; i++) Router.back();
     obRerun = null; obLast = -1;
   }
-  function obFinish(mode){
+  /* skip = leave setup now: keep what was answered, add no program */
+  function obFinish(skip){
     const rr = isRerun(obParams);
     const p = S.profile;
-    if(ob.goal) p.goal = ob.goal;
-    if(ob.level) p.level = ob.level;
-    if(ob.where) p.where = ob.where;
     const nm = String(ob.name || '').trim().slice(0, 40);
     if(nm) p.name = nm;
-    if(ob.units && ob.units !== S.settings.units){ S.settings.barKg = convertBar(ob.units); S.settings.units = ob.units; }
+    if(ob.where === 'home'){ const k = Kit.home(); p.where = (k.db.length || k.kb.length || k.bands || k.pullup) ? 'home' : 'bodyweight'; }
+    else if(p.where !== 'basic') p.where = 'gym';
     let added = 0, planName = '', target = ob.days || null;
-    if(mode === 'plan'){
-      const id = recommend();
-      const prog = progById(id);
-      if(prog){
-        planName = prog.name;
-        const existing = S.templates.filter(t => t.prog === id && !t.archived).sort((a, b) => (a.created || 0) - (b.created || 0));
-        if(existing.length){
-          /* never add a program twice — make the routines you already have the plan */
-          const ids = existing.slice(0, Math.max(1, (prog.days || []).length)).map(t => t.id);
-          S.plan = {mode: prog.mode || 'week', name: prog.name, week: {}, order: []};
-          if((prog.mode || 'week') === 'week' && Array.isArray(prog.schedule)) prog.schedule.forEach((dow, i) => { if(ids[i]) S.plan.week[String(dow)] = ids[i]; });
-          else S.plan.order = ids;
-        } else {
-          added = safe(() => Tpl.addProgram(id, true), []).length;
-        }
-        target = obTarget(prog);
+    const pick = skip ? 'none' : obPick();
+    const prog = pick !== 'none' ? progById(pick) : null;
+    if(prog){
+      planName = prog.name;
+      const existing = S.templates.filter(t => t.prog === prog.id && !t.archived).sort((a, b) => (a.created || 0) - (b.created || 0));
+      if(existing.length){
+        /* never add a program twice: the routines that are already here become the plan */
+        const ids = existing.slice(0, Math.max(1, (prog.days || []).length || existing.length)).map(t => t.id);
+        S.plan = {mode: prog.mode || 'week', name: prog.name, week: {}, order: []};
+        if((prog.mode || 'week') === 'week' && Array.isArray(prog.schedule)) prog.schedule.forEach((dow, i) => { if(ids[i]) S.plan.week[String(dow)] = ids[i]; });
+        else S.plan.order = ids;
+      } else {
+        added = safe(() => Tpl.addProgram(prog.id, true), []).length;
       }
+      target = obTarget(prog);
     }
-    if(target) p.weeklyTarget = target;
-    if(ob.goal && ob.level) S.meta.pfAsked = Date.now();
+    if(target) p.weeklyTarget = clamp(target, 1, 7);
     p.onboarded = true;
     delete S.meta.onb;
     Store.commit();
     obRerun = null; obLast = -1;
     Router.tab('home');
-    if(mode === 'programs') Router.go('programs');
-    const cut = mode === 'plan' && planName && ob.days && target < ob.days;
-    if(mode === 'plan' && planName) UI.toast((added ? planName + ' added' : 'Plan updated: ' + planName) + (cut ? ' · weekly goal ' + target : added ? ' — you\'re all set' : ''), {type:'ok', ms:3200});
-    else if(mode !== 'skip' && !rr) UI.toast('You\'re all set' + (nm ? ', ' + nm : ''), {type:'ok'});
-    else if(rr) UI.toast('Profile updated', {type:'ok'});
-  }
-
-  /* ==================================================================
-     ROUTE: about
-     ================================================================== */
-  function renderAbout(){
-    lastRev = Store.rev;
-    const item = (icon, color, title, text) => `<div class="pf-about-it">${tile(icon, color)}<div class="grow"><b>${esc(title)}</b><p>${text}</p></div></div>`;
-    return UI.hdr({title:'About', back:true}) + `
-      <div class="pf-about-hero rise">
-        <div class="pf-app-icon">${ic('logo')}</div>
-        <h2>${esc(APP_NAME)}</h2>
-        <div class="muted small">Version ${esc(APP_VERSION)}</div>
-      </div>
-      <div class="card pf-about rise" style="--i:1">
-        ${item('shield', COL.teal, 'Private by design', 'All your data stays on this device. Nothing is uploaded — no accounts, no ads, no tracking.')}
-        ${item('download', COL.blue, 'How backups work', 'Gym Log saves as you go. A backup is one file with everything in it — export it now and then and keep it in Files, Drive or email. Import it on any phone to pick up where you left off.')}
-        ${item('phone', COL.indigo, 'Where your data lives', 'In this browser\'s storage on this phone. A different browser, a private tab or the Home Screen app each keep their own separate log. Clearing website data deletes it — so keep a backup.')}
-        ${item('heart', COL.rose, 'Built on the original Gym Log', 'Version 2 keeps everything the original did — your split, history, PRs and progression — and adds plans, charts, tools and more. Old backups import automatically.')}
-      </div>
-      <button class="btn tinted block mt-4" data-act="nav:go" data-to="data">${ic('shield')}Back up now</button>
-      <p class="pf-foot">${ic('lock', 13)}<span>Works offline · no sign-up needed</span></p>`;
+    const cut = !!(prog && ob.days && target < ob.days);
+    if(prog) UI.toast((added ? planName + ' added' : 'Plan set: ' + planName) + (cut ? ' · weekly target ' + target : ''), {type:'ok', ms:3200});
+    else if(rr) UI.toast('Setup updated', {type:'ok'});
+    else if(!skip) UI.toast('All set' + (nm ? ', ' + nm : ''), {type:'ok'});
   }
 
   /* ==================================================================
      REGISTRATION
      ================================================================== */
-  const revealSoon = (route, ms) => setTimeout(() => { const c = Router.cur(); if(c && c.name === route && !Router.overlays().length) revealNew(); }, ms);
-  Router.register('profile', {tab:'profile', render: renderProfile, mount(){ revealSoon('profile', 350); }});
-  Router.register('goals', {tab:'profile', render: renderGoals});
-  Router.register('achievements', {tab:'profile', render: renderAchievements, mount(){ revealSoon('achievements', 200); }});
-  Router.register('tools', {tab:'profile', render: renderTools});
-  Router.register('settings', {tab:'profile', render: renderSettings});
-  Router.register('data', {tab:'profile', render: renderData});
-  Router.register('about', {tab:'profile', render: renderAbout});
-  Router.register('onboarding', {tab:null, full:true, hideResume:true, render: renderOnboarding, mount: mountOnboarding});
+  Object.keys(PAGE).forEach(name => Router.register(name, {tab:'profile', render: renderMe, mount(root, params){ mountMe(PAGE[name] || (params && params.sec) || null); }}));
+  Router.register('onboarding', {tab:null, full:true, hideResume:true, render: renderOnboarding, mount: mountOnboarding, unmount: unmountOnboarding});
 
   function scheduleRefresh(){
     if(refreshTimer) return;
@@ -1328,19 +1183,19 @@
     refreshTimer = setTimeout(tick, 40);
   }
   Store.on(() => { const c = Router.cur(); if(c && MINE.has(c.name)) scheduleRefresh(); });
+  Theme.on(() => { if(obScene){ try{ obScene.update({sky: Theme.sky(), season: S.settings.accent || 'evergreen'}); }catch(e){} } });
 
-  /* reloaded mid-onboarding: rebuild the step history so the user lands on the same step and Back still works */
+  /* reloaded mid-setup: rebuild the step history so the user lands on the same step and Back still works */
   App._afterBoot.push(() => {
     const c = Router.cur();
     const resume = c && c.name === 'onboarding' && !isRerun(c.params) && Router.routes().length === 1 && !S.profile.onboarded && S.meta.onb;
-    const o = resume ? obClean(S.meta.onb) : null;
-    const to = o ? Math.min(o.step, obFirstMissing(o)) : 0;
+    const to = resume ? obClean(S.meta.onb).step : 1;
     obBooted = true;
-    for(let s = 1; s <= to; s++) Router.go('onboarding', {step: s}, {anim: s === to ? 'fade' : 'none'});
+    for(let s = 2; s <= to; s++) Router.go('onboarding', {step: s}, {anim: s === to ? 'fade' : 'none'});
   });
+  /* first run on a log that already earned animals (the owner's copied history, the demo data): mark them, say nothing */
   App._afterBoot.push(() => {
-    let changed = false;
-    if(S.sessions.length && !DEFS.some(d => earned(d.id))) changed = safe(() => markEarnedSilently(), 0) > 0 || changed;
+    let changed = safe(() => markQuietly(), 0) > 0;
     if(safe(() => syncGoals(), false)) changed = true;
     if(changed) Store.commit();
   });
@@ -1348,16 +1203,27 @@
   /* ==================================================================
      ACTIONS
      ================================================================== */
+  /* after a change that moves the weekly counts (target, week start, rest-day rule): animals the log has now
+     earned are marked, never announced */
+  function settle(){ scanCache = null; safe(() => markQuietly(), 0); }
+
   Act.on({
     'pf:blur': (el) => el.blur(),
-    'pf:body': () => Router.go('body'),
     'pf:install': () => Install.guide(),
     'pf:editName': async () => {
-      const v = await UI.prompt({title:'Your name', msg:'Shown on your profile and home screen.', value: nameOf(), placeholder:'First name', maxlength:40, ok:'Save'});
+      const v = await UI.prompt({title:'Your name', msg:'Shown here and on the forest screen.', value: nameOf(), placeholder:'First name', maxlength:40, ok:'Save'});
       if(v == null) return;
       S.profile.name = String(v).trim().slice(0, 40);
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('top');
+    },
+    'pf:animal': (el) => {
+      selAnimal = el.dataset.id;
+      const list = animalRows();
+      $$('.pf-an').forEach(b => { const on = b.dataset.id === selAnimal; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', String(on)); });
+      const note = $('#pf-an-note');
+      if(note) note.innerHTML = animalNote(list.find(a => a.id === selAnimal));
+      haptic(6);
     },
 
     /* goals */
@@ -1365,37 +1231,53 @@
       const v = clamp(tgt() + (+el.dataset.d || 0), 1, 7);
       if(v === S.profile.weeklyTarget) return;
       S.profile.weeklyTarget = v;
-      Store.commit();
+      settle();
+      commit();
       haptic(8);
-      Router.refresh();
+      refreshSec('goals');
+      refreshSec('top');
     },
-    'pf:bwGoal': (el) => {
-      const raw = String(el.value || '').trim();
-      if(!Array.isArray(S.goals)) S.goals = [];
+    'pf:bwOpen': () => {
+      const g = bwGoal(), cur = latestBw(), b = bwBlock();
+      UI.sheet({title:'Bodyweight goal', cls:'pf-sheet', body: `
+        <div class="field"><label for="pf-bw">Target weight</label>
+          <div class="input-suffix"><input class="input num" id="pf-bw" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${cur ? esc(U.num(cur.w)) : (U.isLb() ? '175' : '78')}" value="${g ? esc(U.input(g.target)) : ''}" data-enter="pf:bwSave"><span>${esc(U.u)}</span></div>
+        </div>
+        <p class="pf-bw-st">${esc(b.line)}</p>
+        ${b.bar}
+        <button class="btn tinted block mt-4" data-act="pf:logBw">${ic('plus')}Log today’s weight</button>`,
+        footer: `${g ? `<button class="btn ghost" data-act="pf:bwClear">Remove goal</button>` : `<button class="btn ghost" data-act="ui:close">Cancel</button>`}<button class="btn primary" data-act="pf:bwSave">Save</button>`});
+    },
+    'pf:bwSave': (el) => {
+      const sh = UI._ovFor(el);
+      const inp = sh && $('#pf-bw', sh.el);
+      const raw = String((inp && inp.value) || '').trim();
       const g = bwGoal();
-      if(!raw){
-        if(!g) return;
-        const before = S.goals.slice();
-        S.goals = S.goals.filter(x => x !== g);
-        commit();
-        patchBw();
-        UI.toast('Weight goal removed', {action:{label:'Undo', fn: () => { S.goals = before; Store.commit(); }}});
-        return;
-      }
+      if(!raw){ if(inp) inp.focus(); UI.toast('Enter a target weight', {type:'err'}); return; }
       const kg = U.toKg(raw);
-      if(kg == null || kg < 20 || kg > 400){
-        UI.toast('Enter a weight between ' + U.fmt(20, 0) + ' and ' + U.fmt(400, 0), {type:'err'});
-        el.value = g ? U.input(g.target) : '';
-        return;
-      }
-      /* stored exactly as converted — rounding the kg value made 180 lb come back as 180.01 */
-      if(g && !g.doneAt){ if(Math.abs(g.target - kg) < 1e-9) return; g.target = kg; }
+      if(kg == null || kg < 20 || kg > 400){ UI.toast('Enter a weight between ' + U.fmt(20, 0) + ' and ' + U.fmt(400, 0), {type:'err'}); return; }
+      if(!Array.isArray(S.goals)) S.goals = [];
+      /* stored exactly as converted (rounding the kg value made 180 lb come back as 180.01) */
+      if(g && !g.doneAt) g.target = kg;
       else S.goals.push({id: uid('g_'), type:'bw', target: kg, created: Date.now()});
       commit();
-      patchBw();
+      blurActive();
+      if(sh) sh.close();
+      refreshSec('goals');
       UI.toast('Weight goal set: ' + U.fmt(kg), {type:'ok'});
     },
-    'pf:logBw': () => BodyUI.logWeight(),
+    'pf:bwClear': (el) => {
+      const g = bwGoal();
+      const sh = UI._ovFor(el);
+      if(sh) sh.close();
+      if(!g) return;
+      const before = S.goals.slice();
+      S.goals = S.goals.filter(x => x !== g);
+      commit();
+      refreshSec('goals');
+      UI.toast('Weight goal removed', {action:{label:'Undo', fn: () => { S.goals = before; commit(); refreshSec('goals'); }}});
+    },
+    'pf:logBw': (el) => { const sh = UI._ovFor(el); if(sh) sh.close(); setTimeout(() => BodyUI.logWeight(), 140); },
     'pf:liftAdd': async () => {
       let ids = [];
       try{ ids = await ExUI.pick({title:'Choose a lift', multi:false}) || []; }catch(e){ logError(e, 'pf.pick'); }
@@ -1406,7 +1288,7 @@
       if(existing){ editLift(existing); return; }
       addLift(exId);
     },
-    /* an achieved goal stays as a record; "New target" adds the next one for the same lift */
+    /* a goal that was reached stays as a record; its row adds the next one for the same lift */
     'pf:liftNew': (el) => { const g = liftGoals().find(x => x.id === el.dataset.id); if(g) addLift(g.exId); },
     'pf:liftEdit': (el) => { const g = liftGoals().find(x => x.id === el.dataset.id); if(g) editLift(g); },
     'pf:liftDel': (el) => {
@@ -1414,9 +1296,44 @@
       if(!g) return;
       const before = S.goals.slice();
       S.goals = S.goals.filter(x => x !== g);
-      Store.commit();
-      Router.refresh();
-      UI.toast('Goal removed', {action:{label:'Undo', fn: () => { S.goals = before; Store.commit(); if(Router.cur().name === 'goals') Router.refresh(); }}});
+      commit();
+      refreshSec('goals');
+      UI.toast('Goal removed', {action:{label:'Undo', fn: () => { S.goals = before; commit(); refreshSec('goals'); }}});
+    },
+
+    /* home kit */
+    'pf:kitSw': (el) => {
+      const k = el.dataset.k;
+      if(!['pullup', 'bench', 'bands'].includes(k)) return;
+      S.profile.homeKit = Object.assign(Kit.home(), {[k]: !!el.checked});
+      commit();
+      const lab = $('#pf-kit-label'); if(lab) lab.textContent = Kit.label();
+      haptic(6);
+    },
+    'pf:kitAdd': async (el) => {
+      const key = el.dataset.k === 'kb' ? 'kb' : 'db';
+      const what = key === 'kb' ? 'kettlebell' : 'dumbbell';
+      const v = await UI.prompt({title:'Add a ' + what, msg:'The weight of one ' + what + ', in ' + U.u + '.', inputmode:'decimal', placeholder: U.isLb() ? '25' : '10', ok:'Add'});
+      if(v == null) return;
+      const kg = U.toKg(v);
+      if(kg == null || kg <= 0 || kg > 200){ UI.toast('Enter a weight up to ' + U.fmt(200, 0), {type:'err'}); return; }
+      const kit = Kit.home();
+      if(kit[key].some(x => Math.abs(x - kg) < 0.05)){ UI.toast('That one is already on the list'); return; }
+      kit[key] = kit[key].concat([round2(kg)]).sort((a, b) => a - b);
+      S.profile.homeKit = kit;
+      commit();
+      patchKit();
+    },
+    'pf:kitDel': (el) => {
+      const key = el.dataset.k === 'kb' ? 'kb' : 'db';
+      const w = Number(el.dataset.w);
+      const before = Kit.home(), kit = Kit.home();
+      kit[key] = kit[key].filter(x => Math.abs(x - w) > 1e-6);
+      if(kit[key].length === before[key].length) return;
+      S.profile.homeKit = kit;
+      commit();
+      patchKit();
+      UI.toast('Removed ' + U.fmt(w), {action:{label:'Undo', fn: () => { S.profile.homeKit = before; commit(); patchKit(); }}});
     },
 
     /* tools */
@@ -1440,6 +1357,7 @@
       S.settings.barKg = fromDisp(v);
       commit();
       if(plSheet){ const b = $('#pf-pl-bar', plSheet.el); if(b) b.innerHTML = barSeg('pf:plBar'); plRecalc(); }
+      if(MINE.has((Router.cur() || {}).name)) refreshSec('settings');
     },
     'pf:rmCalc': () => rmRecalc(),
     'pf:rmTab': (el) => { rmTab = el.dataset.v === 'reps' ? 'reps' : 'pct'; rmRecalc(); },
@@ -1454,10 +1372,12 @@
       const k = el.dataset.k;
       if(!['autoRest', 'sound', 'vibrate', 'keepAwake', 'showRPE', 'bonusCounts'].includes(k)) return;
       S.settings[k] = !!el.checked;
+      if(k === 'bonusCounts') settle();
       commit();
       if(k === 'sound' && el.checked) Fx.beep('tick');
       if(k === 'vibrate' && el.checked) Fx.vibe(30);
       if(k === 'keepAwake'){ try{ if(el.checked && S.active) Wake.on(); else if(!el.checked) Wake.off(); }catch(e){} }
+      if(k === 'bonusCounts'){ refreshSec('goals'); refreshSec('top'); }
     },
     'pf:units': (el) => {
       const v = el.dataset.v === 'lb' ? 'lb' : 'kg';
@@ -1475,27 +1395,34 @@
       if(v === S.settings.theme) return;
       S.settings.theme = v;
       Theme.apply({fade: true, force: true});
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('settings');
     },
     'pf:theme': (el) => {
       const v = THEME_MODES.includes(el.dataset.v) ? el.dataset.v : 'sun';
       if(v === S.settings.theme) return;
       S.settings.theme = v;
       Theme.apply({fade: true, force: true});
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('settings');
     },
     'pf:accent': (el) => {
       const v = el.dataset.v;
       if(!SEASONS.some(a => a.id === v) || v === S.settings.accent) return;
       S.settings.accent = v;
       Theme.apply({force: true});
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('settings');
     },
-    'pf:prog': (el) => { const v = el.dataset.v === 'all' ? 'all' : 'top'; if(v === S.settings.progression) return; S.settings.progression = v; Store.commit(); Router.refresh(); },
-    'pf:week': (el) => { const v = el.dataset.v === '0' ? 0 : 1; if(v === S.settings.weekStart) return; S.settings.weekStart = v; Store.commit(); Router.refresh(); },
+    'pf:prog': (el) => { const v = el.dataset.v === 'all' ? 'all' : 'top'; if(v === S.settings.progression) return; S.settings.progression = v; commit(); refreshSec('settings'); },
+    'pf:week': (el) => {
+      const v = el.dataset.v === '0' ? 0 : 1;
+      if(v === S.settings.weekStart) return;
+      S.settings.weekStart = v;
+      settle();
+      commit();
+      refreshSec('settings'); refreshSec('goals'); refreshSec('top');
+    },
     'pf:rest': async () => {
       const cur = isNum(S.settings.restSec) ? S.settings.restSec : 90;
       const opts = REST_OPTS.slice();
@@ -1503,13 +1430,13 @@
       const v = await UI.choose({title:'Default rest', value: cur, options: opts.map(s => ({value: s, label: F.rest(s), sub: s === 90 ? 'A good default for most lifts' : s === 180 ? 'Heavy compound lifts' : s === 60 ? 'Isolation and light work' : ''}))});
       if(!isNum(v) || v === cur) return;
       S.settings.restSec = v;
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('settings');
     },
     'pf:bar': async () => {
       const lb = U.isLb();
       const cur = U.barDisp();
-      const names = lb ? {45:'Standard barbell', 35:'Women\'s bar', 25:'Technique bar'} : {20:'Olympic bar', 15:'Women\'s Olympic bar', 10:'Technique or EZ bar'};
+      const names = lb ? {45:'Standard barbell', 35:'Women’s bar', 25:'Technique bar'} : {20:'Olympic bar', 15:'Women’s Olympic bar', 10:'Technique or EZ bar'};
       const opts = barOptions().map(v => ({value: v, label: v + ' ' + U.u, sub: names[v]}));
       const known = opts.some(o => Math.abs(o.value - cur) < 0.01);
       if(!known) opts.push({value: cur, label: F.n(cur, 2) + ' ' + U.u, sub:'Custom'});
@@ -1524,8 +1451,8 @@
         if(!isNum(disp) || disp < 0 || disp > (lb ? 130 : 60)){ UI.toast('Enter a weight between 0 and ' + (lb ? 130 : 60) + ' ' + U.u, {type:'err'}); return; }
       }
       S.settings.barKg = fromDisp(disp);
-      Store.commit();
-      Router.refresh();
+      commit();
+      refreshSec('settings');
     },
     'pf:plate': (el) => {
       const p = parseNum(el.dataset.v);
@@ -1566,12 +1493,12 @@
     'pf:ics': async () => {
       const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
       if(!hasWeek){
-        const go = await UI.confirm({title:'No weekly schedule yet', msg: S.plan && S.plan.mode === 'rotation' ? 'Your plan runs in order rather than on fixed days. Switch it to a weekly schedule to add it to your calendar.' : 'Schedule your routines on weekdays first, then add them to your calendar.', ok:'Open my plan', icon:'calendar'});
+        const go = await UI.confirm({title:'No weekly schedule yet', msg: S.plan && S.plan.mode === 'rotation' ? 'Your plan runs in order rather than on fixed days. Switch it to a weekly schedule to add it to your calendar.' : 'Put your routines on weekdays first, then add them to your calendar.', ok:'Open my plan', icon:'calendar'});
         if(go) Router.go('plan');
         return;
       }
       const prev = (S.meta && typeof S.meta.pfIcsTime === 'string') ? S.meta.pfIcsTime : '18:00';
-      const v = await UI.prompt({title:'What time do you train?', msg:'Adds a weekly 1-hour event for each scheduled day.', type:'time', value: prev, ok:'Create calendar file'});
+      const v = await UI.prompt({title:'What time do you train?', msg:'Adds a weekly 1-hour event for each planned day.', type:'time', value: prev, ok:'Create calendar file'});
       if(v == null) return;
       const m = String(v).trim().match(/^(\d{1,2})[:.](\d{2})/);
       if(!m || +m[1] > 23 || +m[2] > 59){ UI.toast('Enter a time like 18:00', {type:'err'}); return; }
@@ -1579,7 +1506,7 @@
       commit();
       const {text, events} = buildICS(+m[1], +m[2]);
       const res = await Files.save('gymlog-schedule.ics', 'text/calendar', text);
-      if(res === 'shared' || res === 'downloaded') UI.toast(plural(events, 'weekly event') + ' ready — open the file to add them', {type:'ok', ms:3500});
+      if(res === 'shared' || res === 'downloaded') UI.toast(plural(events, 'weekly event') + ' ready. Open the file to add them.', {type:'ok', ms:3500});
       else if(res === 'failed') UI.toast('Could not create the file', {type:'err'});
     },
     'pf:restoreSnap': async () => {
@@ -1597,24 +1524,25 @@
       if(!ok) return;
       if(!Store.restoreSnapshot(snap.key)){ UI.toast('Could not restore', {type:'err'}); return; }
       try{ Theme.apply(); }catch(e){}
+      scanCache = null;
       Router.tab('home');
       UI.toast('Data restored', {type:'ok'});
     },
     'pf:reset': async () => {
-      const ok = await UI.confirm({title:'Delete everything?', msg:'All workouts, routines, body log and settings on this device will be deleted. Export a backup first if you might want them back.', ok:'Continue', danger:true});
+      const ok = await UI.confirm({title:'Delete everything?', msg:'All workouts, routines, body log and settings on this phone will be deleted. Export a backup first if you might want them back.', ok:'Continue', danger:true});
       if(!ok) return;
       const r = await resetSheet();
       if(!r) return;
       /* never delete without a safety copy to undo from */
       if(!Store.snapshot('before reset')){
-        await UI.alert({title:'Nothing was deleted', msg:'We couldn\u2019t save a safety copy first \u2014 storage may be full or blocked. Export a backup, then try again.', icon:'warn'});
+        await UI.alert({title:'Nothing was deleted', msg:'A safety copy could not be saved first. Storage may be full or blocked. Export a backup, then try again.', icon:'warn'});
         return;
       }
-      if(r.v1) for(const k of V1_KEYS){ try{ localStorage.removeItem(k); }catch(e){} }
+      if(r.v1 && CHANNEL === 'live') for(const k of V1_KEYS){ try{ localStorage.removeItem(k); }catch(e){} }
       try{ Wake.off(); }catch(e){}
       Store.replace(defaultState());
       try{ Theme.apply(); }catch(e){}
-      scanCache = null; obRerun = null; obLast = -1;
+      scanCache = null; obRerun = null; obLast = -1; selAnimal = null;
       Router.tab('home');
       Router.replace('onboarding');
       UI.toast('All data deleted', {type:'ok'});
@@ -1632,22 +1560,55 @@
       blurActive();
       rsCtx.done({v1: !!(v1 && v1.checked)});
     },
+    /* preview build: throw the preview's data away and copy the live app's log again */
+    'pf:recopy': async () => {
+      if(CHANNEL !== 'preview') return;
+      const info = safe(() => Store.liveInfo(), null);
+      if(!info){ UI.toast('No log from the main app was found on this phone'); return; }
+      const ok = await UI.confirm({title:'Copy my log again?', msg:'Everything in this preview is replaced by a fresh copy of your real log (' + plural(info.sessions, 'workout') + '). Your real log is not changed. A safety copy of the preview is kept so you can undo.', ok:'Copy again', danger:true, icon:'refresh'});
+      if(!ok) return;
+      Store.snapshot('before copying again');
+      if(!Store.recopyLive()){ UI.toast('The log could not be copied', {type:'err'}); return; }
+      try{ Theme.apply(); }catch(e){}
+      scanCache = null; selAnimal = null;
+      if(safe(() => markQuietly(), 0)) Store.commit();
+      Router.refresh();
+      UI.toast('Copied ' + plural(S.sessions.length, 'workout'), {type:'ok'});
+    },
 
     /* onboarding */
     'pf:obPick': (el) => {
       const f = el.dataset.f;
-      if(!ob || !['goal', 'level', 'where', 'days', 'units'].includes(f)) return;
-      ob[f] = f === 'days' ? +el.dataset.v : el.dataset.v;
+      if(!ob || !['where', 'prog'].includes(f)) return;
+      ob[f] = el.dataset.v;
+      if(f === 'where') ob.prog = null;
       obSave();
       const group = el.parentElement;
       if(group) $$('[data-act="pf:obPick"]', group).forEach(b => { const on = b === el; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-      if(f === 'days'){ const hEl = $('#pf-ob-hint'); if(hEl) hEl.textContent = DAY_HINT[ob.days] || ''; }
-      const nx = $('#pf-ob-next'); if(nx) nx.disabled = !obValid();
       haptic(6);
     },
     'pf:obName': (el) => { if(!ob) return; ob.name = String(el.value || '').slice(0, 40); obSave(); },
+    'pf:obDays': (el) => {
+      if(!ob) return;
+      const v = clamp((ob.days || 3) + (+el.dataset.d || 0), 1, 7);
+      if(v === ob.days) return;
+      ob.days = v; ob.prog = null;
+      obSave();
+      const out = $('#pf-ob-days-v'); if(out) out.textContent = String(v);
+      $$('[data-act="pf:obDays"]').forEach(b => { b.disabled = (+b.dataset.d < 0) ? v <= 1 : v >= 7; });
+      haptic(6);
+    },
+    'pf:obUnits': (el) => {
+      const v = el.dataset.v === 'lb' ? 'lb' : 'kg';
+      if(v === S.settings.units) return;
+      S.settings.barKg = convertBar(v);
+      S.settings.units = v;
+      Store.commit();
+      const seg = $('#pf-ob-units'); if(seg) seg.innerHTML = UI.seg('pf:obUnits', [{v:'kg', l:'kg'}, {v:'lb', l:'lb'}], v);
+      patchKit();
+    },
     'pf:obNext': () => {
-      if(!ob || !obValid() || obStep >= OB_LAST) return;
+      if(!ob || obStep >= OB_LAST) return;
       blurActive();
       obGo(obStep + 1);
     },
@@ -1655,27 +1616,21 @@
       blurActive();
       /* the entry below is the previous step (or, for a re-run, the screen it was opened from) */
       if(Router.routes().length > 1) Router.back();
-      else if(obStep > (isRerun(obParams) ? 1 : 0)) Router.replace('onboarding', Object.assign({}, obParams, {step: obStep - 1}));
+      else if(obStep > 1) Router.replace('onboarding', Object.assign({}, obParams, {step: obStep - 1}));
     },
     'pf:obClose': () => obExit(),
-    'pf:obSkip': () => obFinish('skip'),
-    'pf:obFinish': (el) => obFinish(el.dataset.m || 'own'),
+    'pf:obSkip': () => obFinish(true),
+    'pf:obFinish': () => obFinish(false),
     'pf:obRestore': () => importMenu(),
   });
 
-  function patchBw(){
-    const st = $('#pf-bw-st'), bar = $('#pf-bw-bar');
-    const b = bwBlock();
-    if(st) st.innerHTML = b.status;
-    if(bar) bar.innerHTML = b.bar;
-  }
   /* one-rep max target prompt → kg (unrounded) or null */
   async function askLift(exId, g){
     const st = liftState(g || {exId, target: 1});
     let value = '';
     if(g) value = U.input(g.target);
     else if(st.cur > 0){
-      /* suggest the next loadable step ~5–10 % above the current Est. 1RM */
+      /* suggest the next loadable step about 5–10 % above the current est. 1RM */
       const step = U.isLb() ? 5 : 2.5, now = U.toDisp(st.cur);
       let v = roundTo(now * 1.075, step);
       if(v <= now) v += step;
@@ -1693,8 +1648,8 @@
     if(!Array.isArray(S.goals)) S.goals = [];
     S.goals.push({id: uid('g_'), type:'lift', exId, target: kg, reps: 1, created: Date.now()});
     syncGoals();
-    Store.commit();
-    if(Router.cur().name === 'goals') Router.refresh();
+    commit();
+    refreshSec('goals');
     UI.toast('Goal added', {type:'ok'});
   }
   async function editLift(g){
@@ -1702,7 +1657,7 @@
     if(kg == null) return;
     g.target = kg;
     syncGoals();
-    Store.commit();
-    if(Router.cur().name === 'goals') Router.refresh();
+    commit();
+    refreshSec('goals');
   }
 })();

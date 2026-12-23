@@ -10,6 +10,12 @@
      re-render one card or the exercise list — never mid-typing.
    - Rest timer is timestamp based (S.active.restEnd) and runs app-wide,
      so it survives minimising, locking the phone and reloads.
+   - Two ways to log a live workout (S.settings.logMode): 'focus' (default,
+     one set in front, big steppers, the rest countdown takes the place of
+     the Done button) and 'list' (every exercise as a card with a set table).
+     Editing a saved workout and logging a past day always use the list.
+   - Where the owner trains (S.active.place: 'home' | absent = gym) decides
+     the suggestion, the weight steps and which exercises can be done (Kit).
    ===================================================================== */
 (() => {
   'use strict';
@@ -21,7 +27,6 @@
   const REST_OPTS = [0, 30, 45, 60, 90, 120, 150, 180, 240, 300];   /* labels via F.rest */
   const REST_PRESETS = [60, 90, 120, 180, 300];
   const TYPE_FIELDS = {wr: ['w', 'r'], bw: ['w', 'r'], t: ['t'], cd: ['d', 't']};
-  const RING_S = 2 * Math.PI * 18;   /* pill ring circumference */
   const RING_L = 2 * Math.PI * 100;  /* sheet ring circumference */
   const STALE_MS = 3 * 3600e3, EMPTY_STALE_MS = 12 * 3600e3;
   const PAUSE_GAP_MS = 3 * 3600e3, PAUSE_KEEP_MS = 5 * 60e3;   /* a >3 h gap between sets is a pause, not training */
@@ -31,8 +36,7 @@
   /* equipment → icon (same mapping as the exercise picker) */
   const EQ_ICON = {barbell: 'logo', ezbar: 'logo', trapbar: 'logo', smith: 'logo', dumbbell: 'dumbbell', kettlebell: 'kettlebell', machine: 'grid',
     cable: 'weight', bodyweight: 'body', band: 'repeat', cardio: 'pulse', other: 'dumbbell'};
-  const TONE = {chest: '--c1', back: '--c2', traps: '--c2', lowerback: '--c6', shoulders: '--c5', biceps: '--c3', triceps: '--c3', forearms: '--c3',
-    abs: '--c6', glutes: '--c4', quads: '--c4', hamstrings: '--c4', calves: '--c4', cardio: '--accent', fullbody: '--accent'};
+  const HOLD_DELAY = 420, HOLD_EVERY = 110, HOLD_FAST = 60;   /* hold a stepper to repeat */
 
   let mounted = false;
   let metaCache = new Map();          /* ex.key → computed history context */
@@ -48,6 +52,10 @@
   const A = () => (S ? S.active : null);
   const isLive = () => { const a = A(); return !!(a && !a.editingId && !a.past); };
   const typeOf = (ex) => Ex.type(ex.exId);
+  const placeOf = () => { const a = A(); return a && a.place === 'home' ? 'home' : 'gym'; };
+  /* focus mode is for a live workout; a saved workout or a past day is a table to correct, so it stays a list */
+  const modeNow = () => (isLive() && S.settings.logMode !== 'list' ? 'focus' : 'list');
+  const inFocus = () => mounted && modeNow() === 'focus';
   const fieldsFor = (type) => {
     const f = (TYPE_FIELDS[type] || TYPE_FIELDS.wr).slice();
     if(S.settings.showRPE && (type === 'wr' || type === 'bw')) f.push('rpe');
@@ -98,16 +106,35 @@
      ------------------------------------------------------------------ */
   function meta(ex){
     const a = A();
+    const place = placeOf();
     let m = metaCache.get(ex.key);
-    if(m && m.exId === ex.exId && m.rev === Store.rev && m.lo === ex.lo && m.hi === ex.hi) return m;
+    if(m && m.exId === ex.exId && m.rev === Store.rev && m.lo === ex.lo && m.hi === ex.hi && m.place === place) return m;
     const before = a.start, excl = a.editingId || null;
     const last = Calc.last(ex.exId, before, excl);
-    let sug = null;
-    if(!a.editingId){ try{ sug = Calc.suggest(ex.exId, ex.lo, ex.hi, before, excl); }catch(e){ logError(e, 'wk.suggest'); } }
-    m = {exId: ex.exId, rev: Store.rev, lo: ex.lo, hi: ex.hi, type: Ex.type(ex.exId), last, sug,
+    let sug = null, plateau = null, canDo = true;
+    if(!a.editingId){
+      try{ sug = Kit.suggest(ex.exId, ex.lo, ex.hi, place, before, excl); }catch(e){ logError(e, 'wk.suggest'); }
+      try{ plateau = Insights.plateau(ex.exId) || null; }catch(e){ plateau = null; }
+    }
+    try{ canDo = Kit.canDo(ex.exId, place); }catch(e){ canDo = true; }
+    m = {exId: ex.exId, rev: Store.rev, lo: ex.lo, hi: ex.hi, place, type: Ex.type(ex.exId), last, sug, plateau, canDo,
+      kit: kitList(ex.exId),
       bests: Calc.bests(ex.exId, before, excl), trend: last ? Calc.trend(ex.exId, before, excl) : null};
     metaCache.set(ex.key, m);
     return m;
+  }
+  /* the weights that exist for this exercise where the owner trains now (null = any weight) */
+  function kitList(exId){ try{ return Kit.weights(exId, placeOf()); }catch(e){ return null; } }
+  /* a prefilled weight is never one the kit does not have */
+  function fitW(ex, w){
+    if(!isNum(w) || !meta(ex).kit) return w;
+    try{ const v = Kit.fit(ex.exId, w, placeOf()); return isNum(v) ? v : w; }catch(e){ return w; }
+  }
+  /* the first exercise that can replace this one at home and is not in the workout yet */
+  function homeAlt(ex){
+    const a = A(); if(!a) return null;
+    const have = new Set(a.ex.map(e => e.exId));
+    try{ return Ex.similar(ex.exId).filter(x => Kit.canDo(x.id, 'home') && !have.has(x.id))[0] || null; }catch(e){ return null; }
   }
   /* the matching set from last time (warm-ups match warm-ups, working sets match working sets) */
   function prevFor(ex, idx){
@@ -118,20 +145,27 @@
     let n = 0; for(let i = 0; i < idx; i++) if((ex.sets[i].k === 'w') === warm) n++;
     return pool[n] || null;
   }
-  /* ghost (placeholder) values: explicit (set.g, e.g. an added set repeating the one before) merged over
-     suggestion → previous → earlier set today → routine start weight */
+  /* Prefill (shown as ghost text in the list, as the numbers in front in focus mode). Explicit values (set.g, e.g. an
+     added set repeating the one before, or a calculated warm-up) win; otherwise a working set starts from the set
+     just done today, then the suggestion for this place, then last time, then the routine's start weight.
+     At home a prefilled weight is always one of the weights that exist. */
   function ghostFor(ex, idx){
     const set = ex.sets[idx]; if(!set) return {};
-    const base = ghostChain(ex, idx, set);
-    if(!set.g) return base;
-    const out = Object.assign({}, base);
-    ['w', 'r', 't', 'd'].forEach(f => { if(isNum(set.g[f])) out[f] = set.g[f]; });
+    const out = Object.assign({}, ghostChain(ex, idx, set));
+    if(set.g) ['w', 'r', 't', 'd'].forEach(f => { if(isNum(set.g[f])) out[f] = set.g[f]; });
+    if(isNum(out.w)) out.w = fitW(ex, out.w);
     return out;
   }
   function ghostChain(ex, idx, set){
     const warm = set.k === 'w';
     const m = meta(ex);
-    if(!warm && set.k !== 'd' && m.sug) return {w: m.sug.w, r: m.sug.r, t: m.sug.t, d: m.sug.d};
+    if(!warm && set.k !== 'd'){
+      for(let i = idx - 1; i >= 0; i--){
+        const o = ex.sets[i];
+        if(o.done && (o.k === 'n' || o.k === 'f')) return {w: o.w, r: o.r, t: o.t, d: o.d};
+      }
+      if(m.sug) return {w: m.sug.w, r: m.sug.r, t: m.sug.t, d: m.sug.d};
+    }
     const p = prevFor(ex, idx);
     if(p) return {w: p.w, r: p.r, t: p.t, d: p.d};
     for(let i = idx - 1; i >= 0; i--){
@@ -314,17 +348,19 @@
   function headerHtml(){
     const a = A();
     const live = isLive();
+    const focus = modeNow() === 'focus';
     const sub = live
       ? `<span class="wk-dot"></span><span id="wk-clock" class="num">${F.clock(Workout.elapsed())}</span>`
       : `<span>${esc((a.editingId ? 'Editing · ' : 'Logging · ') + D.full(a.date))}</span>`;
+    const mode = live ? `<button class="icon-btn wk-mode" data-act="wk:mode" aria-label="${focus ? 'Show all exercises as a list' : 'Show one set at a time'}">${ic(focus ? 'list' : 'layers')}</button>` : '';
     return `<header class="hdr wk-hdr">
       <button class="icon-btn" data-act="wk:min" aria-label="Minimize workout">${ic('chev-d')}</button>
       <button class="wk-ttl" data-act="wk:rename" aria-label="Rename workout">
         <span class="hdr-title" id="wk-name">${esc(a.name)}</span>
         <span class="hdr-sub wk-sub">${sub}<span class="wk-sep">·</span><span id="wk-count" class="num"></span></span>
       </button>
-      ${live ? `<button class="icon-btn wk-timer-btn" data-act="wk:restSheet" aria-label="Rest timer">${ic('timer')}</button>` : ''}
-      <button class="btn ${sum(a.ex, e => e.sets.length) ? 'primary' : 'tinted'} sm wk-finish" data-act="wk:finish">${live ? 'Finish' : 'Save'}</button>
+      ${mode}
+      <button class="btn ${!focus && sum(a.ex, e => e.sets.length) ? 'primary' : 'tinted'} sm wk-finish" data-act="wk:finish">${live ? 'Finish' : 'Save'}</button>
       <div class="wk-progress" aria-hidden="true"><i id="wk-prog"></i></div>
     </header>`;
   }
@@ -334,37 +370,59 @@
     if(a.past) return `<div class="wk-banner">${ic('calendar')}<span>Logging a past workout for <b>${esc(D.long(a.date))}</b>. Check off the sets you did.</span></div>`;
     return '';
   }
+  /* the strip under the header: where the owner trains, and the rest timer */
+  function barHtml(){
+    const home = placeOf() === 'home';
+    const b = (v, l, on) => `<button class="${on ? 'on' : ''}" data-act="wk:place" data-v="${v}" aria-pressed="${on ? 'true' : 'false'}">${l}</button>`;
+    return `<div class="wk-bar">
+      <div class="wk-place" role="group" aria-label="Where you train">${b('gym', 'Gym', !home)}${b('home', 'Home', home)}</div>
+      <span class="grow"></span>
+      ${isLive() ? `<button class="wk-restbtn" data-act="wk:restSheet" aria-label="Rest timer">${ic('timer')}<span>Rest timer</span></button>` : ''}
+    </div>`;
+  }
   function listHtml(){
     const a = A();
     if(!a.ex.length) return emptyHtml();
     const groups = groupsOf(a.ex);
     return a.ex.map((ex, i) => cardHtml(ex, i, groups[i])).join('');
   }
-  function emptyArt(){
-    return `<svg viewBox="0 0 120 120" width="120" height="120" aria-hidden="true">
-      <circle cx="60" cy="60" r="56" fill="var(--accent-soft)"/>
-      <circle cx="60" cy="60" r="40" fill="var(--accent-soft)"/>
-      <g stroke="var(--accent-ink)" stroke-width="6" stroke-linecap="round" fill="none">
-        <path d="M44 42v36M76 42v36M34 50v20M86 50v20M44 60h32"/>
-      </g>
-      <circle cx="92" cy="30" r="10" fill="var(--accent)"/>
-      <path d="M92 25.5v9M87.5 30h9" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
-    </svg>`;
-  }
   function emptyHtml(){
     const tpls = Tpl.all().filter(t => t.ex && t.ex.length).sort((x, y) => (y.lastUsed || 0) - (x.lastUsed || 0)).slice(0, 4);
     return `<div class="wk-empty rise">
-      <div class="wk-empty-art">${emptyArt()}</div>
-      <h3>Let’s build this workout</h3>
-      <p>Add the exercises you’re doing today. Sets, rest and records are tracked as you go.</p>
+      <div class="wk-empty-ic">${ic('dumbbell')}</div>
+      <h3>Nothing in this workout yet</h3>
+      <p>Add the exercises you are doing today. Sets, rest and records are tracked as you go.</p>
       <button class="btn primary lg block" data-act="wk:addEx">${ic('plus')}Add exercises</button>
-      ${tpls.length ? `<div class="wk-empty-or"><span>or load a routine</span></div>
-      <div class="wk-tpls">${tpls.map(t => `<button class="wk-tpl" data-act="wk:loadTpl"${attrs({id: t.id})}>
+      ${tpls.length ? `<div class="wk-empty-or">or load a routine</div>
+      <div class="list wk-tpls">${tpls.map(t => `<button class="lrow" data-act="wk:loadTpl"${attrs({id: t.id})}>
         <span class="wk-tpl-dot" style="background:${Tpl.color(t)}"></span>
-        <span class="wk-tpl-main"><span class="wk-tpl-n">${esc(t.name)}</span><span class="wk-tpl-s">${esc(Tpl.summary(t))}</span></span>
-        ${ic('chev-r', 18, 'wk-tpl-chev')}</button>`).join('')}</div>` : ''}
+        <span class="lr-main"><span class="lr-title" style="display:block">${esc(t.name)}</span><span class="lr-sub" style="display:block">${esc(Tpl.summary(t))}</span></span>
+        <span class="lr-right">${ic('chev-r', 18, 'lr-chev')}</span></button>`).join('')}</div>` : ''}
     </div>`;
   }
+
+  /* ---- lines shared by both modes ---- */
+  /* "Not at home": the kit cannot do this exercise; one tap swaps it for the closest thing it can do */
+  function awayHtml(ex, m){
+    if(m.canDo) return '';
+    const k = esc(ex.key);
+    const alt = homeAlt(ex);
+    return `<div class="wk-away">${ic('info')}<span class="wk-away-t">Not at home</span>
+      <button class="wk-away-b" data-act="wk:homeSwap" data-key="${k}">${ic('swap')}<span>${alt ? 'Use ' + esc(alt.name) : 'Swap exercise'}</span></button></div>`;
+  }
+  /* one quiet line when the lift has stopped moving: what is going on and the set to aim for */
+  function plateauText(m){
+    const p = m.plateau;
+    if(!p || !p.msg) return '';
+    let t = String(p.msg);
+    const g = p.target;
+    if(g && (isNum(g.w) || isNum(g.r) || isNum(g.t))){ const v = F.set(g, m.type); if(v && v !== '—') t += ' · aim for ' + v; }
+    return t;
+  }
+  function sugIcon(sg){ return sg.kind === 'up' ? 'trend-up' : sg.kind === 'back' ? 'refresh' : sg.kind === 'deload' ? 'trend-down' : 'target'; }
+  function sugTone(sg){ return sg.kind === 'up' ? 'up' : (sg.kind === 'back' || sg.kind === 'deload') ? 'ease' : 'hold'; }
+
+  /* ---- list mode ---- */
   function cardHtml(ex, i, grp){
     const type = typeOf(ex), def = Ex.get(ex.exId), m = meta(ex);
     const total = ex.sets.length, done = ex.sets.filter(s => s.done).length;
@@ -380,7 +438,7 @@
       <div class="wk-card-hd">
         <button class="wk-name" data-act="wk:quick" data-key="${k}" aria-label="${esc(def.name)} — details">
           <span class="wk-name-t">${esc(def.name)}</span>
-          <span class="wk-name-s">${grp ? `<span class="tag wk-ss-tag">${ic('link')}Superset ${grp.L}</span>` : ''}<span class="tag">${esc(Ex.muscleName(def.m))}</span>${def.eq && def.eq !== 'other' ? `<span class="wk-eq">${esc(Ex.equipName(def.eq))}</span>` : ''}</span>
+          <span class="wk-name-s">${grp ? `<span class="tag wk-ss-tag">${ic('link')}Superset ${grp.L}</span>` : ''}<span class="wk-eq">${esc(Ex.muscleName(def.m))}${def.eq && def.eq !== 'other' ? ' · ' + esc(Ex.equipName(def.eq)) : ''}</span></span>
         </button>
         <span class="wk-donechk" aria-label="All sets done">${ic('check')}</span>
         <button class="icon-btn wk-more" data-act="wk:exMenu" data-key="${k}" aria-label="Exercise options">${ic('more')}</button>
@@ -414,36 +472,37 @@
     const rest = restSecFor(ex);
     const restChip = (!a.editingId && !a.past) ? `<button class="wk-restchip" data-act="wk:restMenu" data-key="${k}" aria-label="Rest timer for this exercise: ${esc(F.rest(rest))}">${ic('timer')}<span>${esc(F.rest(rest))}</span></button>` : '';
     lines.push(`<div class="wk-line wk-target">${ic('target')}<span class="grow">${esc(parts.join(' · '))}</span>${restChip}</div>`);
+    const away = awayHtml(ex, m);
+    if(away) lines.push(away);
     if(m.last){
       const ws = m.last.sets.filter(s => Calc.isWork(s));
-      lines.push(`<div class="wk-line wk-last">${ic('history')}<span class="grow">Last: <span class="num">${esc(compactSets(ws, type))}</span> <span class="faint">· ${esc(D.rel(m.last.date))}</span> ${trendHtml(m.trend)}</span></div>`);
+      lines.push(`<div class="wk-line wk-last">${ic('history')}<span class="grow">Last time <span class="num">${esc(compactSets(ws, type))}</span> <span class="faint">· ${esc(D.rel(m.last.date))}</span> ${trendHtml(m.trend)}</span></div>`);
     }
     if(m.sug){
       const sg = m.sug;
-      const cls = sg.kind === 'up' ? 'up' : (sg.kind === 'back' || sg.kind === 'deload') ? 'warn' : 'neutral';
-      const icon = sg.kind === 'up' ? 'trend-up' : sg.kind === 'back' ? 'refresh' : sg.kind === 'deload' ? 'trend-down' : 'target';
-      lines.push(`<div class="wk-sug ${cls}"><span class="wk-sug-i">${ic(icon)}</span><span class="wk-sug-b"><span class="wk-sug-t num">${esc(sugText(sg, type))}</span><span class="wk-sug-m">${esc(sg.msg || '')}</span></span></div>`);
+      lines.push(`<div class="wk-sug ${sugTone(sg)}"><span class="wk-sug-i">${ic(sugIcon(sg))}</span><span class="wk-sug-b"><span class="wk-sug-t num">${esc(sugText(sg, type))}</span><span class="wk-sug-m">${esc(sg.msg || '')}</span></span></div>`);
     } else if(!m.last){
-      lines.push(`<div class="wk-line wk-first">${ic('sparkle')}<span class="grow">${esc(Ex.firstTimeHint(ex.exId, ex.lo, ex.hi))}</span></div>`);
+      lines.push(`<div class="wk-line wk-first">${ic('info')}<span class="grow">${esc(Ex.firstTimeHint(ex.exId, ex.lo, ex.hi))}</span></div>`);
     }
+    const pl = plateauText(m);
+    if(pl) lines.push(`<div class="wk-line wk-plateau">${ic('trend-flat')}<span class="grow">${esc(pl)}</span></div>`);
     /* bodyweight moves, first time: the weight box is only for extra load (beginners type their bodyweight there) */
-    if(type === 'bw' && !m.last){
-      const def = Ex.get(ex.exId);
-      const txt = isAssisted(def) ? 'Log the machine’s help as a minus weight, e.g. −20. Less help over time is progress.'
-        : 'Weight is optional — only fill it in for extra load like a vest or belt.';
-      lines.push(`<div class="wk-line wk-bwhint">${ic('info')}<span class="grow">${esc(txt)}</span></div>`);
-    }
+    if(type === 'bw' && !m.last) lines.push(`<div class="wk-line wk-bwhint">${ic('info')}<span class="grow">${esc(bwHint(ex))}</span></div>`);
     if(ex.note) lines.push(`<button class="wk-line wk-note" data-act="wk:note" data-key="${k}">${ic('note')}<span class="grow">${esc(ex.note)}</span></button>`);
     return `<div class="wk-meta">${lines.join('')}</div>`;
   }
+  function bwHint(ex){
+    return isAssisted(Ex.get(ex.exId)) ? 'Log the machine’s help as a minus weight, e.g. −20. Less help over time is progress.'
+      : 'Weight is optional. Fill it in only for extra load like a vest or belt.';
+  }
   function thHtml(ex, type, fields){
     const def = Ex.get(ex.exId);
-    const unit = U.label().toUpperCase();
+    const unit = U.label();
     let wl = unit, hint = '';
     if(type === 'wr') hint = def.eq === 'band' ? '' : (LOAD_SHORT[def.eq] || '');
     else if(type === 'bw'){ const as = isAssisted(def); wl = (as ? 'Assist ' : 'Added ') + unit; hint = as ? 'as − number' : 'optional'; }
-    const lbl = {w: wl, r: 'Reps', t: 'Time', d: U.distLabel().toUpperCase(), rpe: 'RPE'};
-    return `<div class="wk-th" aria-hidden="true"><span>Set</span><span class="wk-th-prev">${fields.includes('rpe') ? 'Prev' : 'Previous'}</span>${fields.map(f => `<span class="wk-th-f">${esc(lbl[f])}${f === 'w' && hint ? `<small>${esc(hint).replace(/\//g, '/<wbr>')}</small>` : ''}</span>`).join('')}<span class="wk-th-ck">${ic('check')}</span></div>`;
+    const lbl = {w: wl, r: 'Reps', t: 'Time', d: U.distLabel(), rpe: 'RPE'};
+    return `<div class="wk-th" aria-hidden="true"><span>Set</span><span class="wk-th-prev">Last time</span>${fields.map(f => `<span class="wk-th-f">${esc(lbl[f])}${f === 'w' && hint ? `<small>${esc(hint).replace(/\//g, '/<wbr>')}</small>` : ''}</span>`).join('')}<span class="wk-th-ck">${ic('check')}</span></div>`;
   }
   function rowHtml(ex, idx, type, fields){
     const s = ex.sets[idx];
@@ -452,50 +511,222 @@
     const pr = s.done && prKinds(ex, s).length > 0;
     if(s.done) prState.set(s.id, pr);
     const label = badgeLabel(ex, idx);
-    const inputs = fields.map(f => {
-      const mode = (f === 'r') ? 'numeric' : 'decimal';
-      const aria = {w: type === 'bw' ? 'Added weight (optional)' : 'Weight', r: 'Reps', t: 'Time', d: 'Distance', rpe: 'RPE'}[f] + ', ' + setLabelLong(ex, idx);
-      return `<div class="wk-cell"><input class="wk-in${f === 'w' && type === 'bw' ? ' opt' : ''}" type="text" inputmode="${mode}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" data-f="${f}" data-key="${k}" data-sid="${sid}" data-input="wk:in" data-enter="wk:enter" data-change="wk:fmt" value="${esc(fieldDisp(f, s[f], type))}" placeholder="${esc(ghostDisp(f, gh, type))}" aria-label="${esc(aria)}"></div>`;
-    }).join('');
+    const inputs = fields.map(f => `<div class="wk-cell">${inputHtml(ex, idx, f, type, gh, '')}</div>`).join('');
     return `<div class="wk-row k-${s.k}${s.done ? ' done' : ''}${pr ? ' pr' : ''}" id="wk-r-${sid}">
       <button class="wk-badge" data-act="wk:setMenu" data-key="${k}" data-sid="${sid}" aria-label="${esc(setLabelLong(ex, idx))} options"><span class="wk-bdg k-${s.k}">${label}</span></button>
-      <button class="wk-prev" data-act="wk:copyPrev" data-key="${k}" data-sid="${sid}" aria-label="Previous: ${esc(prevText(prev, type))}"${prev ? '' : ' tabindex="-1"'}>${prevCellHtml(prev, s, type, pr, false)}</button>
+      <button class="wk-prev" data-act="wk:copyPrev" data-key="${k}" data-sid="${sid}" aria-label="Last time: ${esc(prevText(prev, type))}"${prev ? '' : ' tabindex="-1"'}>${prevCellHtml(prev, s, type, pr, false)}</button>
       ${inputs}
       <button class="wk-check" data-act="wk:check" data-key="${k}" data-sid="${sid}" aria-pressed="${s.done ? 'true' : 'false'}" aria-label="Complete ${esc(setLabelLong(ex, idx))}">${ic('check')}</button>
     </div>`;
+  }
+  /* one set field as an <input> (the same element and the same actions in the list rows and in focus mode) */
+  function inputHtml(ex, idx, f, type, gh, cls){
+    const s = ex.sets[idx];
+    const mode = (f === 'r') ? 'numeric' : 'decimal';
+    const aria = {w: type === 'bw' ? 'Added weight (optional)' : 'Weight', r: 'Reps', t: 'Time', d: 'Distance', rpe: 'RPE'}[f] + ', ' + setLabelLong(ex, idx);
+    return `<input class="wk-in${f === 'w' && type === 'bw' ? ' opt' : ''}${cls ? ' ' + cls : ''}" type="text" inputmode="${mode}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" data-f="${f}" data-key="${esc(ex.key)}" data-sid="${esc(s.id)}" data-input="wk:in" data-enter="wk:enter" data-change="wk:fmt" value="${esc(fieldDisp(f, s[f], type))}" placeholder="${esc(ghostDisp(f, gh, type))}" aria-label="${esc(aria)}">`;
   }
   function prevCellHtml(prev, s, type, pr, stamp){
     const v = prevParts(prev, type).map(x => `<span>${esc(x)}</span>`).join('');
     if(!s.done) return `<span class="wk-prev-v">${v}</span>`;
     return `<span class="wk-prev-v sm">${v}</span>${pr ? UI.prBadge('PR', stamp) : deltaChip(prev, s, type)}`;
   }
+  function notesHtml(){
+    const a = A();
+    return `<div class="wk-notes">
+        <label class="wk-notes-l" for="wk-notes">Workout notes</label>
+        <textarea class="input wk-notes-t" id="wk-notes" rows="2" data-input="wk:notes" placeholder="How did it feel? Anything to remember next time?">${esc(a.notes || '')}</textarea>
+      </div>`;
+  }
+  function discardHtml(){
+    return `<button class="wk-discard" data-act="wk:discard">${ic('trash')}${A().editingId ? 'Discard changes' : 'Discard workout'}</button>`;
+  }
   function footHtml(){
     const a = A();
     return `<div class="wk-foot">
       <button class="btn tinted block lg wk-addex${a.ex.length ? '' : ' hidden'}" id="wk-addex" data-act="wk:addEx">${ic('plus')}Add exercises</button>
-      <div class="wk-notes">
-        <label class="wk-notes-l" for="wk-notes">${ic('note')}Workout notes</label>
-        <textarea class="input wk-notes-t" id="wk-notes" rows="2" data-input="wk:notes" placeholder="How did it feel? Anything to remember next time?">${esc(a.notes || '')}</textarea>
-      </div>
-      <button class="wk-discard" data-act="wk:discard">${ic('trash')}${a.editingId ? 'Discard changes' : 'Discard workout'}</button>
+      ${notesHtml()}
+      ${discardHtml()}
     </div><div class="wk-spacer"></div>`;
+  }
+
+  /* ---- focus mode: one exercise at a time, one set in front ---- */
+  /* the cursor lives in the draft (a.fx = exercise key, a.fs = set id) so a reload comes back to the same set */
+  function fState(){
+    const a = A(); if(!a || !a.ex.length) return null;
+    let ex = a.fx ? findEx(a.fx) : null;
+    if(!ex){ const nx = firstUnchecked(); ex = nx ? nx.ex : a.ex[0]; }
+    let set = a.fs ? findSet(ex, a.fs) : null;
+    if(!set) set = ex.sets.find(s => !s.done) || ex.sets[ex.sets.length - 1] || null;
+    a.fx = ex.key; a.fs = set ? set.id : null;
+    return {ex, set, i: a.ex.indexOf(ex), idx: set ? ex.sets.indexOf(set) : -1};
+  }
+  function fGo(ex, set){
+    const a = A(); if(!a || !ex) return;
+    if(set === undefined) set = ex.sets.find(s => !s.done) || ex.sets[ex.sets.length - 1] || null;
+    a.fx = ex.key; a.fs = set ? set.id : null;
+    Store.saveActiveSoon();
+    renderFocus();
+  }
+  function setLabelOf(ex, idx){
+    const s = ex.sets[idx];
+    if(s.k !== 'n') return setLabelLong(ex, idx);
+    return setLabelLong(ex, idx) + ' of ' + ex.sets.filter(x => x.k === 'n').length;
+  }
+  function focusHtml(){
+    const a = A();
+    const st = fState();
+    if(!st) return emptyHtml();
+    const {ex, set, i, idx} = st;
+    const type = typeOf(ex), def = Ex.get(ex.exId), m = meta(ex);
+    const k = esc(ex.key);
+    const grp = groupsOf(a.ex)[i];
+    const eyebrow = 'Exercise ' + (i + 1) + ' of ' + a.ex.length;
+    const info = [];
+    const away = awayHtml(ex, m);
+    if(away) info.push(away);
+    const rows = [];
+    if(m.last){
+      const p = (set && prevFor(ex, idx)) || Calc.best(m.last.sets.filter(s => Calc.isWork(s)), type);
+      rows.push(`<button class="wk-f-row" data-act="wk:copyPrev" data-key="${k}" data-sid="${set ? esc(set.id) : ''}" aria-label="Last time: ${esc(F.set(p, type))}. Tap to use these values.">
+        <span class="wk-f-row-l">Last time</span><span class="wk-f-row-v num">${esc(F.set(p, type))}</span><span class="wk-f-row-r">${esc(D.rel(m.last.date))}</span></button>`);
+    }
+    if(m.sug){
+      const sg = m.sug;
+      rows.push(`<div class="wk-f-row wk-f-sug ${sugTone(sg)}"><span class="wk-f-row-l">${ic(sugIcon(sg))}Try</span><span class="wk-f-row-v num">${esc(sugText(sg, type).replace(/^(Try|Match) /, ''))}</span><span class="wk-f-row-m">${esc(sg.msg || '')}</span></div>`);
+    } else if(!m.last){
+      rows.push(`<div class="wk-f-row wk-f-first"><span class="wk-f-row-m">${esc(Ex.firstTimeHint(ex.exId, ex.lo, ex.hi))}</span></div>`);
+    }
+    if(rows.length) info.push(`<div class="wk-f-card">${rows.join('')}</div>`);
+    const pl = plateauText(m);
+    if(pl) info.push(`<div class="wk-line wk-plateau">${ic('trend-flat')}<span class="grow">${esc(pl)}</span></div>`);
+    if(ex.note) info.push(`<button class="wk-line wk-note" data-act="wk:note" data-key="${k}">${ic('note')}<span class="grow">${esc(ex.note)}</span></button>`);
+    return `<div class="wk-f-top" id="wk-f-top">
+        <div class="wk-f-nav">
+          <button class="icon-btn wk-f-arrow" data-act="wk:fStep" data-dir="-1" aria-label="Previous exercise"${i > 0 ? '' : ' disabled'}>${ic('chev-l')}</button>
+          <button class="wk-f-name" data-act="wk:quick" data-key="${k}" aria-label="${esc(def.name)} — details">
+            <span class="wk-f-eyebrow">${esc(eyebrow)}${grp ? ' · superset ' + grp.L : ''}</span>
+            <span class="wk-f-title">${esc(def.name)}</span>
+          </button>
+          <button class="icon-btn wk-f-arrow" data-act="wk:fStep" data-dir="1" aria-label="Next exercise"${i < a.ex.length - 1 ? '' : ' disabled'}>${ic('chev-r')}</button>
+        </div>
+        <div class="wk-f-info">${info.join('')}</div>
+      </div>
+      <div class="wk-f-strip">${stripHtml(ex, set)}</div>
+      <div class="wk-f-entry" id="wk-f-entry">${entryHtml(ex, set, type)}</div>
+      <div class="wk-f-dock" id="wk-f-dock">
+        <div class="wk-f-act" id="wk-f-act"></div>
+        <div class="wk-f-foot">
+          <button class="wk-f-all" data-act="wk:all">${ic('list')}<span>All exercises</span></button>
+          <button class="icon-btn wk-f-more" data-act="wk:exMenu" data-key="${k}" aria-label="Exercise options">${ic('more')}</button>
+        </div>
+      </div>`;
+  }
+  /* "Set 2 of 4" (opens the set menu), one dot per set, add a set */
+  function stripHtml(ex, set){
+    const k = esc(ex.key);
+    if(!ex.sets.length) return `<span class="wk-f-setl plain">No sets yet</span><span class="grow"></span><button class="wk-f-add" data-act="wk:addSet" data-key="${k}" aria-label="Add set">${ic('plus')}</button>`;
+    const idx = ex.sets.indexOf(set);
+    const dots = ex.sets.map((s, j) => {
+      const pr = s.done && prKinds(ex, s).length > 0;
+      if(s.done) prState.set(s.id, pr);
+      return `<button class="wk-f-dot k-${s.k}${s.done ? ' done' : ''}${pr ? ' pr' : ''}${s === set ? ' on' : ''}" data-act="wk:fSet" data-key="${k}" data-sid="${esc(s.id)}" aria-label="${esc(setLabelLong(ex, j))}${s.done ? ', done' : ''}"${s === set ? ' aria-current="true"' : ''}><i></i></button>`;
+    }).join('');
+    return `<button class="wk-f-setl" data-act="wk:setMenu" data-key="${k}" data-sid="${esc(set.id)}" aria-label="${esc(setLabelOf(ex, idx))} options">${esc(setLabelOf(ex, idx))}${ic('chev-d', 14)}</button>
+      <div class="wk-f-dots">${dots}</div>
+      <button class="wk-f-add" data-act="wk:addSet" data-key="${k}" aria-label="Add set">${ic('plus')}</button>`;
+  }
+  const STEP_ARIA = {w: ['Less weight', 'More weight'], r: ['One rep less', 'One rep more'], t: ['Less time', 'More time'], d: ['Less distance', 'More distance'], rpe: ['Lower RPE', 'Higher RPE']};
+  function entryHtml(ex, set, type){
+    if(!set) return '';
+    const idx = ex.sets.indexOf(set), gh = ghostFor(ex, idx), def = Ex.get(ex.exId), m = meta(ex);
+    const k = esc(ex.key), sid = esc(set.id);
+    return fieldsFor(type).map(f => {
+      const small = f === 'rpe' || (f === 'w' && type === 'bw');
+      let unit = '', cap = '';
+      if(f === 'w'){
+        unit = U.label();
+        if(type === 'bw') cap = isAssisted(def) ? 'Assistance, as a minus number' : 'Added weight, optional';
+        else {
+          cap = def.eq === 'band' ? 'Weight' : (LOAD_SHORT[def.eq] || 'Weight');
+          cap = cap.charAt(0).toUpperCase() + cap.slice(1);
+          if(m.kit) cap += ' · ' + m.kit.map(x => U.num(x)).join(', ') + ' ' + U.label() + ' at home';
+        }
+      } else if(f === 'r'){
+        cap = 'Reps' + (isNum(ex.lo) ? ' · aim for ' + (isNum(ex.hi) && ex.hi !== ex.lo ? ex.lo + '–' + ex.hi : ex.lo) : '');
+      } else if(f === 't') cap = type === 'cd' ? 'Time, min:sec' : 'Hold, min:sec';
+      else if(f === 'd'){ unit = U.distLabel(); cap = 'Distance'; }
+      else cap = 'RPE, 1–10';
+      const plates = f === 'w' && type === 'wr' && PLATE_EQ.includes(def.eq);
+      return `<div class="wk-st${small ? ' small' : ''}" data-f="${f}">
+        <button class="wk-st-b" data-step="-1" data-f="${f}" data-key="${k}" data-sid="${sid}" aria-label="${STEP_ARIA[f][0]}">${ic('minus')}</button>
+        <div class="wk-st-mid">
+          <label class="wk-st-val">${inputHtml(ex, idx, f, type, gh, 'wk-f-in')}${unit ? `<span class="wk-st-u">${esc(unit)}</span>` : ''}</label>
+          <span class="wk-st-cap">${esc(cap)}${plates ? `<button class="wk-st-pl" data-act="wk:plates" data-key="${k}" data-sid="${sid}">${ic('plate')}Plates</button>` : ''}</span>
+        </div>
+        <button class="wk-st-b" data-step="1" data-f="${f}" data-key="${k}" data-sid="${sid}" aria-label="${STEP_ARIA[f][1]}">${ic('plus')}</button>
+      </div>`;
+    }).join('');
+  }
+  /* What sits in the Done button's place: the button, the rest countdown, or what to do with a set already logged.
+     Returns [stateKey, html]; the element is only rebuilt when the key changes (the countdown is patched). */
+  function actState(){
+    const a = A(), st = fState();
+    if(!a || !st) return ['none', ''];
+    const {ex, set} = st;
+    const rs = Rest.state;
+    if(rs && !rs.over) return ['rest:' + (a.restKey || ''), restBlockHtml()];
+    const k = esc(ex.key);
+    if(!set) return ['nosets:' + ex.key, `<button class="btn tinted lg block" data-act="wk:addSet" data-key="${k}">${ic('plus')}Add set</button>`];
+    const sid = esc(set.id);
+    const over = rs && rs.over ? `<div class="wk-f-over" id="wk-f-over"></div>` : '';
+    if(!set.done) return ['todo:' + set.id + (over ? ':o' : ''), `${over}<button class="wk-f-done" data-act="wk:fDone" data-key="${k}" data-sid="${sid}">${ic('check')}<span>Done</span></button>`];
+    const nx = firstUnchecked();
+    const type = typeOf(ex), idx = ex.sets.indexOf(set);
+    const logged = `<div class="wk-f-logged">${ic('check')}<span class="grow num">${esc(setLabelLong(ex, idx))} logged · ${esc(F.set(set, type))}</span>${prState.get(set.id) ? UI.prBadge('PR') : ''}<button class="wk-f-undo" data-act="wk:fUndo" data-key="${k}" data-sid="${sid}">Undo</button></div>`;
+    if(nx) return ['logged:' + set.id + ':' + nx.set.id, `${logged}<button class="btn tinted lg block" data-act="wk:fResume">${ic('arrow-r')}<span class="ellipsis">${esc(nx.ex === ex ? 'Go to ' + setLabelLong(nx.ex, nx.ex.sets.indexOf(nx.set)).toLowerCase() : 'Next: ' + Ex.name(nx.ex.exId))}</span></button>`];
+    return ['alldone:' + set.id, `${logged}<button class="wk-f-done" data-act="wk:finish">${ic('check')}<span>Finish workout</span></button>`];
+  }
+  function restBlockHtml(){
+    const a = A();
+    /* what was just logged, with a way back if Done was a slip of the thumb */
+    let logged = '';
+    for(const e of a.ex){
+      const d = e.sets.find(x => x.id === a.restKey);
+      if(!d || !d.done) continue;
+      logged = `${ic('check')}<span class="grow num">${esc(setLabelLong(e, e.sets.indexOf(d)))} logged · ${esc(F.set(d, typeOf(e)))}</span>${prState.get(d.id) ? UI.prBadge('PR') : ''}<button class="wk-f-undo" data-act="wk:fUndo" data-key="${esc(e.key)}" data-sid="${esc(d.id)}">Undo</button>`;
+      break;
+    }
+    return `<div class="wk-f-rest" role="timer">
+      ${logged ? `<div class="wk-f-logged">${logged}</div>` : ''}
+      <div class="wk-f-rest-m">
+        <span class="wk-f-rest-t num" id="wk-f-rest-t">0:00</span>
+        <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="-15" aria-label="15 seconds less">−15 s</button>
+        <button class="wk-f-rest-b num" data-act="wk:restAdj" data-v="15" aria-label="15 seconds more">+15 s</button>
+        <button class="wk-f-rest-b skip" data-act="wk:restSkip">Skip</button>
+      </div>
+      <div class="wk-f-rest-bar" aria-hidden="true"><i id="wk-f-rest-i"></i></div>
+      <div class="wk-f-rest-n" id="wk-f-rest-n"></div>
+    </div>`;
   }
   function render(){
     const a = A();
     if(!a){
       return UI.hdr({title: 'Workout', back: true}) + UI.empty({icon: 'dumbbell', title: 'No workout in progress',
-        text: 'Start a routine from Train, or jump in with an empty workout and add exercises as you go.',
+        text: 'Start a routine from Train, or begin an empty workout and add exercises as you go.',
         cta: {label: 'Start empty workout', act: 'wk:startEmpty', icon: 'play'}});
     }
     normalizeActive();
-    return headerHtml() + `<div class="wk-wrap">${bannerHtml()}<div id="wk-list">${listHtml()}</div>${footHtml()}</div>`;
+    if(modeNow() === 'focus') return headerHtml() + `<div class="wk-wrap wk-m-focus">${barHtml()}<div class="wk-f" id="wk-focus">${focusHtml()}</div></div>`;
+    return headerHtml() + `<div class="wk-wrap wk-m-list">${bannerHtml()}${barHtml()}<div id="wk-list">${listHtml()}</div>${footHtml()}</div>`;
   }
 
   /* ------------------------------------------------------------------
      patching (no full re-render)
      ------------------------------------------------------------------ */
   function rowEl(sid){ return document.getElementById('wk-r-' + sid); }
-  function inputFor(sid, f){ const r = rowEl(sid); return r ? r.querySelector(`.wk-in[data-f="${f}"]`) : null; }
+  /* the <input> of one field of one set, in whichever mode is on screen */
+  function inputFor(sid, f){ return document.querySelector(`#view .wk-in[data-sid="${sid}"][data-f="${f}"]`); }
   function patchRow(ex, set, o){
     o = o || {};
     const row = rowEl(set.id); if(!row) return;
@@ -515,13 +746,14 @@
     const ck = row.querySelector('.wk-check');
     if(ck) ck.setAttribute('aria-pressed', set.done ? 'true' : 'false');
   }
-  /* placeholders of every row in the card (ghosts depend on earlier sets) */
+  /* placeholders of every field of the exercise on screen (a prefill depends on the sets before it) */
   function refreshGhosts(ex){
     const type = typeOf(ex);
-    ex.sets.forEach((s, idx) => {
-      const row = rowEl(s.id); if(!row) return;
-      const gh = ghostFor(ex, idx);
-      row.querySelectorAll('.wk-in').forEach(inp => { const ph = ghostDisp(inp.dataset.f, gh, type); if(inp.placeholder !== ph) inp.placeholder = ph; });
+    document.querySelectorAll('#view .wk-in').forEach(inp => {
+      if(inp.dataset.key !== ex.key) return;
+      const idx = ex.sets.findIndex(s => s.id === inp.dataset.sid); if(idx < 0) return;
+      const ph = ghostDisp(inp.dataset.f, ghostFor(ex, idx), type);
+      if(inp.placeholder !== ph){ inp.placeholder = ph; if(inp.classList.contains('wk-f-in')) sizeInput(inp); }
     });
   }
   function patchProgress(){
@@ -531,9 +763,10 @@
     const bar = document.getElementById('wk-prog');
     if(bar) bar.style.width = (total ? done / total * 100 : 0).toFixed(1) + '%';
     setText(document.getElementById('wk-count'), total ? done + '/' + total + ' sets' : 'No sets yet');
-    /* an empty workout has one main action (Add exercises) — Finish steps back until there is something to finish */
+    /* one main action per screen: in the list it is Finish (once there is something to finish), in focus mode it is Done */
     const fin = document.querySelector('.wk-hdr .wk-finish');
-    if(fin){ fin.classList.toggle('primary', total > 0); fin.classList.toggle('tinted', !total); }
+    const main = total > 0 && modeNow() !== 'focus';
+    if(fin){ fin.classList.toggle('primary', main); fin.classList.toggle('tinted', !main); }
   }
   function patchCardState(ex, justChecked){
     const card = document.getElementById('wk-c-' + ex.key); if(!card) return;
@@ -557,6 +790,7 @@
     }
   }
   function rerenderCard(ex){
+    if(inFocus()){ renderFocus(); return; }
     const card = document.getElementById('wk-c-' + ex.key);
     const a = A();
     if(!card || !a){ renderList(); return; }
@@ -569,12 +803,91 @@
   }
   function dropStaleFocus(){ if(focusInp && !focusInp.isConnected){ focusInp = null; hideKb(); } }
   function renderList(){
+    if(inFocus()){ renderFocus(); return; }
     const a = A(); const host = document.getElementById('wk-list');
     if(!a || !host) return;
     host.innerHTML = listHtml();
     const add = document.getElementById('wk-addex'); if(add) add.classList.toggle('hidden', !a.ex.length);
     patchProgress();
     dropStaleFocus();
+  }
+
+  /* ---- focus mode ---- */
+  let actKey = null, actAt = 0;
+  function renderFocus(anim){
+    const host = document.getElementById('wk-focus');
+    if(!host || !A()) return;
+    host.innerHTML = focusHtml();
+    actKey = null;
+    paintAct();
+    sizeInputs();
+    patchSteppers();
+    patchProgress();
+    dropStaleFocus();
+    if(anim){
+      host.classList.remove('wk-f-from-l', 'wk-f-from-r'); void host.offsetWidth;
+      host.classList.add(anim > 0 ? 'wk-f-from-r' : 'wk-f-from-l');
+    }
+  }
+  /* the strip of dots and the action area, without touching the fields (safe while typing) */
+  function renderFocusChrome(){
+    const st = fState(); if(!st) return;
+    const strip = document.querySelector('#wk-focus .wk-f-strip');
+    if(strip) strip.innerHTML = stripHtml(st.ex, st.set);
+    actKey = null;
+    paintAct();
+  }
+  function paintAct(){
+    const host = document.getElementById('wk-f-act'); if(!host) return;
+    const a = A(); if(!a) return;
+    const [key, html] = actState();
+    if(key !== actKey){
+      host.innerHTML = html;
+      /* the button under the thumb has just changed: a tap that was already on its way must not land on the new one */
+      if(actKey !== null) actAt = performance.now();
+      actKey = key;
+      dockHeight();
+    }
+    const rs = Rest.state;
+    if(!rs) return;
+    if(rs.over){ setText(document.getElementById('wk-f-over'), 'Rest over · +' + F.clock(rs.overSec)); return; }
+    setText(document.getElementById('wk-f-rest-t'), F.clock(rs.sec));
+    const bar = document.getElementById('wk-f-rest-i');
+    if(bar) bar.style.width = (clamp(rs.left / rs.total, 0, 1) * 100).toFixed(1) + '%';
+    setText(document.getElementById('wk-f-rest-n'), nextUpLabel());
+  }
+  const tapTooSoon = () => inFocus() && performance.now() - actAt < 350;
+  /* toasts sit above the docked action area */
+  function dockHeight(){
+    const dock = document.getElementById('wk-f-dock');
+    if(dock) document.body.style.setProperty('--wk-dock-h', dock.offsetHeight + 'px');
+  }
+  /* a big number is exactly as wide as its digits, so the unit sits right next to it */
+  function sizeInput(inp){
+    const txt = inp.value || inp.placeholder || '';
+    let w = 0.2;
+    for(const ch of txt) w += /[0-9]/.test(ch) ? 1 : (ch === '–' || ch === '−' || ch === '-') ? 0.75 : 0.45;
+    inp.style.width = Math.max(1.3, w).toFixed(2) + 'ch';
+  }
+  function sizeInputs(){ document.querySelectorAll('#wk-focus .wk-f-in').forEach(sizeInput); }
+  /* dim a weight stepper that has nowhere to go (the lightest or heaviest weight that exists) */
+  function patchSteppers(){
+    document.querySelectorAll('#wk-focus .wk-st-b').forEach(b => {
+      const ex = findEx(b.dataset.key), set = findSet(ex, b.dataset.sid);
+      if(!ex || !set) return;
+      const f = b.dataset.f, cur = curVal(ex, set, f), v = stepValue(ex, set, f, +b.dataset.step);
+      const end = isNum(cur) && isNum(v) && Math.abs(v - cur) < 1e-9;
+      b.classList.toggle('end', end);
+      b.setAttribute('aria-disabled', end ? 'true' : 'false');
+    });
+  }
+  /* after a value of the set in front changed (typed or stepped): everything around the fields, never the fields */
+  function patchFocusValue(ex, set){
+    if(!inFocus()) return;
+    const a = A(); if(!a || a.fx !== ex.key) return;
+    sizeInputs();
+    patchSteppers();
+    if(set.done) renderFocusChrome(); else paintAct();
   }
   function scrollToEl(el, smooth){
     if(!el) return;
@@ -584,7 +897,7 @@
   function pop(el){ if(!el) return; el.classList.remove('wk-pop'); void el.offsetWidth; el.classList.add('wk-pop'); }
   function shake(set, f, focus){
     const inp = inputFor(set.id, f); if(!inp) return;
-    const cell = inp.parentElement;
+    const cell = inp.closest('.wk-st') || inp.parentElement;
     cell.classList.remove('wk-shake'); void cell.offsetWidth; cell.classList.add('wk-shake');
     setTimeout(() => cell.classList.remove('wk-shake'), 600);
     if(focus) inp.focus();
@@ -628,6 +941,7 @@
     if(f === 'w' && !set.done) cascadeWeight(ex, set, v);
     if(set.done) patchRow(ex, set, {values: !!o.fromStep, force: !!o.fromStep});
     refreshGhosts(ex);
+    patchFocusValue(ex, set);
     save();
   }
   function onInput(el){
@@ -651,9 +965,20 @@
     set.edited = true;
     if(isNum(set.w)) cascadeWeight(ex, set, set.w);
     patchRow(ex, set, {force: true});
+    patchFocusInputs(ex, set);
     refreshGhosts(ex);
+    patchFocusValue(ex, set);
     save();
     haptic(8);
+  }
+  /* write the set's values into the big fields (after a step or a copy; never while one of them is being typed in) */
+  function patchFocusInputs(ex, set){
+    const type = typeOf(ex);
+    document.querySelectorAll('#wk-focus .wk-f-in').forEach(inp => {
+      if(inp.dataset.sid !== set.id) return;
+      const v = fieldDisp(inp.dataset.f, set[inp.dataset.f], type);
+      if(inp.value !== v) inp.value = v;
+    });
   }
 
   /* check / uncheck a set. Returns true when the set ends up done. */
@@ -671,6 +996,7 @@
       afterSetChange(ex, false);
       save();
       haptic(8);
+      if(inFocus()){ a.fx = ex.key; a.fs = set.id; renderFocus(); }
       return false;
     }
     const idx = ex.sets.indexOf(set), type = typeOf(ex), gh = ghostFor(ex, idx);
@@ -703,6 +1029,13 @@
     afterSetChange(ex, true);
     save();
     if(o.rest !== false) maybeRest(ex, set);
+    /* focus mode: the next set to do comes to the front (supersets alternate; after the last set, the next exercise) */
+    if(inFocus()){
+      const nx = nextTarget(ex, set);
+      const moved = nx && nx.ex !== ex ? 1 : 0;
+      if(nx){ a.fx = nx.ex.key; a.fs = nx.set.id; } else { a.fx = ex.key; a.fs = set.id; }
+      renderFocus(moved);
+    }
     return true;
   }
   /* Typed values that are almost certainly typos: weight > 400 kg, > 2.5× (and 20 kg over) the best so far,
@@ -819,6 +1152,7 @@
     const fi = fields.indexOf(inp.dataset.f);
     if(fi >= 0 && fi < fields.length - 1){ focusField(set.id, fields[fi + 1]); return; }
     if(!set.done && !toggleCheck(ex.key, set.id, {focus: true})) return;
+    if(inFocus()){ blurActive(); return; }   /* the set is logged and the next one is in front: put the keyboard away */
     const nx = nextTarget(ex, set);
     if(nx && !nx.set.done){ if(focusField(nx.set.id, fieldsFor(typeOf(nx.ex))[0])) return; }
     inp.blur();
@@ -827,31 +1161,67 @@
   /* ------------------------------------------------------------------
      keypad accessory bar (docked above the on-screen keyboard)
      ------------------------------------------------------------------ */
-  function stepInfo(ex, set, f){
-    const type = typeOf(ex);
+  /* the value a field holds now: what was typed, else its prefill */
+  function curVal(ex, set, f){
+    if(isNum(set[f])) return set[f];
+    const g = ghostFor(ex, ex.sets.indexOf(set))[f];
+    return isNum(g) ? g : null;
+  }
+  /* One step up or down. Weight follows the kit (Kit.step): at home the next dumbbell that exists, at the gym the
+     usual increment. Reps step by 1, holds by 5 s, cardio time by a minute, distance by 0.1. */
+  function stepValue(ex, set, f, dir){
+    const type = typeOf(ex), cur = curVal(ex, set, f);
+    dir = dir < 0 ? -1 : 1;
     if(f === 'w'){
-      const idx = ex.sets.indexOf(set);
-      const cur = isNum(set.w) ? set.w : ghostFor(ex, idx).w;
-      const inc = Ex.inc(ex.exId, isNum(cur) ? cur : null) || (U.isLb() ? 5 * LB : 2.5);
-      const step = round2(U.isLb() ? inc / LB : inc);
-      return {step, label: F.n(step, 2)};
+      const kit = meta(ex).kit;
+      let v;
+      if(type === 'bw' && !kit){
+        /* added load can go below zero (an assisted move is logged as a minus weight); Kit.step stops at 0 */
+        const inc = Ex.inc(ex.exId, Math.abs(cur || 0)) || (U.isLb() ? 5 * LB : 2.5);
+        v = round2((cur || 0) + dir * inc);
+      } else v = Kit.step(ex.exId, cur == null ? 0 : cur, dir, placeOf());
+      /* lb: keep the number as displayed tidy (132.3, never 132.28); a weight from the kit list stays exact */
+      if(!kit && U.isLb() && isNum(v)) v = U.toKg(Math.round(U.toDisp(v) * 10) / 10);
+      return v;
     }
-    if(f === 'r') return {step: 1, label: '1'};
-    if(f === 't') return type === 'cd' ? {step: 60, label: '1:00'} : {step: 5, label: '5s'};
-    if(f === 'd') return {step: 0.1, label: '0.1'};
-    return {step: 0.5, label: '0.5'};
+    if(f === 'r') return Math.max(0, (cur == null ? 0 : cur) + dir);
+    if(f === 't') return Math.max(0, (cur == null ? 0 : cur) + dir * (type === 'cd' ? 60 : 5));
+    if(f === 'd'){ const d = cur == null ? 0 : U.distDisp(cur); return U.distToKm(Math.max(0, round2(d + dir * 0.1))); }
+    return clamp((cur == null ? 7 : cur) + (cur == null ? 0 : dir * 0.5), 1, 10);   /* RPE */
+  }
+  /* label of a step button on the keypad bar: how far this tap moves the value ("2.5", "4", "1:00") */
+  function stepLabel(ex, set, f, dir){
+    const type = typeOf(ex);
+    if(f === 'r') return '1';
+    if(f === 't') return type === 'cd' ? '1:00' : '5 s';
+    if(f === 'd') return '0.1';
+    if(f === 'rpe') return '0.5';
+    const cur = curVal(ex, set, f), v = stepValue(ex, set, f, dir);
+    const d = Math.abs((U.toDisp(v) || 0) - (U.toDisp(cur == null ? 0 : cur) || 0));
+    return F.n(Math.round(d * 100) / 100, 2);
+  }
+  /* apply one step to a field; false when there is nowhere to go */
+  function stepField(ex, set, f, dir){
+    const cur = curVal(ex, set, f), v = stepValue(ex, set, f, dir);
+    if(!isNum(v) || (isNum(cur) && isNum(set[f]) && Math.abs(v - cur) < 1e-9)) return false;
+    const inp = inputFor(set.id, f);
+    if(inp) inp.value = fieldDisp(f, v, typeOf(ex));
+    applyValue(ex, set, f, v, {fromStep: true});
+    if(inp && document.activeElement === inp){ try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){} }
+    haptic(6);
+    return true;
   }
   function kbInner(inp){
     const ex = findEx(inp.dataset.key), set = findSet(ex, inp.dataset.sid);
     if(!ex || !set) return '';
     const f = inp.dataset.f, type = typeOf(ex);
-    const st = stepInfo(ex, set, f);
+    const lo = stepLabel(ex, set, f, -1), hi = stepLabel(ex, set, f, 1);
     const fields = fieldsFor(type);
     const willLog = fields.indexOf(f) === fields.length - 1 && !set.done;
     const plates = f === 'w' && type === 'wr' && PLATE_EQ.includes(Ex.get(ex.exId).eq);
     return `<div class="wk-kb-in">
-      <button class="wk-kb-b num" data-act="wk:kb" data-op="dec" aria-label="Decrease by ${esc(st.label)}">−${esc(st.label)}</button>
-      <button class="wk-kb-b num" data-act="wk:kb" data-op="inc" aria-label="Increase by ${esc(st.label)}">+${esc(st.label)}</button>
+      <button class="wk-kb-b num" data-act="wk:kb" data-op="dec" data-l="${esc(lo)}" aria-label="Decrease by ${esc(lo)}">−${esc(lo)}</button>
+      <button class="wk-kb-b num" data-act="wk:kb" data-op="inc" data-l="${esc(hi)}" aria-label="Increase by ${esc(hi)}">+${esc(hi)}</button>
       ${plates ? `<button class="wk-kb-b wk-kb-pl" data-act="wk:kb" data-op="plates" aria-label="Plate calculator">${ic('plate')}<span>Plates</span></button>` : ''}
       <span class="grow"></span>
       <span class="wk-kb-rest" id="wk-kb-rest">${ic('timer')}<span class="num"></span></span>
@@ -881,6 +1251,11 @@
   }
   let placeRaf = 0;
   const placeKbSoon = () => { cancelAnimationFrame(placeRaf); placeRaf = requestAnimationFrame(placeKb); };
+  function openPlates(ex, set){
+    const kg = curVal(ex, set, 'w');
+    blurActive();
+    try{ Tools.plates(isNum(kg) ? kg : null); }catch(e){ logError(e, 'wk.plates'); }
+  }
   function kbOp(op){
     /* tolerate a tap that briefly blurred the input (the bar keeps a reference to it) */
     const inp = focusInp && focusInp.isConnected ? focusInp : null;
@@ -889,38 +1264,62 @@
     const ex = findEx(inp.dataset.key), set = findSet(ex, inp.dataset.sid);
     if(!ex || !set) return;
     if(op === 'next'){ advance(inp); return; }
-    const f = inp.dataset.f, type = typeOf(ex), idx = ex.sets.indexOf(set);
-    if(op === 'plates'){
-      const kg = isNum(set.w) ? set.w : ghostFor(ex, idx).w;
-      inp.blur();
-      try{ Tools.plates(isNum(kg) ? kg : null); }catch(e){ logError(e, 'wk.plates'); }
-      return;
-    }
-    const dir = op === 'inc' ? 1 : -1;
-    const st = stepInfo(ex, set, f);
-    const gh = ghostFor(ex, idx);
-    let cur = isNum(set[f]) ? set[f] : (isNum(gh[f]) ? gh[f] : null);
-    let v;
+    if(op === 'plates'){ openPlates(ex, set); return; }
+    const f = inp.dataset.f;
+    stepField(ex, set, f, op === 'inc' ? 1 : -1);
+    /* the size of the next step can change with the value (light dumbbells, the next pair at home) */
     if(f === 'w'){
-      /* step from the value as displayed (lb shows 1 decimal: 132.3, never 132.28) */
-      const d = cur == null ? 0 : (U.isLb() ? Math.round(U.toDisp(cur) * 10) / 10 : U.toDisp(cur));
-      let nd = round2((cur == null && dir > 0) ? st.step : d + dir * st.step);
-      if(type !== 'bw') nd = Math.max(0, nd);
-      v = U.toKg(nd);
-    } else if(f === 'd'){
-      const d = cur == null ? 0 : U.distDisp(cur);
-      v = U.distToKm(Math.max(0, round2(d + dir * st.step)));
-    } else if(f === 'rpe'){
-      v = clamp((cur == null ? 7 : cur) + (cur == null ? 0 : dir * st.step), 1, 10);
-    } else {
-      v = Math.max(0, (cur == null ? 0 : cur) + dir * st.step);
+      const d = document.querySelector('#wk-kb [data-op="dec"]'), u = document.querySelector('#wk-kb [data-op="inc"]');
+      if((d && d.dataset.l !== stepLabel(ex, set, f, -1)) || (u && u.dataset.l !== stepLabel(ex, set, f, 1))) showKb(inp);
     }
-    inp.value = fieldDisp(f, v);
-    applyValue(ex, set, f, v, {fromStep: true});
-    try{ inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){}
-    haptic(6);
-    if(f === 'w'){ const b = document.querySelector('#wk-kb [data-op="dec"]'); if(b){ const s2 = stepInfo(ex, set, f); if(b.textContent !== '−' + s2.label){ showKb(inp); } } }
   }
+  /* ---- the big steppers of focus mode: one step per tap, hold to repeat ---- */
+  let hold = null;
+  function stopHold(){ if(hold){ clearTimeout(hold.h); hold = null; } }
+  function stepPress(btn){
+    const ex = findEx(btn.dataset.key), set = findSet(ex, btn.dataset.sid);
+    if(!ex || !set) return false;
+    return stepField(ex, set, btn.dataset.f, +btn.dataset.step);
+  }
+  document.addEventListener('pointerdown', (ev) => {
+    const btn = ev.target.closest ? ev.target.closest('.wk-st-b') : null;
+    if(!btn || !mounted || ev.button > 0) return;
+    ev.preventDefault();          /* focus stays where it is: an open keyboard does not jump away */
+    stopHold();
+    if(!stepPress(btn)) return;
+    let n = 0;
+    const again = () => {
+      if(!hold || !btn.isConnected || !stepPress(btn)){ stopHold(); return; }
+      n++;
+      hold.h = setTimeout(again, n > 8 ? HOLD_FAST : HOLD_EVERY);
+    };
+    hold = {btn, h: setTimeout(again, HOLD_DELAY)};
+  });
+  ['pointerup', 'pointercancel', 'blur'].forEach(t => window.addEventListener(t, stopHold));
+  document.addEventListener('visibilitychange', stopHold);
+  document.addEventListener('mousedown', (ev) => { if(ev.target.closest && ev.target.closest('.wk-st-b')) ev.preventDefault(); });
+  document.addEventListener('contextmenu', (ev) => { if(ev.target.closest && ev.target.closest('.wk-st-b')) ev.preventDefault(); });
+  /* keyboard and switch access: a click that did not come from a pointer */
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest ? ev.target.closest('.wk-st-b') : null;
+    if(btn && mounted && ev.detail === 0) stepPress(btn);
+  });
+  /* swipe sideways on the exercise to go to the one before or after */
+  let swipe = null;
+  document.addEventListener('touchstart', (ev) => {
+    swipe = null;
+    if(!inFocus() || ev.touches.length !== 1 || Router.overlays().length) return;
+    const t = ev.target;
+    if(!t.closest || !t.closest('#wk-focus') || t.closest('.wk-st, .wk-f-rest-m, input, textarea')) return;
+    swipe = {x: ev.touches[0].clientX, y: ev.touches[0].clientY, at: Date.now()};
+  }, {passive: true});
+  document.addEventListener('touchend', (ev) => {
+    const s0 = swipe; swipe = null;
+    if(!s0 || !inFocus() || !ev.changedTouches.length) return;
+    const dx = ev.changedTouches[0].clientX - s0.x, dy = ev.changedTouches[0].clientY - s0.y;
+    if(Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 2 || Date.now() - s0.at > 700) return;
+    focusStep(dx < 0 ? 1 : -1);
+  }, {passive: true});
   /* focus tracking for the accessory bar + row highlight */
   document.addEventListener('focusin', (e) => {
     const el = e.target;
@@ -983,10 +1382,10 @@
     let ref = null;
     if(a.restKey){ for(const e of a.ex){ const s = e.sets.find(x => x.id === a.restKey); if(s){ ref = {ex: e, set: s}; break; } } }
     const nx = ref ? nextTarget(ref.ex, ref.set) : firstUnchecked();
-    if(!nx || nx.set.done) return 'All sets done — finish when ready';
+    if(!nx || nx.set.done) return 'All sets done';
     const idx = nx.ex.sets.indexOf(nx.set);
     const val = setValueText(nx.ex, idx);
-    if(ref && nx.ex === ref.ex) return 'Next: ' + setLabelLong(nx.ex, idx) + (val ? ' · ' + val : '');
+    if(ref && nx.ex === ref.ex) return 'Next: ' + setLabelLong(nx.ex, idx).toLowerCase() + (val ? ' · ' + val : '');
     return 'Next: ' + Ex.name(nx.ex.exId) + (val ? ' · ' + val : '');
   }
   const Rest = {
@@ -1027,28 +1426,31 @@
     },
     paint(st){
       this.state = st;
-      document.body.classList.toggle('wk-resting', !!st && mounted);
-      const pill = document.getElementById('wk-rest');
-      if(pill){
-        pill.classList.toggle('show', !!st);
-        if(st){
-          pill.classList.toggle('over', !!st.over);
-          const val = pill.querySelector('.wk-rest-val');
+      const focus = inFocus();
+      /* list mode: a bar docked to the bottom edge. focus mode: the countdown takes the place of the Done button */
+      const dock = !!st && mounted && !focus;
+      document.body.classList.toggle('wk-resting', dock);
+      const bar = document.getElementById('wk-rest');
+      if(bar){
+        bar.classList.toggle('show', dock);
+        if(dock){
+          bar.classList.toggle('over', !!st.over);
+          const fill = bar.querySelector('.wk-rest-fill');
           if(st.over){
-            setText(pill.querySelector('.wk-rest-time'), 'Rest over');
-            setText(pill.querySelector('.wk-rest-of'), '+' + F.clock(st.overSec));
-            setText(pill.querySelector('.wk-rest-sub'), nextUpLabel());
-            setText(pill.querySelector('.wk-rest-skip'), 'Dismiss');
-            if(val) val.style.strokeDashoffset = '0';
+            setText(bar.querySelector('.wk-rest-time'), 'Rest over');
+            setText(bar.querySelector('.wk-rest-of'), '+' + F.clock(st.overSec));
+            setText(bar.querySelector('.wk-rest-skip'), 'Dismiss');
+            if(fill) fill.style.width = '0%';
           } else {
-            setText(pill.querySelector('.wk-rest-time'), F.clock(st.sec));
-            setText(pill.querySelector('.wk-rest-of'), 'of ' + F.rest(st.total));
-            setText(pill.querySelector('.wk-rest-sub'), nextUpLabel());
-            setText(pill.querySelector('.wk-rest-skip'), 'Skip');
-            if(val) val.style.strokeDashoffset = (RING_S * (1 - clamp(st.left / st.total, 0, 1))).toFixed(2);
+            setText(bar.querySelector('.wk-rest-time'), F.clock(st.sec));
+            setText(bar.querySelector('.wk-rest-of'), 'of ' + F.rest(st.total));
+            setText(bar.querySelector('.wk-rest-skip'), 'Skip');
+            if(fill) fill.style.width = (clamp(st.left / st.total, 0, 1) * 100).toFixed(1) + '%';
           }
+          setText(bar.querySelector('.wk-rest-sub'), nextUpLabel());
         }
       }
+      if(focus) paintAct();
       this.paintKb();
       this.paintSheet();
     },
@@ -1069,7 +1471,7 @@
       el.querySelectorAll('[data-rs-live]').forEach(b => { b.disabled = !(st && !st.over); });
       const skip = el.querySelector('#wk-rs-skip'); if(skip){ skip.disabled = !st; setText(skip, st && st.over ? 'Dismiss' : 'Skip'); }
       if(!st){ setText(time, F.clock(S.settings.restSec || 90)); setText(sub, 'Pick a time to start'); if(val) val.style.strokeDashoffset = RING_L.toFixed(2); return; }
-      if(st.over){ setText(time, '+' + F.clock(st.overSec)); setText(sub, 'Rest over — go!'); if(val) val.style.strokeDashoffset = '0'; return; }
+      if(st.over){ setText(time, '+' + F.clock(st.overSec)); setText(sub, 'Rest over'); if(val) val.style.strokeDashoffset = '0'; return; }
       setText(time, F.clock(st.sec));
       setText(sub, 'of ' + F.rest(st.total));
       if(val) val.style.strokeDashoffset = (RING_L * (1 - clamp(st.left / st.total, 0, 1))).toFixed(2);
@@ -1077,17 +1479,17 @@
   };
   document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible' && A() && A().restEnd) Rest.ensure(); });
 
-  function pillHtml(){
-    return `<div class="wk-rest-top">
+  function restBarHtml(){
+    return `<div class="wk-rest-track" aria-hidden="true"><i class="wk-rest-fill"></i></div>
+      <div class="wk-rest-top">
         <button class="wk-rest-main" data-act="wk:restSheet" aria-label="Open rest timer">
-          <span class="wk-rest-ring"><svg viewBox="0 0 44 44" width="44" height="44"><circle class="wk-rest-trk" cx="22" cy="22" r="18" fill="none" stroke-width="4"/><circle class="wk-rest-val" cx="22" cy="22" r="18" fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray="${RING_S.toFixed(2)}" stroke-dashoffset="0"/></svg>${ic('timer')}</span>
-          <span class="wk-rest-txt"><span class="wk-rest-time num">0:00</span><span class="wk-rest-of num"></span></span>
+          <span class="wk-rest-time num">0:00</span><span class="wk-rest-of num"></span>
         </button>
-        <button class="wk-rest-b wk-rest-adj num" data-act="wk:restAdj" data-v="-15" aria-label="15 seconds less">−15</button>
-        <button class="wk-rest-b wk-rest-adj num" data-act="wk:restAdj" data-v="15" aria-label="15 seconds more">+15</button>
+        <button class="wk-rest-b wk-rest-adj num" data-act="wk:restAdj" data-v="-15" aria-label="15 seconds less">−15 s</button>
+        <button class="wk-rest-b wk-rest-adj num" data-act="wk:restAdj" data-v="15" aria-label="15 seconds more">+15 s</button>
         <button class="wk-rest-b wk-rest-skip" data-act="wk:restSkip">Skip</button>
       </div>
-      <button class="wk-rest-next" data-act="wk:restSheet">${ic('arrow-r')}<span class="wk-rest-sub"></span></button>`;
+      <div class="wk-rest-next"><span class="wk-rest-sub"></span></div>`;
   }
   function openRestSheet(){
     blurActive();
@@ -1104,7 +1506,7 @@
         </div>
         <div class="wk-rs-lbl">Start a new timer</div>
         <div class="wk-rs-presets">${REST_PRESETS.map(p => `<button class="wk-rs-p num" data-act="wk:restPreset" data-v="${p}">${F.rest(p)}</button>`).join('')}</div>
-        <div class="list wk-rs-auto"><div class="lrow"><span class="lr-icon accent">${ic('repeat')}</span><span class="lr-main"><span class="lr-title" style="display:block">Auto-start after each set</span><span class="lr-sub" style="display:block">Uses each exercise’s rest time</span></span><span class="lr-right">${UI.switch('wk:autoRest', S.settings.autoRest)}</span></div></div>
+        <div class="list wk-rs-auto"><div class="lrow"><span class="lr-icon">${ic('repeat')}</span><span class="lr-main"><span class="lr-title" style="display:block">Auto-start after each set</span><span class="lr-sub" style="display:block">Uses each exercise’s rest time</span></span><span class="lr-right">${UI.switch('wk:autoRest', S.settings.autoRest)}</span></div></div>
       </div>`;
     Rest.sheet = UI.sheet({title: 'Rest timer', body, cls: 'wk-rs-sheet', onClose: () => { Rest.sheet = null; }});
     if(A().restEnd) Rest.tick(); else Rest.paintSheet();
@@ -1117,7 +1519,7 @@
     if(!document.getElementById('wk-rest')){
       const p = document.createElement('div');
       p.id = 'wk-rest'; p.className = 'wk-rest'; p.setAttribute('role', 'timer');
-      p.innerHTML = pillHtml();
+      p.innerHTML = restBarHtml();
       keepFocus(p);
       document.body.appendChild(p);
     }
@@ -1156,16 +1558,22 @@
     Wake.on();
     ensureFloating();
     Tick.on(onTick);
+    const focus = modeNow() === 'focus';
+    document.body.classList.toggle('wk-focus-on', focus);
     patchProgress();
     autosize(document.getElementById('wk-notes'));
+    if(focus){ actKey = null; paintAct(); sizeInputs(); patchSteppers(); }
     Rest.ensure();
   }
   function unmount(){
     mounted = false;
     Tick.off(onTick);
+    stopHold();
     collapseTimers.forEach(h => clearTimeout(h)); collapseTimers.clear();
     focusInp = null;
     removeFloating();
+    document.body.classList.remove('wk-focus-on');
+    document.body.style.removeProperty('--wk-dock-h');
     try{ document.documentElement.style.overflowAnchor = ''; }catch(e){}
     if(Rest.sheet && !Rest.sheet.closed) Rest.sheet = null;
     const a = A();
@@ -1223,7 +1631,9 @@
   }
   async function swapEx(ex){
     const a = A();
-    const sims = Ex.similar(ex.exId).slice(0, 8);
+    /* at home, offer what the kit can do; everything else stays one tap away in the search */
+    const home = placeOf() === 'home';
+    const sims = Ex.similar(ex.exId).filter(e => !home || Kit.canDo(e.id, 'home')).slice(0, 8);
     const opts = sims.map(e => {
       const l = Calc.last(e.id, a.start, a.editingId);
       const t = e.t || 'wr';
@@ -1253,24 +1663,56 @@
       /* a one-off swap is remembered so the summary never offers to put it into the routine */
       oneOff = !updateTpl;
     }
-    const old = ex.exId, t = Ex.type(v);
+    const old = ex.exId;
+    applySwap(ex, v, oneOff);
+    if(updateTpl){ const row = tpl.ex.find(r => r.exId === old); if(row){ row.exId = v; Store.commit(); } }
+    rerenderCard(ex);
+    save();
+    UI.toast(updateTpl ? 'Swapped. Routine updated.' : 'Swapped to ' + Ex.name(v), {type: 'ok'});
+  }
+  /* put another exercise in this slot; the sets (and what was logged in them) stay */
+  function applySwap(ex, v, oneOff){
+    const t = Ex.type(v);
     ex.exId = v;
     if(oneOff) ex.oneOff = true; else delete ex.oneOff;
     ex.note = Ex.prefs(v).note || '';
     ex.w0 = null;
     if(t !== 'wr' && t !== 'bw'){ ex.lo = null; ex.hi = null; }
     else if(!isNum(ex.lo) && t === 'wr'){ ex.lo = 8; ex.hi = 12; }
-    ex.sets.forEach(s => { prState.delete(s.id); delete s.g; });
     metaCache.delete(ex.key);
-    if(updateTpl){ const row = tpl.ex.find(r => r.exId === old); if(row){ row.exId = v; Store.commit(); } }
+    ex.sets.forEach(s => {
+      prState.delete(s.id); delete s.g;
+      /* a weight carried down from an earlier set belonged to the old exercise */
+      if(!s.done && !s.edited) s.w = null;
+    });
+  }
+  /* "Not at home": one tap puts the closest exercise the kit can do in this slot, for this workout only */
+  function homeSwap(ex){
+    const alt = homeAlt(ex);
+    if(!alt){ swapEx(ex); return; }
+    blurActive();
+    const a = A();
+    const tpl = a.tplId ? Tpl.get(a.tplId) : null;
+    const before = {exId: ex.exId, note: ex.note, lo: ex.lo, hi: ex.hi, w0: ex.w0, oneOff: ex.oneOff, w: ex.sets.map(s => [s.id, s.w])};
+    applySwap(ex, alt.id, !!ex.oneOff || !!(tpl && !a.editingId && tpl.ex.some(r => r.exId === ex.exId)));
     rerenderCard(ex);
     save();
-    UI.toast(updateTpl ? 'Swapped — routine updated' : 'Swapped to ' + Ex.name(v), {type: 'ok'});
+    haptic(8);
+    UI.toast('Swapped to ' + alt.name, {action: {label: 'Undo', fn: () => {
+      const e2 = findEx(ex.key); if(!e2 || e2.exId !== alt.id) return;
+      e2.exId = before.exId; e2.note = before.note; e2.lo = before.lo; e2.hi = before.hi; e2.w0 = before.w0;
+      if(before.oneOff) e2.oneOff = true; else delete e2.oneOff;
+      before.w.forEach(([sid, w]) => { const s2 = findSet(e2, sid); if(s2 && !s2.done) s2.w = w; });
+      e2.sets.forEach(s2 => prState.delete(s2.id));
+      metaCache.delete(e2.key);
+      rerenderCard(e2);
+      save();
+    }}});
   }
-  /* tinted icon tile for exercise rows in choose sheets (matches the exercise picker) */
+  /* quiet icon tile for exercise rows in choose sheets */
   function exTileHtml(e){
     const icon = e.t === 't' ? 'timer' : e.t === 'cd' ? 'pulse' : (EQ_ICON[e.eq] || 'dumbbell');
-    return `<span class="wk-tile" style="--wk-t:var(${TONE[e.m] || '--text-3'})">${ic(icon)}</span>`;
+    return `<span class="wk-tile">${ic(icon)}</span>`;
   }
   function addWarmup(ex){
     const firstWork = ex.sets.findIndex(s => s.k !== 'w');
@@ -1285,6 +1727,7 @@
     const sets = ws.map(w => Object.assign(blankSet('w'), {g: {w: w.w, r: isNum(w.r) ? w.r : null}}));
     ex.sets = sets.concat(ex.sets);
     expanded.add(ex.key);
+    if(inFocus()){ const a = A(); a.fx = ex.key; a.fs = sets[0].id; }
     rerenderCard(ex);
     save();
     UI.toast('Added ' + plural(sets.length, 'warm-up set'), {type: 'ok'});
@@ -1325,7 +1768,7 @@
     renderList();
     save();
     const card = document.getElementById('wk-c-' + ex.key);
-    if(card){ card.scrollIntoView({block: 'center', behavior: 'smooth'}); card.classList.add('wk-flash'); setTimeout(() => card.classList.remove('wk-flash'), 900); }
+    if(card && !Router.overlays().length){ card.scrollIntoView({block: 'center', behavior: 'smooth'}); card.classList.add('wk-flash'); setTimeout(() => card.classList.remove('wk-flash'), 900); }
   }
   function removeEx(ex){
     const a = A(); const i = a.ex.indexOf(ex);
@@ -1350,7 +1793,7 @@
     else { ex.link = false; if(i > 0) a.ex[i - 1].link = false; }
     renderList();
     save();
-    UI.toast(on ? 'Superset created — rest starts after the last exercise' : 'Removed from superset');
+    UI.toast(on ? 'Superset created. Rest starts after the last exercise.' : 'Removed from superset');
   }
   async function exMenu(key){
     blurActive();
@@ -1430,6 +1873,15 @@
       if(Object.keys(g).length) ns.g = g;
     }
     ex.sets.push(ns);
+    if(inFocus()){
+      /* with nothing left to do in this exercise, the new set comes to the front */
+      const a = A(), cur = findSet(ex, a.fs);
+      if(a.fx === ex.key && (!cur || cur.done)) a.fs = ns.id;
+      renderFocus();
+      save();
+      haptic(8);
+      return;
+    }
     const rows = document.querySelector('#wk-c-' + ex.key + ' .wk-rows');
     if(rows && rows.querySelector('.wk-row')){
       rows.insertAdjacentHTML('beforeend', rowHtml(ex, ex.sets.length - 1, type, fieldsFor(type)));
@@ -1458,8 +1910,15 @@
       return e;
     });
     if(!added.length) return;
+    const was = b.ex.length;
     b.ex.push(...added);
+    if(inFocus()){
+      /* nothing in front to do (empty workout, or everything so far is logged): go to the first new exercise */
+      const cur = was ? findSet(findEx(b.fx), b.fs) : null;
+      if(!cur || cur.done){ b.fx = added[0].key; b.fs = null; }
+    }
     renderList();
+    refreshAllSheet();
     save();
     const card = document.getElementById('wk-c-' + added[0].key);
     if(card) setTimeout(() => scrollToEl(card), 60);
@@ -1486,6 +1945,109 @@
     A().name = name;
     save();
     setText(document.getElementById('wk-name'), name);
+  }
+
+  /* ------------------------------------------------------------------
+     mode, place, moving around in focus mode, the "All exercises" sheet
+     ------------------------------------------------------------------ */
+  function setMode(){
+    const a = A(); if(!a || !isLive()) return;
+    blurActive();
+    const toList = modeNow() === 'focus';
+    const st = toList ? fState() : null;
+    S.settings.logMode = toList ? 'list' : 'focus';
+    Store.commit();
+    Router.refresh();
+    if(toList && st){
+      /* land on the exercise that was in front */
+      expandCard(st.ex);
+      const card = document.getElementById('wk-c-' + st.ex.key);
+      if(card) scrollToEl(card, false);
+    } else window.scrollTo(0, 0);
+    haptic(6);
+  }
+  /* Gym or Home: decides the suggestion, the weight steps and what can be done (Kit) */
+  function setPlace(v){
+    const a = A(); if(!a) return;
+    const home = v === 'home';
+    if((a.place === 'home') === home) return;
+    blurActive();
+    if(home) a.place = 'home'; else delete a.place;
+    metaCache = new Map();
+    /* sets still to do: a weight carried down from an earlier set gives way to the prefill for this place;
+       a typed one moves to the closest weight that exists there */
+    a.ex.forEach(ex => ex.sets.forEach(s => {
+      if(s.done) return;
+      if(!s.edited) s.w = null;
+      else if(isNum(s.w)) s.w = fitW(ex, s.w);
+    }));
+    save();
+    Router.refresh();
+    haptic(6);
+    UI.toast(home ? 'At home · ' + Kit.label() : 'At the gym');
+  }
+  function focusStep(dir){
+    const a = A(), st = fState();
+    if(!a || !st) return;
+    const j = st.i + (dir < 0 ? -1 : 1);
+    if(j < 0 || j >= a.ex.length) return;
+    blurActive();
+    const ex = a.ex[j];
+    a.fx = ex.key; a.fs = null;
+    Store.saveActiveSoon();
+    renderFocus(dir);
+    haptic(6);
+  }
+  let allSheet = null;
+  function allSheetBody(){
+    const a = A(); if(!a) return '';
+    const focus = modeNow() === 'focus';
+    const cur = focus ? fState() : null;
+    const groups = groupsOf(a.ex);
+    const rows = a.ex.map((ex, i) => {
+      const type = typeOf(ex), k = esc(ex.key);
+      const total = ex.sets.length, doneSets = ex.sets.filter(s => s.done);
+      const work = doneSets.filter(s => s.k !== 'w');
+      const allDone = total > 0 && doneSets.length === total;
+      const bits = [doneSets.length + ' of ' + plural(total, 'set')];
+      if(work.length) bits.push(compactSets(work, type));
+      else if(!meta(ex).canDo) bits.push('Not at home');
+      return `<div class="wk-all-row${cur && cur.ex === ex ? ' on' : ''}${allDone ? ' done' : ''}">
+        <button class="wk-all-main" data-act="wk:allGo" data-key="${k}">
+          <span class="wk-all-n num">${allDone ? ic('check') : i + 1}</span>
+          <span class="wk-all-t"><span class="wk-all-name">${esc(Ex.name(ex.exId))}</span>
+            <span class="wk-all-sub num">${groups[i] ? `<span class="tag wk-ss-tag">${ic('link')}${groups[i].L}</span>` : ''}${esc(bits.join(' · '))}</span></span>
+        </button>
+        <button class="icon-btn wk-all-mv" data-act="wk:allMove" data-key="${k}" data-dir="-1" aria-label="Move ${esc(Ex.name(ex.exId))} up"${i ? '' : ' disabled'}>${ic('arrow-up')}</button>
+        <button class="icon-btn wk-all-mv" data-act="wk:allMove" data-key="${k}" data-dir="1" aria-label="Move ${esc(Ex.name(ex.exId))} down"${i < a.ex.length - 1 ? '' : ' disabled'}>${ic('arrow-down')}</button>
+      </div>`;
+    }).join('');
+    return `<div class="wk-all">
+      ${rows ? `<div class="wk-all-list">${rows}</div>` : `<p class="muted small center mb-3">No exercises yet.</p>`}
+      <button class="btn tinted block" data-act="wk:addEx">${ic('plus')}Add exercises</button>
+      ${focus ? notesHtml() + discardHtml() : ''}
+    </div>`;
+  }
+  function openAllSheet(){
+    blurActive();
+    if(!A()) return;
+    allSheet = UI.sheet({title: 'All exercises', body: allSheetBody(), cls: 'wk-all-sheet', onClose: () => { allSheet = null; }});
+    autosize(allSheet.el.querySelector('#wk-notes'));
+  }
+  function refreshAllSheet(){
+    if(!allSheet || allSheet.closed) return;
+    allSheet.set(allSheetBody());
+    autosize(allSheet.el.querySelector('#wk-notes'));
+  }
+  function closeAllSheet(){ const sh = allSheet; allSheet = null; if(sh && !sh.closed) sh.close(); }
+  function allGo(key){
+    const ex = findEx(key);
+    closeAllSheet();
+    if(!ex) return;
+    if(inFocus()){ const st = fState(); fGo(ex); if(st && st.ex !== ex) haptic(6); return; }
+    expandCard(ex);
+    const card = document.getElementById('wk-c-' + ex.key);
+    if(card) setTimeout(() => scrollToEl(card), 60);
   }
 
   /* ------------------------------------------------------------------
@@ -1557,7 +2119,7 @@
           if(ok && A()) discardNow();
           return;
         }
-        const ok = await UI.confirm({title: 'Nothing logged yet — discard this workout?', msg: 'Check off sets as you go, then tap Finish to save them.', ok: 'Discard workout', cancel: 'Keep training', danger: true});
+        const ok = await UI.confirm({title: 'Nothing logged yet', msg: 'There is nothing to save. Discard this workout?', ok: 'Discard workout', cancel: 'Keep training', danger: true});
         if(ok && A()) discardNow();
         return;
       }
@@ -1589,7 +2151,7 @@
           bits.push(done + ' of ' + plural(done + left, 'set') + ' done');
           const ok = await UI.confirm({icon: 'check', title: a.past ? 'Save this workout?' : 'Finish workout?',
             msg: bits.join(' · ') + '. Sets you didn’t check won’t be saved.',
-            ok: a.past ? 'Save workout' : 'Finish & save', cancel: a.past ? 'Keep logging' : 'Keep training'});
+            ok: a.past ? 'Save workout' : 'Finish and save', cancel: a.past ? 'Keep logging' : 'Keep training'});
           if(!ok || !A()) return;
         }
       }
@@ -1621,6 +2183,7 @@
     if(editing){
       id = editing.id;
       session = Object.assign({}, editing, {name: b.name, notes: (b.notes || '').trim(), ex: exs});
+      if(b.place === 'home') session.place = 'home'; else delete session.place;
       const idx = S.sessions.findIndex(x => x.id === id);
       undo.idx = idx; undo.prev = idx >= 0 ? S.sessions[idx] : null;
       if(idx >= 0) S.sessions[idx] = session; else S.sessions.push(session);
@@ -1695,6 +2258,8 @@
     expanded.clear();
     prState.clear();
     collapseTimers.forEach(h => clearTimeout(h)); collapseTimers.clear();
+    actKey = null;
+    allSheet = null;
   }
   /* drop the active workout right away (undo toast restores it) */
   function discardNow(o){
@@ -1846,6 +2411,7 @@
       const at = isNum(s.start) ? s.start : D.parse(s.date).getTime() + 12 * 3600e3;
       S.active = {id: uid('w_'), tplId: s.tplId || null, name: s.name || 'Workout', start: at, date: s.date, past: false, editingId: s.id,
         notes: s.notes || '', touched: Date.now(), restEnd: null, restTotal: 0, restKey: null, open: false,
+        ...(s.place === 'home' ? {place: 'home'} : {}),
         ex: s.ex.filter(e => e && e.exId).map(e => {
           const row = tpl ? tpl.ex.find(r => r.exId === e.exId) : null;
           const t = Ex.type(e.exId);
@@ -1904,7 +2470,7 @@
       <div class="muted small mb-3">${esc(intro)}</div>
       ${exLines ? `<div class="list mb-4">${exLines}</div>` : ''}
       <div class="stack-sm">
-        ${n ? `<button class="btn primary block lg" data-act="wk:staleFinish">${ic('check')}Finish &amp; save</button>` : ''}
+        ${n ? `<button class="btn primary block lg" data-act="wk:staleFinish">${ic('check')}Finish and save</button>` : ''}
         <button class="btn tinted block" data-act="wk:staleResume">${ic('play')}${today ? 'Continue today' : 'Resume'}</button>
         <button class="btn ghost block wk-danger-txt" data-act="wk:staleDiscard">${ic('trash')}Discard</button>
       </div>`});
@@ -1943,9 +2509,21 @@
   const exOf = (el) => findEx(el.dataset.key);
   Act.on({
     'wk:min': () => { blurActive(); Router.back(); },
+    'wk:mode': () => setMode(),
+    'wk:place': (el) => setPlace(el.dataset.v),
+    'wk:homeSwap': (el) => { const ex = exOf(el); if(ex) homeSwap(ex); },
+    'wk:fStep': (el) => focusStep(+el.dataset.dir),
+    'wk:fSet': (el) => { const ex = exOf(el), set = findSet(ex, el.dataset.sid); if(ex && set){ blurActive(); fGo(ex, set); haptic(6); } },
+    'wk:fDone': (el) => { if(tapTooSoon()) return; toggleCheck(el.dataset.key, el.dataset.sid, {focus: true}); },
+    'wk:fUndo': (el) => { const ex = exOf(el), set = findSet(ex, el.dataset.sid); if(ex && set && set.done) toggleCheck(ex.key, set.id, {}); },
+    'wk:fResume': () => { const nx = firstUnchecked(); if(nx) fGo(nx.ex, nx.set); },
+    'wk:plates': (el) => { const ex = exOf(el), set = findSet(ex, el.dataset.sid); if(ex && set) openPlates(ex, set); },
+    'wk:all': () => openAllSheet(),
+    'wk:allGo': (el) => allGo(el.dataset.key),
+    'wk:allMove': (el) => { const ex = exOf(el); if(ex){ moveEx(ex, +el.dataset.dir); refreshAllSheet(); haptic(6); } },
     'wk:rename': () => renameWorkout(),
     'wk:finish': () => finish(),
-    'wk:discard': () => Workout.discard(),
+    'wk:discard': () => { closeAllSheet(); Workout.discard(); },
     'wk:startEmpty': () => Workout.start({empty: true}),
     'wk:quick': (el) => quickView(el.dataset.key),
     'wk:fullEx': (el) => ExUI.open(el.dataset.id),
@@ -1954,7 +2532,7 @@
     'wk:note': (el) => { const ex = exOf(el); if(ex) editNote(ex); },
     'wk:expand': (el) => { const ex = exOf(el); if(ex){ expandCard(ex); haptic(6); } },
     'wk:setMenu': (el) => setMenu(el.dataset.key, el.dataset.sid),
-    'wk:copyPrev': (el) => copyPrev(el.dataset.key, el.dataset.sid),
+    'wk:copyPrev': (el) => { if(el.dataset.sid) copyPrev(el.dataset.key, el.dataset.sid); },
     'wk:in': (el) => onInput(el),
     'wk:fmt': (el) => onFmt(el),
     'wk:enter': (el) => advance(el),
@@ -1974,8 +2552,8 @@
     'wk:notes': (el) => { const a = A(); if(!a) return; a.notes = el.value; save(); autosize(el); },
     'wk:kb': (el) => kbOp(el.dataset.op),
     'wk:restSheet': () => openRestSheet(),
-    'wk:restAdj': (el) => adjustRest(parseInt(el.dataset.v, 10) || 0),
-    'wk:restSkip': () => { clearRest(); haptic(8); },
+    'wk:restAdj': (el) => { if(tapTooSoon() && el.closest('#wk-f-act')) return; adjustRest(parseInt(el.dataset.v, 10) || 0); },
+    'wk:restSkip': (el) => { if(tapTooSoon() && el.closest('#wk-f-act')) return; clearRest(); haptic(8); },
     'wk:restPreset': (el) => { const v = parseInt(el.dataset.v, 10); if(v > 0){ startRest(v, 'manual'); haptic(10); } },
     'wk:autoRest': (el) => { S.settings.autoRest = !!el.checked; Store.commit(); },
     'wk:staleFinish': () => { closeStale(); finish({auto: true, forceEnd: true}); },
