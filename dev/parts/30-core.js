@@ -302,7 +302,7 @@ function normalizeState(raw){
   const st = out.settings, ds = def.settings;
   st.units = st.units === 'lb' ? 'lb' : 'kg';
   /* schema 3 (forest redesign): the look follows the sun unless the owner locks it; accents became seasons */
-  const fromOld = !(Number(out.meta.schema) >= 3);
+  const fromOld = !(s.meta && typeof s.meta === 'object' && Number(s.meta.schema) >= 3);   /* look at the raw data: the defaults above already say 3 */
   if(st.theme === 'light') st.theme = 'day'; else if(st.theme === 'dark') st.theme = 'night';
   if(fromOld || !THEME_MODES.includes(st.theme)) st.theme = 'sun';
   if(!SEASONS.some(a => a.id === st.accent)) st.accent = 'evergreen';
@@ -2274,7 +2274,7 @@ document.addEventListener('visibilitychange', () => { if(document.visibilityStat
    'system' follows the phone's light/dark setting, or one phase name to lock it. */
 const PHASES = ['night', 'twilight', 'golden', 'day'];
 const THEME_MODES = ['sun', 'system', 'day', 'golden', 'twilight', 'night'];
-const PHASE_BAR = {night:'#07130f', twilight:'#141a1c', golden:'#f8ecdb', day:'#f4f1e6'};   /* browser bar colour = --bg of the phase */
+const PHASE_BAR = {night:'#081613', twilight:'#0f181f', golden:'#faefda', day:'#f5f3e7'};   /* browser bar colour: fallback when --bg cannot be read */
 const Theme = {
   mq: window.matchMedia ? matchMedia('(prefers-color-scheme: light)') : null,
   phase: null,          /* phase currently applied to the page */
@@ -2350,7 +2350,7 @@ const Theme = {
       root.setAttribute('data-theme', this.scheme(ph));
       root.setAttribute('data-accent', S.settings.accent || 'evergreen');
       const meta = document.querySelector('meta[name="theme-color"]');
-      if(meta) meta.setAttribute('content', PHASE_BAR[ph]);
+      if(meta){ let bg = ''; try{ bg = getComputedStyle(root).getPropertyValue('--bg').trim(); }catch(e){} meta.setAttribute('content', /^#[0-9a-f]{6}$/i.test(bg) ? bg : PHASE_BAR[ph]); }
     };
     /* a phase change while the app is open cross-fades instead of snapping */
     if(changed && !first && opts && opts.fade && document.startViewTransition && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)){

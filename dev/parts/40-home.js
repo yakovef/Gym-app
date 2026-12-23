@@ -1,7 +1,10 @@
 /* =====================================================================
-   HOME (hm) — the dashboard people open in the gym.
-   Fast, clear, motivating: what to do now, how the week is going,
-   what improved lately. Everything is derived from S on every render.
+   HOME (hm) — "My forest": the first screen.
+   The living forest fills the top (Forest engine + Grove data: the oak is
+   the level, one tree per training week, blossoms for records, animals for
+   badges; the sky follows the real sun). Directly under it: what to train
+   today and ONE start button. Everything else is below the fold.
+   Everything is derived from S on every render.
    ===================================================================== */
 (() => {
   'use strict';
@@ -17,6 +20,7 @@
   let tickFn = null;           /* live clock for the in-progress card */
   let refreshTimer = null;
   let lastDay = null, lastGreeting = null;
+  let scene = null, sceneEl = null, sceneTicks = 0;   /* forest controller + its persistent host node (survives re-renders) */
 
   /* ------------------------------------------------------------------
      small helpers
@@ -139,15 +143,120 @@
   /* ------------------------------------------------------------------
      1 · title
      ------------------------------------------------------------------ */
-  function titleBlock(){
-    const name = firstName();
-    const st = Calc.streak();
+  /* The forest with a quiet overlay: date + next sunrise/sunset on the left, level and "Me" on the right. */
+  function sunLine(){
+    const n = Theme.nextSun();
+    if(!n) return '';
+    return `${ic(n.name === 'sunrise' ? 'sunrise' : 'sunset', 15)}<span>${n.name === 'sunrise' ? 'Sunrise' : 'Sunset'} ${esc(D.time(+n.at))}</span>`;
+  }
+  function sceneBlock(){
+    const lv = Grove.level();
     const ini = initials();
-    const chip = st.current > 0
-      ? `<button class="hm-streak" data-act="hm:streak" aria-label="${esc(st.current + '-week streak')}">${ic('flame')}<span class="num">${st.current}</span></button>`
-      : '';
-    const avatar = `<button class="hm-avatar${ini ? '' : ' hm-noname'}" data-act="nav:tab" data-tab="profile" aria-label="Profile">${ini ? esc(ini) : ic('user')}</button>`;
-    return UI.largeTitle(D.greeting() + (name ? ', ' + name : ''), D.long(today()), chip + avatar);
+    const due = !!(Backup.due() || (Install.isFile() && S.sessions.length));
+    const wg = weekGoal();
+    const cap = S.sessions.length
+      ? (wg.hit ? 'This week’s tree is full-grown' : `${wg.n} of ${wg.goal} this week`)
+      : 'Your first workout plants the first tree';
+    return `<section class="hm-scene" id="hm-scene" aria-label="Your forest">
+      <div class="hm-art" id="hm-art"></div>
+      <div class="hm-scene-top">
+        <button class="hm-when" data-act="hm:sky" aria-label="Sun times">
+          <span class="hm-date">${esc(D.fmt(today(), {weekday:'long', day:'numeric', month:'short'}))}</span>
+          <span class="hm-sunline" id="hm-sunline">${sunLine()}</span>
+        </button>
+        <button class="hm-chip" data-act="hm:level" aria-label="${esc('Level: ' + lv.name)}">${ic(lv.n <= 2 ? 'sprout' : 'tree', 16)}<span>${esc(lv.name)}</span></button>
+        <button class="hm-chip hm-me${ini ? '' : ' hm-noname'}" data-act="nav:go" data-to="profile" aria-label="Me: goals, settings and backup">${ini ? esc(ini) : ic('user', 18)}${due ? '<i class="hm-me-dot"></i>' : ''}</button>
+      </div>
+      <div class="hm-scene-cap"><span>${esc(cap)}</span></div>
+    </section>`;
+  }
+  function paintInk(){
+    const host = document.getElementById('hm-scene');
+    if(!host) return;
+    let ink = '';
+    try{ ink = scene && scene.palette && scene.palette.ink ? String(scene.palette.ink) : ''; }catch(e){ ink = ''; }
+    if(ink) host.style.setProperty('--hm-sky-ink', ink); else host.style.removeProperty('--hm-sky-ink');
+  }
+  function mountScene(root){
+    const slot = (root || document).querySelector('#hm-art');
+    if(!slot) return;
+    if(typeof Forest === 'undefined' || !Forest || typeof Forest.mount !== 'function'){ slot.classList.add('hm-art-none'); return; }
+    try{
+      if(!sceneEl){ sceneEl = document.createElement('div'); sceneEl.className = 'hm-art-in'; }
+      slot.appendChild(sceneEl);
+      const o = Grove.opts({onTap: onSceneTap});
+      if(!scene) scene = Forest.mount(sceneEl, o); else scene.update(o);
+      paintInk();
+    }catch(e){ logError(e, 'home.forest'); slot.classList.add('hm-art-none'); }
+  }
+  function updateSky(){
+    const sl = document.getElementById('hm-sunline');
+    if(sl) sl.innerHTML = sunLine();
+    if(!scene) return;
+    try{ scene.update({sky: Theme.sky(), season: S.settings.accent || 'evergreen'}); paintInk(); }catch(e){ logError(e, 'home.sky'); }
+  }
+  function onSceneTap(hit){
+    if(!hit) return;
+    haptic(8);
+    if(hit.type === 'week' && hit.key) weekSheet(hit.key);
+    else if(hit.type === 'oak' || hit.type === 'animal') levelSheet(hit.type === 'animal' ? hit.key : null);
+    else if(hit.type === 'sky') skySheet();
+  }
+  /* one week of the forest: its tree, its workouts, its records */
+  function weekSheet(key){
+    const w = Grove.week(key);
+    const range = D.fmt(w.key, {month:'short', day:'numeric'}) + ' – ' + D.fmt(w.end, {month:'short', day:'numeric'});
+    const facts = [];
+    facts.push(w.count >= w.target ? `${w.count} of ${w.target} workouts — full-grown` : `${w.count} of ${plural(w.target, 'workout')}`);
+    if(w.light) facts.push(plural(w.light, 'light session'));
+    if(w.prs) facts.push(plural(w.prs, 'record'));
+    const rows = w.sessions.map(x => { const st = Calc.sstats(x); return UI.row({icon: x.bonus ? 'heart' : 'dumbbell', iconCls:'accent', title: x.name || 'Workout',
+      sub: D.fmt(x.date, {weekday:'long'}) + (st.dur ? ' · ' + F.dur(st.dur) : '') + (st.prs ? ' · ' + plural(st.prs, 'record') : ''), chev:true, act:'hm:session', data:{id: x.id}}); }).join('');
+    UI.sheet({title: w.current ? 'This week' : 'Week of ' + range, body: `
+      <div class="hm-wk">
+        <div class="hm-wk-stage">${[1, 2, 3, 4].map(i => `<i class="${i <= w.stage ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="grow"><div class="hm-wk-t">${esc(w.stageName)}</div><div class="hm-wk-s">${esc(facts.join(' · '))}</div></div>
+      </div>
+      ${rows ? `<div class="list mt-3">${rows}</div>` : `<p class="hm-wk-none">${w.current ? 'No workouts yet this week. The first one plants a tree here.' : 'A quiet week. Nothing is lost: the forest keeps what you grew.'}</p>`}
+      ${w.current && !S.active ? `<button class="btn primary block mt-4" data-act="hm:first">${ic('play')}Train now</button>` : ''}`});
+  }
+  /* the oak = the level; the animals = the badges */
+  function levelSheet(animalId){
+    const lv = Grove.level();
+    const steps = Grove.LEVELS.map(l => `<div class="hm-lv-step${l.n < lv.n ? ' done' : l.n === lv.n ? ' cur' : ''}"><i></i><span>${esc(l.name)}</span><b class="num">${l.at}</b></div>`).join('');
+    const animals = Grove.animals().map(a => `<div class="hm-an${a.unlocked ? ' on' : ''}${a.id === animalId ? ' hm-an-hit' : ''}">
+        <span class="hm-an-ic">${ic(a.unlocked ? 'paw' : 'lock', 18)}</span>
+        <span class="grow"><b>${esc(a.name)}</b><small>${esc(a.unlocked ? a.title + ' · ' + D.rel(D.fromTs(a.unlocked)) : a.desc)}</small></span>
+      </div>`).join('');
+    UI.sheet({title:'Your oak', body: `
+      <div class="hm-lv">
+        <div class="hm-lv-name">${esc(lv.name)}</div>
+        <div class="hm-lv-sub">${esc(plural(lv.workouts, 'workout'))} so far${lv.next ? ` · ${esc(String(lv.toNext))} to ${esc(lv.next.name.toLowerCase())}` : ' · fully grown'}</div>
+        ${UI.bar(lv.progress, 'hm-lv-bar')}
+      </div>
+      <p class="hm-lv-p">The oak grows with every workout you finish and never shrinks. Each training week also plants its own tree: reach your weekly target and it is full-grown. Records make it blossom.</p>
+      <div class="hm-lv-steps">${steps}</div>
+      <div class="list-hd">Wildlife · ${Grove.wildlife().length} of ${Grove.ANIMALS.length}</div>
+      <div class="hm-ans">${animals}</div>`});
+  }
+  /* why the colours are what they are right now */
+  function skySheet(){
+    const p = Theme.place();
+    let rows = '';
+    try{
+      const st = Sun.sunTimes(new Date(), p.lat, p.lng), m = Sun.moonPhase(new Date());
+      const t = (d) => d ? D.time(+d) : '—';
+      rows = UI.row({icon:'sunrise', iconCls:'accent', title:'Sunrise', right: `<b class="num">${esc(t(st.sunrise))}</b>`})
+        + UI.row({icon:'sunset', iconCls:'accent', title:'Sunset', right: `<b class="num">${esc(t(st.sunset))}</b>`})
+        + UI.row({icon:'moon', iconCls:'accent', title:'Moon', right: `<b>${esc(m.name)}</b>`});
+    }catch(e){ rows = ''; }
+    const mode = S.settings.theme;
+    const how = mode === 'sun' ? 'The app follows the sun' + (p.label ? ' in ' + p.label : '') + ': light by day, dark at night, warm colours around sunrise and sunset.'
+      : mode === 'system' ? 'The app follows your phone’s light or dark setting. The forest still shows the real sky.'
+      : 'The look is locked. The forest shows a typical moment of it.';
+    UI.sheet({title:'Sun and sky', body: `<p class="hm-lv-p">${esc(how)}${p.source === 'zone' ? ' The place comes from your phone’s time zone — no location access.' : ''}</p>
+      ${rows ? `<div class="list mt-3">${rows}</div>` : ''}
+      <button class="btn tinted block mt-4" data-act="nav:go" data-to="settings">${ic('palette')}Change the look</button>`});
   }
 
   /* ------------------------------------------------------------------
@@ -278,31 +387,23 @@
     const t = up.tpl;
     const color = Tpl.color(t);
     const last = Tpl.lastDone(t.id);
-    const muscles = t.ex.length ? Tpl.muscles(t, 3) : [];
     let pos = '';
     if(up.reason === 'rotation'){
       const order = S.plan.order.map(id => Tpl.get(id)).filter(Boolean);
       const i = order.findIndex(x => x.id === t.id);
       if(i >= 0 && order.length > 1) pos = `<span class="hm-next-pos num">${i + 1} of ${order.length}</span>`;
     }
-    /* small phones: 2 preview rows so Start stays above the fold */
-    const shown = compact ? [] : t.ex.slice(0, (window.innerHeight || 800) < 760 ? 2 : 3);
-    const more = t.ex.length - shown.length;
-    const preview = shown.length ? `<div class="hm-prev">
-        ${shown.map(e => `<div class="hm-prev-row"><span class="ellipsis">${esc(Ex.name(e.exId))}</span><span class="hm-prev-tg num">${esc(target(e))}</span></div>`).join('')}
-        ${more > 0 ? `<div class="hm-prev-more">+ ${esc(plural(more, 'more exercise'))}</div>` : ''}
-      </div>` : '';
     const meta = t.ex.length
-      ? `<span>${ic('clock', 15)}${esc(Tpl.summary(t))}</span><span>${ic('history', 15)}${last ? 'Last time: ' + esc(D.rel(last.date)) : 'Not done yet'}</span>`
-      : `<span>${ic('info', 15)}No exercises yet — add some as you go</span>`;
-    return `<section class="hero-card hm-next${compact ? ' hm-compact' : ''}" style="--hm-c:${esc(color)}">
-      <div class="hm-next-top"><span class="hm-eyebrow">${esc(nextLabel(up))}</span>${pos}</div>
-      <h2 class="hm-next-name">${esc(t.name)}</h2>
-      ${muscles.length ? `<div class="hm-mtags">${muscles.map(m => `<span class="hm-mtag">${esc(m)}</span>`).join('')}</div>` : ''}
-      <div class="hm-next-meta">${meta}</div>
-      ${preview}
+      ? `${esc(Tpl.summary(t))}${last ? ' · last ' + esc(relLower(last.date)) : ''}`
+      : 'No exercises yet — add some as you go';
+    return `<section class="hm-today${compact ? ' hm-compact' : ''}" style="--hm-c:${esc(color)}">
+      <div class="hm-next-top"><span class="hm-eyebrow"><i class="hm-cdot"></i>${esc(nextLabel(up))}</span>${pos}</div>
+      <button class="hm-today-main" data-act="nav:go" data-to="routine"${attrs({id: t.id})} aria-label="${esc('Open ' + t.name)}">
+        <h2 class="hm-next-name">${esc(t.name)}</h2>
+        <span class="hm-next-meta">${meta}${ic('chev-r', 15)}</span>
+      </button>
       <button class="btn ${compact ? 'tinted' : 'primary'} lg block hm-go" data-act="hm:start"${attrs({id: t.id})}>${ic('play')}Start workout</button>
-      <button class="hm-alt" data-act="hm:other"${attrs({id: t.id})}>Do a different one</button>
+      <button class="hm-alt" data-act="hm:other"${attrs({id: t.id})}>Something else</button>
     </section>`;
   }
   /* every planned routine is done this week. wg.hit → celebrate; otherwise (and no routine to suggest) nudge to the goal */
@@ -635,102 +736,15 @@
   }
 
   /* ------------------------------------------------------------------
-     11 · bodyweight
-     ------------------------------------------------------------------ */
-  function bodyEntries(){
-    return (S.body || []).filter(b => b && isNum(b.w) && b.w > 0 && typeof b.date === 'string' && b.date.length >= 10)
-      .slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  }
-  /* mirror of Calc.bodyChange(days) on validated entries: latest vs the entry closest to (latest − days) */
-  function bodyChangeClean(ents, days){
-    if(ents.length < 2) return null;
-    const last = ents[ents.length - 1], target = D.add(last.date, -days);
-    let best = null, bd = Infinity;
-    for(const x of ents){ if(x === last) continue; const d = Math.abs(D.diff(x.date, target)); if(d < bd){ bd = d; best = x; } }
-    if(!best || D.diff(last.date, best.date) < Math.max(3, days * 0.4)) return null;
-    return {from: best.w, to: last.w, delta: last.w - best.w, fromDate: best.date, toDate: last.date};
-  }
-  function bodyBlock(showPrompt){
-    const ents = bodyEntries();
-    if(!ents.length){
-      if(!showPrompt) return '';
-      return `${UI.sectionHd('Bodyweight')}
-        <section class="card hm-bw-empty">
-          <span class="hm-bw-ic">${ic('scale')}</span>
-          <div class="grow"><div class="hm-bw-et">Track your bodyweight</div><div class="hm-bw-es">A quick weigh-in each week shows the real trend.</div></div>
-          <button class="btn sm tinted hm-log" data-act="hm:bw">${ic('plus')}Log</button>
-        </section>`;
-    }
-    const last = ents[ents.length - 1];
-    /* newest open bodyweight goal (same pick as Progress › Body) */
-    const goal = (Array.isArray(S.goals) ? S.goals : []).filter(g => g && g.type === 'bw' && !g.doneAt && isNum(g.target) && g.target > 0)
-      .sort((a, b) => (b.created || 0) - (a.created || 0))[0] || null;
-    let start = null;
-    if(goal){
-      const gKey = isNum(goal.created) ? D.fromTs(goal.created) : ents[0].date;
-      start = ents[0];
-      for(const e of ents){ if(e.date <= gKey) start = e; else break; }
-    }
-    /* 30-day change: Calc.bodyChange(30) — the exact number Progress shows */
-    let ch = null;
-    try{ ch = Calc.bodyChange(30); }catch(e){ ch = null; }
-    /* corrupt/undated entries can trip the core helper — then apply the same rule to the clean list */
-    if(!(ch && isNum(ch.delta) && ch.toDate === last.date && typeof ch.fromDate === 'string')) ch = bodyChangeClean(ents, 30);
-    let span = '';
-    if(ch){
-      span = Math.abs(D.diff(ch.toDate, ch.fromDate) - 30) <= 7 ? 'in 30 days' : 'since ' + D.short(ch.fromDate);
-    } else if(ents.length > 1){
-      ch = {delta: last.w - ents[0].w, fromDate: ents[0].date};
-      span = 'since ' + D.short(ents[0].date);
-    } else ch = null;
-    let deltaHtmlStr = '<span class="faint">First entry — log again to see your trend</span>';
-    if(ch){
-      const abs = Math.abs(ch.delta), shown = U.isLb() ? abs / LB : abs;
-      if(shown < 0.05) deltaHtmlStr = `<span class="muted">No change ${esc(span)}</span>`;
-      else {
-        /* ▲/▼ like Progress: green when it moves toward the goal, neutral otherwise */
-        const good = goal && start && ((goal.target < start.w) === (ch.delta < 0));
-        deltaHtmlStr = `<span class="hm-dl ${good ? 'hm-dl-good' : 'hm-dl-neu'}">${ch.delta < 0 ? '▼' : '▲'} ${esc(F.n(shown, 1) + ' ' + U.u)}</span> <span class="muted">${esc(span)}</span>`;
-      }
-    }
-    const sparkPts = ents.filter(e => e.date >= D.add(last.date, -90)).slice(-40).map(e => U.toDisp(e.w));
-    const spark = sparkPts.length >= 2 ? `<div class="hm-bw-spark">${Chart.spark(sparkPts, {w:320, h:46})}</div>` : '';
-    let goalHtml = '';
-    if(goal && start){
-      const total = start.w - goal.target, done = start.w - last.w;
-      const reached = total === 0 ? true : (total > 0 ? last.w <= goal.target : last.w >= goal.target);
-      const p = reached ? 1 : clamp(total ? done / total : 0, 0, 1);
-      const togo = Math.abs((U.toDisp(last.w) || 0) - (U.toDisp(goal.target) || 0));
-      goalHtml = `<div class="hm-bw-goal">
-        <div class="between"><span class="hm-bw-gl">${ic('target', 14)}Goal ${esc(U.fmt(goal.target, 1))}</span><span class="${reached ? 'success semibold' : 'muted'} num">${reached ? 'Reached' : esc(F.n(togo, 1) + ' ' + U.u + ' to go')}</span></div>
-        ${UI.bar(p, reached ? 'success' : '')}
-      </div>`;
-    }
-    return `${UI.sectionHd('Bodyweight')}
-      <section class="card tap hm-bw" data-act="hm:body" role="button" aria-label="Open body stats">
-        <div class="hm-bw-top">
-          <div class="grow" style="min-width:0">
-            <div class="hm-bw-v num">${esc(U.num(last.w))}<small>${esc(U.u)}</small><span class="hm-bw-when">${esc(D.rel(last.date))}</span></div>
-            <div class="hm-bw-s">${deltaHtmlStr}</div>
-          </div>
-          <button class="btn sm tinted hm-log" data-act="hm:bw">${ic('plus')}Log</button>
-        </div>
-        ${spark}
-        ${goalHtml}
-      </section>`;
-  }
-
-  /* ------------------------------------------------------------------
      RENDER
      ------------------------------------------------------------------ */
   function render(){
     const anim = !animated;
     animated = true;
-    lastDay = today(); lastGreeting = D.greeting();
+    lastDay = today(); lastGreeting = Theme.phase;
     const blocks = [];   /* [html, isSection] */
     const add = (html, sec) => { if(html) blocks.push([html, !!sec]); };
 
-    add(bannerBlock());
     if(S.active){
       add(liveBlock());
     } else {
@@ -751,27 +765,32 @@
       else add(noPlanHero());
       if(!restFirst) add(rest);
     }
+    add(bannerBlock());
     const fresh = !S.sessions.length && !Tpl.all().some(t => !t.light);
-    const showChecklist = checklistVisible();
     if(!fresh) add(weekBlock());
     add(checklistBlock(), true);
     add(statsBlock(), true);
     add(prBlock(), true);
     add(lastBlock(), true);
-    const bwInChecklist = showChecklist && !bodyEntries().length;
-    add(bodyBlock(!bwInChecklist), true);
 
     const body = blocks.map(([html, sec], i) =>
       `<div class="hm-b${sec ? ' hm-sec' : ''}${anim ? ' rise' : ''}"${anim ? ` style="--i:${Math.min(i + 1, 9)}"` : ''}>${html}</div>`).join('');
-    return `<div class="hm-root">${titleBlock()}${body}<div class="hm-foot">${ic('lock', 13)}Saved on this device · works offline</div></div>`;
+    return `<div class="hm-root hm-forest">${sceneBlock()}<div class="hm-sheet"><i class="hm-grab" aria-hidden="true"></i>${body}<div class="hm-foot">${ic('lock', 13)}Saved on this device · works offline</div></div></div>`;
   }
 
-  function mount(){
-    if(S.active){ tickFn = tickLive; Tick.on(tickFn); }
+  function onTick(){
+    if(S.active) tickLive();
+    if(++sceneTicks >= 60){ sceneTicks = 0; updateSky(); }
+  }
+  function mount(root){
+    mountScene(root);
+    tickFn = onTick; Tick.on(tickFn);
   }
   function unmount(){
     if(tickFn){ Tick.off(tickFn); tickFn = null; }
+    if(sceneEl && sceneEl.parentNode) sceneEl.parentNode.removeChild(sceneEl);   /* keep the forest alive for the next visit */
   }
+  Theme.on(() => { const c = Router.cur(); if(c && c.name === 'home') updateSky(); });
 
   /* refresh when data changes (never while a sheet/dialog is open; retry after it closes) */
   function scheduleRefresh(){
@@ -789,7 +808,7 @@
   /* coming back to the app on a new day / later in the day → fresh greeting + plan */
   document.addEventListener('visibilitychange', () => {
     if(document.visibilityState !== 'visible' || !lastDay) return;
-    if(lastDay !== today() || lastGreeting !== D.greeting()) scheduleRefresh();
+    if(lastDay !== today() || lastGreeting !== Theme.phase) scheduleRefresh(); else { const c = Router.cur(); if(c && c.name === 'home') updateSky(); }
   });
 
   Router.register('home', {tab:'home', hideResume:true, render, mount, unmount});
@@ -902,6 +921,9 @@
     'hm:day': (el) => HistoryUI.day(el.dataset.date),
     'hm:missed': (el) => chooseWorkout(null, el.dataset.date, el.dataset.id),
     'hm:streak': () => streakSheet(),
+    'hm:level': () => levelSheet(null),
+    'hm:sky': () => skySheet(),
+    'hm:session': (el) => { const ov = UI._ovFor ? UI._ovFor(el) : null; if(ov) ov.close(); setTimeout(() => Router.go('session', {id: el.dataset.id}), ov ? 60 : 0); },
     'hm:target': async (el) => {
       if(streakOv){ streakOv.close(); streakOv = null; }
       const cur = S.profile.weeklyTarget || 3;

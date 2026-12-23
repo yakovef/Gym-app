@@ -345,3 +345,88 @@ button.hm-ck:active{background:var(--surface-2);}
   .hm-day-c{width:32px;height:32px;font-size:13.5px;}
   .hm-stats .s-value{font-size:22px;}
 }
+
+
+/* =====================================================================
+   FOREST HOME — the living scene on top, today's workout on a sheet under it
+   ===================================================================== */
+.hm-forest{--hm-scene-h:clamp(300px, 58svh, 620px);--hm-lap:26px;}
+@media (max-height:700px){ .hm-forest{--hm-scene-h:clamp(250px, 50svh, 400px);} }
+.hm-scene{
+  position:sticky;top:0;z-index:0;height:var(--hm-scene-h);margin:0 calc(-1 * var(--gutter));overflow:hidden;
+  background:linear-gradient(180deg, var(--sky-1), var(--sky-2) 64%, var(--bg));   /* until the forest paints, and if it cannot */
+  color:var(--hm-sky-ink, var(--text));
+}
+.hm-art,.hm-art-in{position:absolute;inset:0;}
+.hm-art-in > svg,.hm-art-in > canvas{width:100%;height:100%;display:block;}
+.hm-scene-top{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-start;gap:8px;padding:calc(var(--safe-top) + 12px) 14px 0 16px;pointer-events:none;}
+.hm-scene-top > *{pointer-events:auto;}
+.hm-when{margin-right:auto;text-align:left;display:flex;flex-direction:column;gap:3px;min-height:44px;color:inherit;}
+.hm-date{font-family:var(--font-display);font-size:18px;font-weight:800;letter-spacing:-.005em;line-height:1.15;}
+.hm-sunline{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;opacity:.84;}
+.hm-chip{
+  position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;flex:none;
+  font-size:13px;font-weight:700;color:#fff;background:rgba(10,24,18,.36);border:1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter:blur(10px) saturate(1.3);backdrop-filter:blur(10px) saturate(1.3);
+  transition:transform var(--dur-1) ease;
+}
+.hm-chip::after{content:"";position:absolute;inset:-5px;}
+.hm-chip:active{transform:scale(.95);}
+.hm-me{width:36px;padding:0;justify-content:center;letter-spacing:.02em;}
+.hm-me-dot{position:absolute;top:-1px;right:-1px;width:10px;height:10px;border-radius:50%;background:var(--sun);box-shadow:0 0 0 2px rgba(10,24,18,.55);}
+.hm-scene-cap{position:absolute;left:16px;right:16px;bottom:calc(var(--hm-lap) + 12px);display:flex;justify-content:center;pointer-events:none;}
+.hm-scene-cap span{
+  font-size:12.5px;font-weight:700;color:#fff;background:rgba(10,24,18,.36);border:1px solid rgba(255,255,255,.14);padding:5px 12px;border-radius:999px;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.hm-sheet{
+  position:relative;z-index:1;margin:calc(-1 * var(--hm-lap)) calc(-1 * var(--gutter)) 0;padding:9px var(--gutter) 0;
+  background:var(--bg);border-radius:var(--hm-lap) var(--hm-lap) 0 0;
+  min-height:calc(100svh - var(--hm-scene-h) + var(--hm-lap) - var(--tabbar-h) - var(--safe-bottom) - 28px);
+  box-shadow:0 -12px 32px rgba(0,0,0,.14);
+}
+.hm-grab{display:block;width:36px;height:4px;border-radius:2px;background:var(--border-2);margin:0 auto 14px;}
+.hm-sheet > .hm-b:first-of-type{margin-top:0;}
+
+/* today: one name, one line, one button */
+.hm-today{padding:0 2px;}
+.hm-today .hm-next-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.hm-today .hm-eyebrow{color:var(--text-2);}
+.hm-cdot{width:8px;height:8px;border-radius:50%;background:var(--hm-c, var(--accent));display:inline-block;flex:none;}
+.hm-today-main{display:block;width:100%;text-align:left;margin-top:7px;border-radius:14px;color:var(--text);}
+.hm-today-main:active{opacity:.7;}
+.hm-today .hm-next-name{font-family:var(--font-display);font-size:30px;font-weight:800;letter-spacing:-.015em;line-height:1.08;margin-top:0;overflow-wrap:anywhere;}
+.hm-today .hm-next-meta{display:flex;align-items:center;gap:3px;margin-top:7px;font-size:14px;color:var(--text-2);font-weight:600;}
+.hm-today .hm-next-meta svg{color:var(--text-3);}
+.hm-today .hm-go{margin-top:16px;}
+.hm-today.hm-compact .hm-next-name{font-size:23px;}
+/* a hero that leads the sheet sits on the sheet itself, not in a card */
+.hm-sheet > .hm-grab + .hm-b > .hero-card{background:none;border:0;box-shadow:none;border-radius:0;padding:0 2px;}
+
+/* sheets opened from the scene: a week, the oak, the sky */
+.hm-wk{display:flex;align-items:center;gap:14px;}
+.hm-wk-stage{display:flex;align-items:flex-end;gap:4px;height:36px;flex:none;}
+.hm-wk-stage i{width:9px;border-radius:5px;background:var(--surface-3);}
+.hm-wk-stage i:nth-child(1){height:12px;} .hm-wk-stage i:nth-child(2){height:20px;} .hm-wk-stage i:nth-child(3){height:28px;} .hm-wk-stage i:nth-child(4){height:36px;}
+.hm-wk-stage i.on{background:var(--accent);}
+.hm-wk-t{font-family:var(--font-display);font-size:21px;font-weight:800;line-height:1.15;}
+.hm-wk-s{color:var(--text-2);font-size:14px;font-weight:600;margin-top:3px;}
+.hm-wk-none{color:var(--text-2);margin-top:14px;font-size:14.5px;line-height:1.45;}
+.hm-lv-name{font-family:var(--font-display);font-size:30px;font-weight:800;line-height:1.1;}
+.hm-lv-sub{color:var(--text-2);font-weight:600;font-size:14px;margin:3px 0 12px;}
+.hm-lv-bar{height:8px;}
+.hm-lv-p{color:var(--text-2);font-size:14.5px;line-height:1.5;margin-top:14px;}
+.hm-lv-steps{display:grid;grid-template-columns:repeat(5, 1fr);gap:12px 4px;margin-top:16px;}
+.hm-lv-step{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:11.5px;font-weight:700;line-height:1.2;color:var(--text-3);}
+.hm-lv-step i{width:22px;height:22px;border-radius:50%;border:2px solid var(--border-2);}
+.hm-lv-step.done{color:var(--text-2);} .hm-lv-step.done i{background:var(--accent);border-color:var(--accent);}
+.hm-lv-step.cur{color:var(--text);} .hm-lv-step.cur i{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft);}
+.hm-lv-step b{font-size:11px;font-weight:600;color:var(--text-3);}
+.hm-ans{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.hm-an{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-width:0;}
+.hm-an:not(.on){opacity:.66;}
+.hm-an-ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--text-3);flex:none;}
+.hm-an.on .hm-an-ic{background:var(--sun-soft);color:var(--sun-ink);}
+.hm-an b{display:block;font-size:14px;} .hm-an small{display:block;font-size:12px;color:var(--text-2);line-height:1.3;}
+.hm-an-hit{box-shadow:0 0 0 2px var(--accent);}
+@media (max-width:359px){ .hm-ans{grid-template-columns:1fr;} .hm-date{font-size:16px;} }
