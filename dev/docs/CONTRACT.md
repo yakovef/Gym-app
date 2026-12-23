@@ -202,11 +202,16 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
     tone:'accent'|'sun'|'warn'|'info', title, text, act, data}]`. `act` + `data` are a ready-made tap action for the card
     (`attrs({act, …data})` style: e.g. `act:'ex:open', data:{id}`), or `act: ''` when the card is only information.
   - `month(key)` → recap of the month that holds the date key, or `null` when nothing was logged in it:
-    `{key:'YYYY-MM-01', label:'December 2026', partial (month still running), workouts, light, home, days, dur (sec), vol (kg),
-    sets, reps, prs:[rec…] (as in Calc.prMap, newest first), muscles:{muscleId: hard sets}, top:[{m, sets}] (≤ 5, largest first),
-    lifts:[{exId, sessions, from, to, pct}] (est. 1RM at the start of the month → best in it; lifts trained twice or more,
-    best gain first), best: lifts[0]|null, weeks:[Grove.week(key)…] (weeks that start in the month),
-    prev:{key, label, workouts, dur, vol, sets, prs (count)}|null, delta:{workouts, vol, dur}|null}`.
+    `{key:'YYYY-MM-01', label:'December 2026', partial (month still running), workouts (counted ones), light (bonus sessions),
+    home, days, dur (sec; 0 when the sessions carry no duration, so hide it then), vol (kg), sets, reps,
+    prs:[rec…] (as in Calc.prMap, newest first), prCount (the number to show: same counting as the rest of the app),
+    muscles:{muscleId: hard sets}, top:[{m, sets}] (≤ 5, largest first),
+    lifts:[{exId, sessions, from, to, pct, unit:'kg'|'reps'}] (only lifts that improved, trained twice or more in the month:
+    est. 1RM coming into the month → best in it, bodyweight lifts by reps; best gain first, ≤ 5), best: lifts[0]|null,
+    weeks:[Grove.week(key)…] (weeks that start in the month),
+    prev:{key, label, workouts, dur, vol, sets, prs (count), same:{to, workouts, dur, vol, sets, prs}|null}|null
+    (`same` = the month before up to the same day; only for a month still running),
+    delta:{workouts, vol, dur}|null (this month − the month before; against `prev.same` while the month is running)}`.
   - `months()` → `['YYYY-MM-01', …]` every month that has a workout, newest first.
 - `ExUI` (owner: train) — `pick({title, multi, exclude, m})` → Promise<[exIds]>, `open(exId)` (default: go to 'exercise'),
   `editCustom(id|null, preset)` → Promise<id|null>.
