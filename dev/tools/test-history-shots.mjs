@@ -23,7 +23,7 @@ for(const ph of phases){
   await t.eval(() => Router.tab('history')); await wait(t); await shot('01-list');
   await t.eval(() => window.scrollTo(0, 900)); await wait(t); await shot('02-list-scrolled');
   await t.eval(() => window.scrollTo(0, 0));
-  await t.page.click('.hi-top .seg button[data-v="cal"]'); await wait(t, 400); await shot('03-cal');
+  await t.page.click('.hi-vt button[data-v="cal"]'); await wait(t, 400); await shot('03-cal');
   await t.eval(() => window.scrollTo(0, 700)); await wait(t); await shot('04-cal-low');
   await t.eval((d) => HistoryUI.day(d), ids.homeDate); await wait(t, 500); await shot('05-daysheet');
   await t.eval(() => UI.closeAll ? UI.closeAll() : history.back()); await wait(t, 500);

@@ -401,7 +401,7 @@
       deltaHtml = (ms.n || pv.n) ? (dn ? vsTxt(dn) : `Same as ${esc(prevName)}`) : 'Nothing logged';
     }
     const any = filter === 'all' ? ms.n : index().list.some(s => s.date.slice(0, 7) === mk);
-    const recapBtn = any ? `<button class="hi-calrecap" data-act="hi:recap"${attrs({key: calMonth})}>${ic('chart', 16)}<span>${esc(D.monthName(calMonth))} recap</span>${ic('chev-r', 16)}</button>` : '';
+    const recapBtn = any ? `<button class="hi-calrecap" data-act="hi:recap"${attrs({key: calMonth})}>${ic('chart', 16)}<span>${esc(mName(calMonth))} recap</span>${ic('chev-r', 16)}</button>` : '';
     const vp = volParts(ms.vol);
     const daysIn = mk === today().slice(0, 7) ? +today().slice(8) : D.daysInMonth(calMonth);
     return `<div class="hi-msum">
@@ -716,7 +716,7 @@
     const e1Pr = !!e1 && recs.some(r => r.kind === 'e1rm');
     /* an Est. 1RM record is shown (gold) in the footer cell — the trophy line lists the others */
     const lineRecs = e1 ? recs.filter(r => r.kind !== 'e1rm') : recs;
-    const prLine = lineRecs.length ? `<div class="hi-exprs">${ic('trophy')}<span>${lineRecs.map(r => `<span class="nowrap">${esc(PR_LABEL[r.kind] || 'Record')} <b class="num">${esc(prValue(r, type))}</b></span>`).join('<i>·</i>')}</span></div>` : '';
+    const prLine = lineRecs.length ? `<div class="hi-exprs">${ic('trophy')}<span>${lineRecs.map(r => `<span class="hi-nw">${esc(PR_LABEL[r.kind] || 'Record')} <b class="num">${esc(prValue(r, type))}</b></span>`).join('<i>·</i>')}</span></div>` : '';
     const tags = (missing ? `<span class="tag warn">Not in library</span>` : `<span class="tag">${esc(Ex.muscleName(def.m))}</span>`) + (linked ? `<span class="tag info">${ic('link')}Superset</span>` : '');
     const badge = prm.badge.has(i) ? UI.prBadge('PR') : '';
     const title = `<span class="hi-exn-row"><span class="hi-exn">${esc(exName(e.exId))}</span>${badge}</span>`;
@@ -994,11 +994,197 @@
     bits.push(plural(x.sets, 'set'));
     return `<button class="hi-drow" data-act="hi:open"${attrs({id: s.id})} style="--rc:${colorOf(s)}">
       <span class="hi-drow-ic">${ic(s.bonus ? 'zzz' : 'dumbbell')}</span>
-      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}${isHome(s) ? homeTag() : ''}</span><span class="hi-drow-s num">${bits.map(b => `<span class="nowrap">${esc(b)}</span>`).join(' · ')}</span></span>
+      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}</span><span class="hi-drow-s num">${isHome(s) ? homeTag() : ''}${bits.map(b => `<span class="hi-nw">${esc(b)}</span>`).join(' · ')}</span></span>
       ${ic('chev-r', 18, 'hi-drow-chev')}
     </button>`;
   }
+
+  /* ------------------------------------------------------------------
+     monthly recap — HistoryUI.recap(key). One sheet, built from big stat
+     tiles out of Insights.month(key); arrows step month by month between
+     the first month with a workout and the running month.
+     ------------------------------------------------------------------ */
+  const monthOf = (k) => D.monthStart(isKey(k) ? k : today());
+  function recapRange(){
+    const ms = Insights.months() || [];
+    const cur = D.monthStart(today());
+    return {first: ms.length ? ms[ms.length - 1] : cur, last: ms.length && ms[0] > cur ? ms[0] : cur};
+  }
+  const mName = (k) => D.fmt(k, {month:'long'});
+  /* units in a duration / volume string get the small unit style: "21h 05m" → 21<small>h</small> 05<small>m</small> */
+  const bigNum = (txt) => esc(txt).replace(/([0-9])\s?([a-zA-Z]+)/g, '$1<small>$2</small>');
+  /* a difference in words a person would use; "more" gets the accent, "fewer / less" stays neutral */
+  function versus(d, amount, ref, less){
+    const r = `<span class="hi-nw">${esc(ref)}</span>`;
+    if(d > 0) return `<span class="hi-rc-up">${ic('arrow-up', 12)}${esc(amount)} more</span> than ${r}`;
+    if(d < 0) return `${esc(amount)} ${less} than ${r}`;
+    return `Same as ${r}`;
+  }
+  function recapTiles(m){
+    const p = m.prev, ps = p ? (m.partial && p.same ? p.same : p) : null;
+    /* a month still running is compared with the same days of the month before: "Nov 1–23" */
+    const ref = p ? (m.partial && p.same ? D.fmt(p.key, {month:'short'}) + ' 1–' + (+p.same.to.slice(8)) : mName(p.key)) : '';
+    const firstMonth = m.key === recapRange().first;
+    const sub = (d, amount, less) => ps ? versus(d, amount, ref, less) : '';
+    const tiles = [];
+    const dW = ps ? m.workouts - ps.workouts : 0;
+    tiles.push({l: m.workouts === 1 ? 'Workout' : 'Workouts', v: esc(F.int(m.workouts)), s: ps ? sub(dW, F.int(Math.abs(dW)), 'fewer') : (firstMonth ? 'First month in the log' : '')});
+    if(m.dur > 0){
+      const dD = ps && ps.dur > 0 ? Math.round((m.dur - ps.dur) / 60) * 60 : 0;
+      tiles.push({l:'Time', v: bigNum(F.dur(m.dur)), s: ps && ps.dur > 0 ? sub(dD, F.dur(Math.abs(dD)), 'less') : ''});
+    } else {
+      const dS = ps ? m.sets - ps.sets : 0;
+      tiles.push({l: m.sets === 1 ? 'Set' : 'Sets', v: esc(F.int(m.sets)), s: sub(dS, F.int(Math.abs(dS)), 'fewer')});
+    }
+    const vp = volParts(m.vol);
+    const dV = ps ? m.vol - ps.vol : 0;
+    const same = ps ? F.vol(Math.abs(dV)) === F.vol(0) || Math.abs(dV) < 0.5 : true;
+    tiles.push({l:'Volume', v: m.vol > 0 ? esc(vp.v) + (vp.u ? `<small>${esc(vp.u)}</small>` : '') : esc(F.int(m.reps)) + '<small>reps</small>',
+      s: m.vol > 0 && ps && ps.vol > 0 ? sub(same ? 0 : dV, F.vol(Math.abs(dV)), 'less') : ''});
+    const dR = ps ? m.prCount - ps.prs : 0;
+    tiles.push({l: m.prCount === 1 ? 'Record' : 'Records', v: esc(F.int(m.prCount)), cls: m.prCount > 0 ? ' sun' : '', s: ps && (m.prCount || ps.prs) ? sub(dR, F.int(Math.abs(dR)), 'fewer') : ''});
+    return `<div class="hi-rc-tiles">${tiles.map(t => `<div class="hi-rc-tile${t.cls || ''}"><div class="hi-rc-l">${esc(t.l)}</div><div class="hi-rc-v num">${t.v}</div>${t.s ? `<div class="hi-rc-s">${t.s}</div>` : ''}</div>`).join('')}</div>`;
+  }
+  function recapFacts(m){
+    const bits = [plural(m.days, 'day') + ' trained'];
+    if(m.dur > 0) bits.push(plural(m.sets, 'set'));
+    if(m.light > 0) bits.push(plural(m.light, 'rest-day session'));
+    if(m.home > 0) bits.push(m.home + ' at home');
+    return `<div class="hi-rc-facts num">${bits.map(b => `<span class="tag">${esc(b)}</span>`).join('')}</div>`;
+  }
+  function recapMuscles(m){
+    const ids = Object.keys(m.muscles || {}).filter(k => BodyMap.has(k) && m.muscles[k] > 0);
+    if(!ids.length || !m.top.length) return '';
+    const max = Math.max(...ids.map(k => m.muscles[k]));
+    const vals = {};
+    ids.forEach(k => { vals[k] = m.muscles[k] / max; });
+    const topMax = m.top[0].sets || 1;
+    const sets = (x) => F.n(x, x % 1 ? 1 : 0);
+    return `<section class="hi-rc-sec">
+      <h4 class="hi-rc-h">Muscles<span>hard sets</span></h4>
+      <div class="hi-rc-card hi-rc-mus">
+        <div class="hi-rc-fig">${BodyMap.svg(vals, {h: 172, label: 'Muscles trained in ' + m.label})}${BodyMap.legend('Fewer sets', 'More')}</div>
+        <div class="hi-rc-top">${m.top.map(t => `<div class="hi-rc-m"><span class="hi-rc-mn">${esc(Ex.muscleName(t.m))}</span><span class="hi-rc-mv num">${esc(sets(t.sets))}</span><span class="hi-rc-mb"><i style="width:${clamp(Math.round(t.sets / topMax * 100), 4, 100)}%"></i></span></div>`).join('')}</div>
+      </div>
+    </section>`;
+  }
+  /* records of the month, one row per lift: its newest record of each kind */
+  function recapRecords(m, all){
+    const by = new Map();
+    (m.prs || []).forEach(r => {
+      if(!r || !r.exId) return;
+      let g = by.get(r.exId);
+      if(!g){ g = {exId: r.exId, date: r.date, sid: r.sid, kinds: {}}; by.set(r.exId, g); }
+      if(!g.kinds[r.kind]) g.kinds[r.kind] = r;
+    });
+    const rows = Array.from(by.values());
+    if(!rows.length) return '';
+    const row = (g) => {
+      const type = Ex.type(g.exId);
+      const recs = Object.keys(g.kinds).map(k => g.kinds[k]).sort((a, b) => (PR_ORDER[a.kind] == null ? 9 : PR_ORDER[a.kind]) - (PR_ORDER[b.kind] == null ? 9 : PR_ORDER[b.kind])).slice(0, 2);
+      return `<button class="hi-rc-rec" data-act="hi:open"${attrs({id: g.sid})}>
+        <span class="hi-rc-rec-ic">${ic('trophy', 16)}</span>
+        <span class="hi-rc-rec-m"><span class="hi-rc-rec-n">${esc(exName(g.exId))}</span><span class="hi-rc-rec-s num">${recs.map(r => `<span class="hi-nw">${esc(PR_LABEL[r.kind] || 'Record')} <b>${esc(prValue(r, type))}</b></span>`).join('')}</span></span>
+        <span class="hi-rc-rec-d num">${esc(D.short(g.date))}</span>
+      </button>`;
+    };
+    const shownRows = all ? rows : rows.slice(0, RECAP_RECS);
+    const rest = rows.length - shownRows.length;
+    return `<section class="hi-rc-sec">
+      <h4 class="hi-rc-h">Records<span>${esc(plural(rows.length, 'lift'))}</span></h4>
+      <div class="hi-rc-card hi-rc-recs">${shownRows.map(row).join('')}${rest > 0 ? `<button class="hi-rc-all" data-act="hi:rcAll">Show all ${rows.length}${ic('chev-d', 16)}</button>` : ''}</div>
+    </section>`;
+  }
+  function liftGain(l){
+    return l.unit === 'kg'
+      ? {from: U.fmt(l.from), to: U.fmt(l.to), what: E1RM}
+      : {from: F.int(Math.round(l.from)), to: plural(Math.round(l.to), 'rep'), what: 'Best set'};
+  }
+  const pctTxt = (l) => '+' + F.n(l.pct * 100, l.pct < 0.1 ? 1 : 0).replace(/\.0$/, '') + '%';
+  function recapBest(m){
+    const b = m.best;
+    if(!b) return '';
+    const g = liftGain(b);
+    const others = (m.lifts || []).slice(1, 4);
+    return `<section class="hi-rc-sec">
+      <h4 class="hi-rc-h">Biggest improvement</h4>
+      <div class="hi-rc-card hi-rc-best">
+        <div class="hi-rc-best-n">${esc(exName(b.exId))}</div>
+        <div class="hi-rc-best-v num"><span class="hi-rc-from">${esc(g.from)}</span>${ic('arrow-r', 18)}<span class="hi-rc-to">${esc(g.to)}</span><span class="hi-rc-pct">${esc(pctTxt(b))}</span></div>
+        <div class="hi-rc-best-s">${esc(g.what)} · ${esc(plural(b.sessions, 'session'))} this month</div>
+        ${others.length ? `<div class="hi-rc-also">${others.map(l => `<div class="hi-rc-al"><span class="ellipsis">${esc(exName(l.exId))}</span><span class="num">${esc(pctTxt(l))}</span></div>`).join('')}</div>` : ''}
+      </div>
+    </section>`;
+  }
+  /* the one forest element of the Log: the trees that grew in the month's weeks */
+  function recapWeeks(m){
+    const ws = (m.weeks || []).filter(w => w && isKey(w.key) && w.key <= today());   /* weeks that have begun */
+    if(!ws.length) return '';
+    const size = [0, 15, 21, 28, 36];
+    const col = (w) => {
+      const st = clamp(parseInt(w.stage, 10) || 0, 0, 4);
+      const name = st ? (w.stageName || Grove.STAGE_NAMES[st]) : (w.current ? 'Not yet' : Grove.STAGE_NAMES[0]);
+      const range = D.fmt(w.key, {month:'short', day:'numeric'});
+      const label = (w.current ? 'This week' : 'Week of ' + range) + ': ' + name + ', ' + plural(w.count || 0, 'workout');
+      return `<div class="hi-rc-wk s${st}${w.current ? ' cur' : ''}" role="img" aria-label="${esc(label)}">
+        <span class="hi-rc-tree">${st ? ic(st === 1 ? 'sprout' : 'tree', size[st]) : '<i></i>'}</span>
+        <span class="hi-rc-wn">${esc(name)}</span>
+        <span class="hi-rc-wd num">${esc(w.current ? 'This week' : range)}</span>
+      </div>`;
+    };
+    return `<section class="hi-rc-sec">
+      <h4 class="hi-rc-h">Weeks<span>one tree for each</span></h4>
+      <div class="hi-rc-card hi-rc-weeks n${ws.length}">${ws.map(col).join('')}</div>
+    </section>`;
+  }
+  function recapLead(m){
+    const days = plural(m.days, 'day');
+    if(m.partial){
+      const left = D.daysInMonth(m.key) - (+today().slice(8));
+      return `<div class="hi-rc-lead"><span class="hi-rc-run">${ic('clock', 13)}Still running${left > 0 ? ' · ' + esc(plural(left, 'day')) + ' left' : ''}</span><p>${esc(mName(m.key))} so far: you trained on ${esc(days)}.</p></div>`;
+    }
+    return `<div class="hi-rc-lead"><p>You trained on ${esc(days)} in ${esc(mName(m.key))}.</p></div>`;
+  }
+  function recapBody(key, all){
+    const m = Insights.month(key);
+    if(!m){
+      const cur = key === D.monthStart(today());
+      return UI.empty({icon:'calendar', title: cur ? 'Nothing logged yet this month' : 'Nothing logged in ' + D.monthName(key, true), text: cur ? 'The recap fills in with your first workout of the month.' : 'Months with a workout get a recap here.'});
+    }
+    return `<div class="hi-rc">${recapLead(m)}${recapTiles(m)}${recapFacts(m)}${recapMuscles(m)}${recapRecords(m, all)}${recapBest(m)}${recapWeeks(m)}</div>`;
+  }
+  function recapText(m){
+    const head = [nWorkouts(m.workouts)];
+    if(m.dur > 0) head.push(F.dur(m.dur));
+    if(m.vol > 0) head.push(F.vol(m.vol));
+    if(m.prCount > 0) head.push(plural(m.prCount, 'record'));
+    const lines = [m.label + (m.partial ? ' so far' : ''), head.join(' · ')];
+    if(m.top && m.top.length) lines.push('Most trained: ' + m.top.slice(0, 3).map(t => Ex.muscleName(t.m)).join(', '));
+    if(m.best){ const g = liftGain(m.best); lines.push('Biggest improvement: ' + exName(m.best.exId) + ', ' + g.from + ' → ' + g.to + ' (' + pctTxt(m.best) + ')'); }
+    lines.push('', 'Logged with ' + APP_NAME);
+    return lines.join('\n');
+  }
+  function recapPaint(){
+    if(!recap) return;
+    const sh = recap.sheet, r = recapRange();
+    const has = !!Insights.month(recap.key);
+    sh.setTitle(D.monthName(recap.key, true));
+    sh.set(recapBody(recap.key, recap.all));
+    sh.setFooter(has ? `<button class="btn tinted block" data-act="hi:rcShare">${ic('share')}Share as text</button>` : '');
+    const prev = $('[data-act="hi:rcNav"][data-d="-1"]', sh.el), next = $('[data-act="hi:rcNav"][data-d="1"]', sh.el);
+    if(prev) prev.disabled = recap.key <= r.first;
+    if(next) next.disabled = recap.key >= r.last;
+  }
+  function openRecap(key){
+    const k = monthOf(key);
+    if(recap){ recap.key = k; recap.all = false; recapPaint(); recap.sheet.body.scrollTop = 0; return; }
+    const nav = `<div class="hi-rc-nav"><button class="icon-btn sm" data-act="hi:rcNav" data-d="-1" aria-label="Previous month">${ic('chev-l')}</button><button class="icon-btn sm" data-act="hi:rcNav" data-d="1" aria-label="Next month">${ic('chev-r')}</button></div>`;
+    recap = {key: k, all: false, sheet: null};
+    recap.sheet = UI.sheet({title: D.monthName(k, true), cls:'hi-rc-sheet', full: true, headerRight: nav, body: '', footer: ' ', onClose: () => { recap = null; }});
+    recapPaint();
+  }
   Object.assign(HistoryUI, {
+    recap(key){ try{ openRecap(key); }catch(e){ logError(e, 'hi.recap'); recap = null; } },
     day(dateKey){
       if(!isKey(dateKey)) return;
       const ss = allOnDate(dateKey);
@@ -1076,6 +1262,30 @@
       paintCal(dir);
     },
     'hi:heat': (el) => HistoryUI.day(el.dataset.date),
+    'hi:recap': (el) => HistoryUI.recap(el.dataset.key),
+    'hi:rcNav': (el) => {
+      if(!recap) return;
+      const r = recapRange(), next = D.addMonths(recap.key, parseInt(el.dataset.d, 10) || 0);
+      if(next < r.first || next > r.last || next === recap.key) return;
+      recap.key = next; recap.all = false;
+      haptic(6);
+      recapPaint();
+      recap.sheet.body.scrollTop = 0;
+      const b = $('.hi-rc', recap.sheet.body);
+      if(b) b.classList.add('hi-fade');
+    },
+    'hi:rcAll': () => {
+      if(!recap) return;
+      const m = Insights.month(recap.key); if(!m) return;
+      recap.all = true;
+      const sec = $('.hi-rc-recs', recap.sheet.body);
+      if(sec){ const tmp = document.createElement('div'); tmp.innerHTML = recapRecords(m, true); sec.parentNode.replaceWith(tmp.firstElementChild); }
+    },
+    'hi:rcShare': async () => {
+      if(!recap) return;
+      const m = Insights.month(recap.key); if(!m) return;
+      await Files.shareText(recapText(m), m.label);
+    },
     'hi:more': (el) => more(el.dataset.id),
     'hi:edit': (el) => Workout.edit(el.dataset.id),
     'hi:repeat': (el) => Workout.start({fromSession: el.dataset.id}),

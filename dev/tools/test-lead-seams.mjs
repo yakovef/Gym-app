@@ -85,7 +85,7 @@ if (other) {
   const st = await t.eval(() => ({ tplId: S.active && S.active.tplId, done: S.active ? S.active.ex.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0) : -1, route: Router.cur().name }));
   ok(st.tplId === two[0] && st.done === 1 && st.route === 'workout', 'choosing Resume keeps the open workout and its sets', st);
 }
-await t.eval(() => { S.active = null; Rest.stop(); Store.flushActive(); Router.tab('train'); }); await p.waitForTimeout(500);
+await t.eval(() => { S.active = null; Store.flushActive(); Router.tab('train'); }); await p.waitForTimeout(500);
 
 // 7 ---------------------------------------------------------------  routine screen -> Home version -> the builder, on that version
 await t.eval((id) => Router.go('routine', { id }), tpl.id); await p.waitForTimeout(700);
