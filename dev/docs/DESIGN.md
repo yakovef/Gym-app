@@ -282,3 +282,25 @@ wrong tap, two tabs, a backup from the first version). All eight are fixed:
 Still not covered by any of this: a real phone's quota (every "full phone" here is a counted limit in a test browser),
 Safari itself, and two tabs at the same instant.
 
+A seventh check (one verifier again, `tools/qa-st4-*`, also run by `tools/run-st2.sh`) attacked the code of the
+sixth check's fixes: 6 findings, every one of them needing a second bring-over that is then undone, two tabs, or a
+phone that is full at exactly the wrong tap. All six are fixed, and the first one changed a rule rather than adding
+a patch:
+
+- **A record entry counts only for the bring-over the app's log carries right now.** "That one or an earlier one"
+  was the hole: a value changed in the preview, brought over, changed back in a preview tab that was never
+  reloaded, brought over again, and the second bring-over undone, was read as "edited here" and not offered.
+- **The decisions of the bring-over before the last are kept**, so undoing the last one brings back exactly what it
+  brought, and the app still knows that those items were edited in the preview.
+- **A bring-over whose choices could not be remembered says so** (the log is stored, the phone had no room for the
+  rest); the app then asks again instead of deciding.
+- **The "held" workout** (two in progress, no room): the warning goes when that workout ends; another tab can no
+  longer end or replace it.
+- **"Copy my log again" includes the record**: a copy whose record does not fit is refused whole.
+- **The recovery sheet asks before "Restore" or "Import" writes over a damaged log that could not be kept aside.**
+
+What this round showed about the method: each review of new storage code found less (13, 13, 8, 6) and further from
+ordinary use, and the last one found nothing that one person on one phone with free space can reach. The code that
+came out of it is larger than a personal gym log needs; the line was drawn here. A further round would be checking
+fixes to situations that need two undone bring-overs.
+

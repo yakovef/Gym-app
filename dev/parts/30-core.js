@@ -462,6 +462,13 @@ const Store = {
     /* all or nothing: the safety copy of the preview's log, the fresh copy, the workout in progress, half-written
        forms and the record of what both logs have in common either all change or are all put back (see _hold) */
     this.recopyWhy = 'nocopy';
+    /* a stored workout in progress that this instance has not taken in and that has no safety copy yet must not go
+       with the old log: with a workout on screen it gets its safety copy now (or nothing is copied); with none on
+       screen it is taken in, so that the safety copy made below holds it */
+    if(this._draftHeld){
+      if(S.active){ if(this._keepStoredDraft() === 'held') return false; }
+      else{ this._adoptDraft(); this._draftHeld = false; }
+    }
     let back = null;
     try{ back = this._hold(this._snapKeys().concat([STORE_KEY, ACTIVE_KEY, BASE_KEY], this._draftKeys())); }catch(e){ return false; }
     const hadActive = this._hadActive;
@@ -473,8 +480,12 @@ const Store = {
     S.active = null; this.rev++;
     if(!this.flush(true, true)){ back(); this._hadActive = hadActive; this.emit('change'); this.recopyWhy = 'noroom'; return false; }
     this._hadActive = true; this.flushActive();
-    this.emit('change');
+    /* both logs are the same now: the record starts again. It is part of the copy: an old one would describe the
+       log that has just been replaced, so when the new one cannot be stored everything is put back */
+    try{ localStorage.removeItem(BASE_KEY); }catch(e){}
     this._baseSync();
+    if(this._baseErr){ back(); this._hadActive = hadActive; this.emit('change'); this.recopyWhy = 'noroom'; return false; }
+    this.emit('change');
     this.recopyWhy = '';
     return true;
   },
@@ -484,6 +495,7 @@ const Store = {
      preview starts (in load, so that it is done before anything else happens) and after "Copy my log again". An entry is only ever set while both logs hold the same content, and only
      the preview's own key is written. */
   _baseSync(){
+    this._baseErr = false;        /* true = the record should have been written and could not be */
     if(CHANNEL !== 'preview' || !S) return false;
     /* only a log that is stored counts: one that is in memory but could not be written is not what a relaunch finds */
     if(this.loadFailed || this._unread || !this.lastWriteOk) return false;
@@ -518,7 +530,7 @@ const Store = {
       }
       if(dirty) localStorage.setItem(BASE_KEY, JSON.stringify(base));
       return dirty;
-    }catch(e){ logError(e, 'store.base'); return false; }
+    }catch(e){ this._baseErr = true; logError(e, 'store.base'); return false; }
   },
   /* How the live app's data compares with this copy (preview channel): {sessions, newer} or null. */
   liveInfo(){
@@ -548,7 +560,15 @@ const Store = {
      not in it, and tied to it by a stamp ('@' here, meta.previewAdopted in the log): once the log is taken back to
      an earlier state (a safety copy restored, an older backup put in its place) the decisions made after that
      state no longer count, and what the preview holds is offered again. */
-  _pvSeen(){ try{ const o = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); return (o && typeof o === 'object' && !Array.isArray(o) && isNum(o['@']) && o['@'] === S.meta.previewAdopted) ? o : {}; }catch(e){ return {}; } },
+  /* the decisions that belong to the bring-over this log carries: those of the last one or, once the last one has
+     been undone, those of the one before it (kept beside them as `prev`) */
+  _pvSeen(){
+    try{
+      const o = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'), at = S.meta.previewAdopted;
+      const fits = (x) => !!(x && typeof x === 'object' && !Array.isArray(x) && isNum(x['@']) && x['@'] === at);
+      return fits(o) ? o : ((o && typeof o === 'object' && fits(o.prev)) ? o.prev : {});
+    }catch(e){ return {}; }
+  },
   /* the content both logs last had in common, as the preview recorded it (see _baseSync); {} when it never did */
   _pvBase(raw){ try{ const o = JSON.parse(raw || 'null'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } },
   /* Live channel, once it replaces the preview: what the preview's own data holds that this log lacks or has in
@@ -576,7 +596,7 @@ const Store = {
         /* what the preview recorded as in common, as far as it holds for THIS log: an entry made under a bring-over
            that this log does not carry (it was undone here) says nothing about it */
         const cur = (isNum(S.meta.previewAdopted) && S.meta.previewAdopted > 0) ? S.meta.previewAdopted : 0;
-        const rec = (v) => { if(typeof v !== 'string') return undefined; const i = v.indexOf('@'); return i < 0 ? v : ((+v.slice(i + 1) || 0) > cur ? undefined : v.slice(0, i)); };
+        const rec = (v) => { if(typeof v !== 'string') return undefined; const i = v.indexOf('@'), at = i < 0 ? 0 : +v.slice(i + 1); return (i >= 0 && !(at > 0)) || at !== cur ? undefined : (i < 0 ? v : v.slice(0, i)); };
         info = {sessions: p.sessions.length, extra: 0, last: '', more: 0, changed: 0, both: 0, unsure: 0, fresh: {}, diff: {}};
         for(const [list, key] of this._PV_LISTS){
           const mine = new Map(S[list].map(x => [x[key], x])), was = seen[list] || {};
@@ -657,7 +677,7 @@ const Store = {
     /* everything the preview holds right now counts as decided on */
     /* later than the one this log carries, whatever the phone's clock says: the record of what both logs have in
        common is read by it (see _baseSync) */
-    const stamp = Math.max(Date.now(), (isNum(S.meta.previewAdopted) ? S.meta.previewAdopted : 0) + 1), now = {'@': stamp};
+    const stamp = Math.max(Date.now(), (Number.isSafeInteger(S.meta.previewAdopted) ? S.meta.previewAdopted : 0) + 1), now = {'@': stamp};
     for(const [list, key] of this._PV_LISTS){ now[list] = {}; p[list].forEach(x => { if(x && x[key] != null) now[list][x[key]] = this._fp(x); }); }
     for(const m of this._PV_MAPS){ now[m] = {}; Object.keys(p[m] || {}).forEach(k => { now[m][k] = this._fp(p[m][k]); }); }
     this._pvCache = null;
@@ -666,9 +686,21 @@ const Store = {
     /* the decisions are remembered only once the log that carries them out is stored: after a failed write a
        relaunch finds the old log, and must be offered everything again */
     const stored = this.flush(true);
-    if(stored){ try{ localStorage.setItem(SEEN_KEY, JSON.stringify(now)); }catch(e){ logError(e, 'store.pvseen'); } }
+    /* remembered:false = the log is stored but the decisions are not (no room): nothing is lost, the owner is asked
+       again about what differs, and the caller says so */
+    let remembered = false;
+    if(stored){
+      /* beside them, the decisions of the bring-over this log carried until now: should this one be undone, the
+         log carries that one again and they count again. Without room for both, the new ones alone */
+      if(isNum(seen['@'])){ const keep = Object.assign({}, seen); delete keep.prev; now.prev = keep; }
+      try{ localStorage.setItem(SEEN_KEY, JSON.stringify(now)); remembered = true; }
+      catch(e){
+        try{ if(!now.prev) throw e; delete now.prev; localStorage.setItem(SEEN_KEY, JSON.stringify(now)); remembered = true; }
+        catch(e2){ logError(e2, 'store.pvseen'); }
+      }
+    }
     this._pvCache = null;
-    return Object.assign({taken, left, stored}, res);
+    return Object.assign({taken, left, stored, remembered}, res);
   },
   /* Live channel: the room the preview's own data takes on this phone, and removing it (its log, its safety copies,
      a workout in progress there). Only ever on the owner's request. */
@@ -735,6 +767,10 @@ const Store = {
      stored one goes into a safety copy ('kept') before the one on screen may be written in its place. With no room
      for that copy it stays where it is ('held'), and flushActive does not store the one on screen until there is.
      false: nothing in storage needs keeping. */
+  /* a workout is on screen and is not being stored, because another one is in storage without a safety copy.
+     (_draftHeld itself stays set after that workout has ended: until the stored one has been taken in, has a
+     safety copy or is gone, it also keeps the NEXT workout started here from being written over it.) */
+  heldNow(){ return !!(this._draftHeld && S && S.active); },
   _keepStoredDraft(){
     const done = (a) => (a && Array.isArray(a.ex)) ? a.ex.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.filter(s => s && s.done).length : 0), 0) : 0;
     try{
@@ -1066,12 +1102,12 @@ const Store = {
      in place of S (the old one must still be what it was). Throws when storage cannot be read. */
   _hold(list){
     const was = {S, json: this._lastJson, clean: this._savedRev === this.rev, failed: this.loadFailed, unread: this._unread,
-      ok: this.lastWriteOk, quota: this.quotaHit, found: this._foundAt};
+      ok: this.lastWriteOk, quota: this.quotaHit, found: this._foundAt, held: this._draftHeld};
     const keys = {};
     for(const k of list) keys[k] = localStorage.getItem(k);
     return () => {
       S = this.s = was.S; this._lastJson = was.json; this.loadFailed = was.failed; this._unread = was.unread;
-      this.lastWriteOk = was.ok; this.quotaHit = was.quota; this._foundAt = was.found;
+      this.lastWriteOk = was.ok; this.quotaHit = was.quota; this._foundAt = was.found; this._draftHeld = was.held;
       this.rev++; if(was.clean) this._savedRev = this.rev;
       const ch = [];
       for(const k of Object.keys(keys)){
@@ -1323,6 +1359,16 @@ window.addEventListener('storage', (e) => {
   if(!S || Store.loadFailed) return;
   /* the in-progress workout changed in another instance */
   if(e.key === ACTIVE_KEY){
+    /* the workout on screen here is not the stored one (it is held back until the stored one has a safety copy):
+       what another instance does with the stored one neither ends nor replaces it. Once the stored one is gone,
+       nothing is in the way any more */
+    if(Store._draftHeld){
+      if(S.active){
+        if(!e.newValue){ Store._draftHeld = false; try{ Store.saveActiveSoon(); App.updateChrome(); }catch(_){} }
+        return;
+      }
+      Store._draftHeld = false;        /* no workout on screen here: the stored one is taken in below like any other, or it is gone */
+    }
     const ae = document.activeElement;
     const typing = !!(ae && ae.classList && ae.classList.contains('wk-in'));
     if(!e.newValue){
@@ -3421,10 +3467,10 @@ const App = {
   /* persistent warning when nothing can be saved */
   _sysBanner(){
     let el = document.getElementById('sys-banner');
-    const msg = !Store.storageOk ? 'Storage is blocked here (private browsing?) — workouts won’t be saved.' : ((Store.quotaHit || Store._draftHeld) ? 'Storage is full — new data isn’t being saved.' : (Store.loadFailed ? 'Your saved data couldn’t be read — nothing is being saved until you choose what to do.' : ''));
+    const msg = !Store.storageOk ? 'Storage is blocked here (private browsing?) — workouts won’t be saved.' : ((Store.quotaHit || Store.heldNow()) ? 'Storage is full — new data isn’t being saved.' : (Store.loadFailed ? 'Your saved data couldn’t be read — nothing is being saved until you choose what to do.' : ''));
     if(!msg){ if(el) el.remove(); return; }
     if(!el){ el = document.createElement('div'); el.id = 'sys-banner'; el.className = 'sys-banner'; document.getElementById('app').prepend(el); }
-    const html = `${ic('warn')}<span>${esc(msg)}</span>${Store.loadFailed ? '<button data-act="app:recover">Fix</button>' : ((Store.quotaHit || Store._draftHeld) ? '<button data-act="app:backup">Back up</button>' : '')}`;
+    const html = `${ic('warn')}<span>${esc(msg)}</span>${Store.loadFailed ? '<button data-act="app:recover">Fix</button>' : ((Store.quotaHit || Store.heldNow()) ? '<button data-act="app:backup">Back up</button>' : '')}`;
     if(el.innerHTML !== html) el.innerHTML = html;
   },
   /* shown when saved data could not be parsed at launch */
@@ -3454,12 +3500,14 @@ Act.on({
   'app:recoverSnap': async (el) => {
     const ov = UI._ovFor(el);
     if(!Store.getSnapshot()){ UI.toast('No safety copy found', {type:'err'}); return; }
+    if(!(Store.loadFailed && Store.loadFailed.key) && !(await UI.confirm({title:'Restore over the unreadable data?', msg:'There wasn’t room to keep a copy of the unreadable data — restoring the safety copy will erase it. Use “Copy the damaged data” first if you want to keep it.', ok:'Restore', danger:true}))) return;
     if(Store.restoreSnapshot()){ if(ov) ov.close(); UI.toast('Safety copy restored', {type:'ok'}); Router.tab('home'); }
     else UI.alert({title:'Nothing was changed', msg: Store.storageOk ? 'There is not enough room on this phone to bring the safety copy back. Copy the damaged data first if you want to keep it, free some space, then try again.' : 'This browser is blocking storage, so the safety copy cannot be brought back here.', icon:'warn'});
   },
   'app:recoverImport': async (el) => {
     const text = await Files.pickText(); if(!text) return;
     let parsed; try{ parsed = Store.parseImport(text); }catch(e){ UI.alert({title:'Can’t import this', msg: e.message, icon:'warn'}); return; }
+    if(!(Store.loadFailed && Store.loadFailed.key) && !(await UI.confirm({title:'Import over the unreadable data?', msg:'There wasn’t room to keep a copy of the unreadable data — importing the backup will erase it. Use “Copy the damaged data” first if you want to keep it.', ok:'Import', danger:true}))) return;
     /* a backup that cannot be stored changes nothing (applyImport puts everything back): say why and stay here */
     try{ Store.applyImport(parsed, 'replace'); }
     catch(e){ UI.alert({title:'Nothing was imported', msg: (e && e.message) || 'The backup could not be imported.', icon:'warn'}); return; }

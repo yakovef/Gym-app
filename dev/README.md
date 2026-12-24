@@ -91,8 +91,8 @@ It runs, in this order: `run-suites.sh` (the 33 screen suites), `run-data.sh` (t
 scripts), `run-datafix.sh` (the storage re-audit's six scripts, eight runs), the safety copies and their rules on
 both builds, the hand-over rules, imports and the recovery sheet on a full phone, the backup path, the seams, and
 `run-guards.sh` (navigation, parity and phone guards). Each of them can be run alone. `bash tools/run-st2.sh` (not
-part of run-all, about 20 minutes) runs the reproductions of the second storage review and of the third check
-(`qa-st3-*`) one after the other; result in `testlogs/st2.txt`. One of them keeps a
+part of run-all, about 25 minutes) runs the reproductions of the second storage review, of the third check
+(`qa-st3-*`) and of the fourth (`qa-st4-*`) one after the other; result in `testlogs/st2.txt`. One of them keeps a
 FAIL line by design: `copies-05-twotabs` (two tabs making a safety copy within about 10 ms of each other, an
 accepted limit). `QA_PREVIEW=dist/wip.html QA_LIVE=dist/wip-live.html` in front of any of them (or of a single script)
 points everything that names the two standard builds at other builds, so a work in progress can be tested
@@ -102,7 +102,8 @@ The independent audits left their scripts here: `qa-data-*` (data safety), `qa-d
 the storage fixes), `qa-st2-*` (the second storage review: safety copies under stress and on a full phone, copies
 of earlier builds, rubbish in storage, the hand-over, the first write), `qa-st3-*` (the third check, on the code the
 second review's fixes added: roll-back at every room value, the hand-over record across undo and two tabs, writing
-copies, a first-version backup), `qa-parity-*` (nothing lost against
+copies, a first-version backup), `qa-st4-*` (the fourth: long hand-over sequences with undos, two workouts in
+progress with no room, "Copy my log again" at every room value, the recovery sheet on a full phone), `qa-parity-*` (nothing lost against
 today's app), `qa-phone-*` (phone sizes, Hebrew names, touch targets, contrast). Their notes are in each script's first lines. Known, accepted leftovers the
 guards still print: `qa-phone-12-touch` 2 lines (the Reps number field, whose tap target is its full-width
 label), `qa-phone-08-contrast` 4 lines (the "A" chip and emoji), `qa-phone-10-short` "only N px left for the

@@ -1017,7 +1017,10 @@
       if(others) parts.push(res.added ? `${plural(others, 'other entry', 'other entries')} too` : `${plural(others, 'entry', 'entries')} added from the preview`);
       if(res.taken) parts.push(`${plural(res.taken, 'change')} taken over`);
       if(res.left) parts.push(`${plural(res.left, 'change')} left as ${res.left === 1 ? 'it is' : 'they are'} here`);
-      UI.toast(parts.length ? parts.join(' · ') : 'Everything from the preview is already here', {type:'ok', ms: 3600});
+      /* stored, but the choices just made could not be remembered (the phone is nearly full): say so, because
+         the same things will be asked about again */
+      if(res.stored && res.remembered === false) UI.toast((parts.length ? parts.join(' · ') + '. ' : '') + 'Storage is nearly full, so these choices could not be remembered: you may be asked about them again. Free some space under Backup and data.', {ms: 9000});
+      else UI.toast(parts.length ? parts.join(' · ') : 'Everything from the preview is already here', {type:'ok', ms: 3600});
       Router.refresh();
     },
     'hm:resume': () => Workout.resume(),

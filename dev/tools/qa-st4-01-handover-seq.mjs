@@ -139,7 +139,7 @@ if (want('B')) {
   await go(P, LIVE);
   ok(await undo(P, 0) === true, 'app: bring-over 2 undone');
   i = await info(P);
-  ok(i && i.extra === 1 && i.changed === 1 && i.diff.templates.join() === T[2] && i.unsure === 1, 'only what bring-over 2 brought is offered again (W2, T2); T1, the note and the app\'s own rename are not', i);
+  ok(i && i.extra === 1 && i.changed === 1 && i.diff.templates.join() === T[2] && i.unsure === 0, 'only what bring-over 2 brought is offered again (W2, T2); T1, the note and the app\'s own rename are not; and it is known that T2 was edited in the preview (since the fix: the decisions of bring-over 1 count again)', i);
   await go(P, PREVIEW); prev = rec.after; rec = await check(prev);
   ok(rec.bad.length === 0 && rec.after.templates[T[2]] === undefined && rec.after.templates[T[1]].endsWith('@' + s1), 'preview start after the undo: the entry of T2 goes (its bring-over is no longer carried), T1 keeps its own (' + JSON.stringify(rec.n) + ')', rec.bad.slice(0, 3));
   await go(P, LIVE);
@@ -312,7 +312,9 @@ if (want('F')) {
   await L.evaluate(() => { S.templates[1].name = 'T1 later in the app'; Store.commit(); Store.flush(); });
   i = await info(L); const q = await question(L);
   console.log('     T1 edited in the app afterwards: ' + JSON.stringify(i && { changed: i.changed, both: i.both, unsure: i.unsure, diff: i.diff.templates }) + '; question: ' + q);
-  ok(i && !i.diff.templates.includes(T1), 'an edit made in the app after the bring-over is not taken for a change in the preview (CONTRACT: "After that an edit made in the live app is never taken for a change in the preview")', i && i.diff.templates);
+  if (control) ok(i && !i.diff.templates.includes(T1), 'an edit made in the app after the bring-over is not taken for a change in the preview (CONTRACT: "After that an edit made in the live app is never taken for a change in the preview")', i && i.diff.templates);
+  else ok(toasts.some(x => /could not be remembered: you may be asked about them again/.test(x)) && i && i.diff.templates.includes(T1) && i.unsure >= 1,
+    'accepted since the fix: the app SAID that the choices could not be remembered, and now asks about the edit as "which one was not recorded" instead of deciding silently', { toasts, i: i && { changed: i.changed, unsure: i.unsure } });
   // 3. the preview tab (never reloaded) puts T2 back to its old name: asked about?
   await P.evaluate((name) => { S.templates[2].name = name; Store.commit(); return Store.flush(); }, demo.templates[2].name);
   await go(L, LIVE);

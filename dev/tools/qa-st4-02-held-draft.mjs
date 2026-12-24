@@ -94,7 +94,10 @@ if (want('H1')) {
   const saves = await p.evaluate(() => { S.settings.restSec = S.settings.restSec === 75 ? 80 : 75; Store.commit(); const ok = Store.flush(); return { ok, stored: JSON.parse(localStorage.getItem(STORE_KEY)).settings.restSec === S.settings.restSec }; });
   ok(saves.ok && saves.stored, 'a change made now (a setting) IS stored', saves);
   ok(!FULL.test(c.banner), 'with nothing left unsaved the warning "Storage is full — new data isn\'t being saved" is gone', c.banner);
-  ok(c.held === false, 'Store._draftHeld is no longer set once no workout is on screen', c.held);
+  // since the fix: the warning follows Store.heldNow() (a workout ON SCREEN that is not being stored). The internal flag
+  // stays set on purpose: it is what keeps the NEXT workout from being written over the stored one (checked below).
+  const hn = await p.evaluate(() => Store.heldNow());
+  ok(hn === false, 'nothing is held back any more once no workout is on screen (Store.heldNow())', { heldNow: hn, flag: c.held });
   // the owner starts the next workout in the same session (still no room for a copy)
   await p.evaluate(() => { document.querySelectorAll('.toast').forEach(x => x.remove()); S.active = window.__mk('next'); S.active.ex[0].sets.forEach(s => { s.done = false; delete s.at; }); Router.go('workout'); return Store.flushActive(); });
   await p.waitForTimeout(400);
@@ -123,7 +126,7 @@ if (want('H2')) {
   const b = await state(p);
   console.log('     after Discard: ' + JSON.stringify(b));
   ok(b.onScreen === null && b.storedDraft === 'w_stored' && b.storedLog === N, 'the stored workout in progress and the log are untouched', b);
-  ok(!FULL.test(b.banner) && b.held === false, 'nothing is unsaved any more: the warning is gone and Store._draftHeld is clear', { banner: b.banner, held: b.held });
+  ok(!FULL.test(b.banner) && (await p.evaluate(() => Store.heldNow())) === false, 'nothing is unsaved any more: the warning is gone and nothing is held back (Store.heldNow())', { banner: b.banner, flag: b.held });
   const re = await relaunch(p);
   ok(re.onScreen === 'w_stored' && re.log === N, 'a relaunch finds the stored workout in progress', re);
   await t.close();
@@ -208,4 +211,24 @@ if (want('H5')) {
   ok(r.was === 'w_stored' && r.unread === false && r.ok === true && r.held === false && r.stored === 'w_other' && r.banner === '', 'never "held": the new workout is stored at once, no warning', r);
   await t.close();
 }
+// H7 (added by the author after the fourth check, preview build only): while the stored workout is still waiting for
+// its safety copy, the workout on screen ends, room appears, and the owner taps "Copy my log again". The stored
+// workout that was never taken in must not go with the old log.
+if (want('H7') && pv) {
+  console.log('H7. (preview) held, the workout on screen is discarded, room appears, then "Copy my log again"');
+  const t = await fresh(), p = t.page;
+  const a = await arrange(p, ROOM);
+  ok(a.held === true && a.storedDraft === 'w_stored', 'held: the stored workout is untouched', { held: a.held, storedDraft: a.storedDraft });
+  await p.evaluate(() => { S.active = null; Store.flushActive(); window.__cap(null); localStorage.setItem('gymlog.v2', localStorage.getItem('gymlog.next')); });
+  const mid = await state(p);
+  ok(mid.storedDraft === 'w_stored' && mid.onScreen === null, 'the workout on screen is gone, the stored one is still in its key', { onScreen: mid.onScreen, storedDraft: mid.storedDraft });
+  const r = await p.evaluate(() => ({ ok: Store.recopyLive(), why: Store.recopyWhy }));
+  const b = await state(p);
+  console.log('     "Copy my log again": ' + JSON.stringify(r) + '; on screen ' + b.onScreen + ', draft key ' + b.storedDraft + ', safety copies with a workout in progress: ' + JSON.stringify(b.copyHolds));
+  ok(b.storedDraft === 'w_stored' || b.onScreen === 'w_stored' || b.copyHolds.includes('w_stored'), 'the stored workout in progress is still on the phone afterwards: in its key, on screen, or in a safety copy', { r, onScreen: b.onScreen, storedDraft: b.storedDraft, copyHolds: b.copyHolds });
+  if (r.ok) ok(b.copyHolds.includes('w_stored'), 'the copy went through, and the safety copy "before copying again" holds that workout', b.copyHolds);
+  ok(t.errors.filter(e => !/quota/i.test(e)).length === 0, 'no errors', t.errors.filter(e => !/quota/i.test(e)).slice(0, 3));
+  await t.close();
+}
+
 done('qa-st4-02-held-draft' + (pv ? ' (preview)' : ''));

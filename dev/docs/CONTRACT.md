@@ -123,7 +123,7 @@ and `Store.liveState()` → `'ok'|'missing'|'unreadable'` (preview channel only)
 changedTemplates:[id], changedBody:[date], changedGoals:[id]}|null` (`both` = of the changed ones, edited here too;
 `unsure` = no record of where it was edited), `Store.previewCopiesInfo()` → `{copies, only, unreadable, damaged}|null` and
 `Store.adoptPreview({takeChanged})` →
-`{added, routines, body, goals, own, prefs, taken, left, stored}|null` (live channel only: what was made in the preview and is not
+`{added, routines, body, goals, own, prefs, taken, left, stored, remembered}|null` (live channel only: what was made in the preview and is not
 here yet is merged in; what is in both logs with different content stays as it is here unless `takeChanged`, which needs a
 safety copy and throws without one), `Store.previewBytes()`, `Store.dropPreview()` (live channel only; see "Data safety
 rules"), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws Error with
@@ -309,11 +309,13 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   that is only in the preview is always offered (also a workout deleted here after the copy: offering once is the safe
   side).
   **The record is tied to the bring-over the app's log carries.** An entry made after a bring-over is written as
-  `fingerprint@stamp` (the app's `meta.previewAdopted` at that moment; plain `fingerprint` before the first one). The
-  live build ignores an entry whose stamp is later than the one its log carries now: that bring-over was undone
-  here (a safety copy put back, an older backup), so what was "in common" then says nothing about this log, and the
-  item is asked about as "which one was not recorded". The preview drops such an entry at its next start. A new
-  stamp is always later than the one before (`adoptPreview`), whatever the phone's clock says.
+  `fingerprint@stamp` (the app's `meta.previewAdopted` at that moment; plain `fingerprint` before the first one). An
+  entry counts only while the app's log carries EXACTLY the bring-over it was recorded under (plain = none yet).
+  After a later bring-over the app's content may have come from the preview, and after an undone one (a safety
+  copy put back, an older backup) the log is another one: either way what was "in common" then says nothing about
+  this log, and an item that differs is asked about as "which one was not recorded" unless a remembered decision
+  settles it. The preview drops an entry of an undone bring-over at its next start. A new stamp always differs
+  from the one before (`adoptPreview`), whatever the phone's clock or a hand-edited log says.
   **A decision comes before the record.** When the owner decided on an item before (brought it over, or kept what was
   here) and the preview's version is no longer the one decided on, the preview has changed it since: it is asked
   about whatever the record says (the record is only brought up to date when the preview starts).
@@ -322,6 +324,11 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   place, a reset) the stamp no longer fits, the decisions do not count, and what the preview holds is offered again.
   They are stored only after the log itself is (`adoptPreview` → `stored:false` when it could not be: the Forest says so
   and everything is offered again after a relaunch).
+  **The decisions of the bring-over before the last one are kept beside the new ones** (`prev` in the same key; one
+  level). When the last bring-over is undone the log carries the earlier one again, its decisions count again
+  (`Store._pvSeen()`), and exactly what the undone bring-over brought is offered again. When the log is stored but
+  the decisions cannot be (no room, first tried with `prev`, then without): `adoptPreview` → `remembered:false`, and
+  the Forest says that the choices could not be remembered and may be asked again. Nothing is decided silently then.
   `Store.previewBytes()` / `Store.dropPreview()`: the Data screen of the live build offers to delete the preview's own
   data whenever there is any (`pf:dropPreview`; the row and the confirm say what is still only there). That includes
   what only the preview's SAFETY COPIES hold: `Store.previewCopiesInfo()` → `{copies, only, unreadable, damaged}`,
@@ -330,8 +337,9 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   and says how to get the workouts back first.
 - **"Copy my log again" is all or nothing** (`Store.recopyLive()`, preview only): the safety copy of the preview's log,
   the fresh copy, the workout in progress, half-written forms and the record of what both logs have in common either
-  all change or are all put back (`Store._hold`). With no room for the fresh copy the screen says "Nothing was
-  changed".
+  all change or are all put back (`Store._hold`). The record is written from scratch and is part of it: when it
+  cannot be stored (`Store._baseErr`) the copy is refused like one that does not fit. With no room the screen says
+  "Nothing was changed". Not while a stored workout in progress is still waiting for its safety copy (below).
 - A damaged log is kept aside once (`<key>.unreadable.<time>`), not once per launch.
 - **An instance that started without a stored log looks before every write until its first one has gone through**
   (`Store._unread`, in `flush` and `flushActive`). A log that is in storage by then was never read here, so it is taken in
@@ -344,7 +352,11 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   the stored one goes into a safety copy ("a workout in progress found in storage") instead of being written over
   (`Store._keepStoredDraft` → `'kept'`). With no room for that copy the stored one stays where it is (`'held'`,
   `Store._draftHeld`): `flushActive` does not store the workout on screen until the copy can be made, the warning at
-  the top says that new data is not being saved, and a toast says why. An import
+  the top says that new data is not being saved, and a toast says why. The warning follows `Store.heldNow()` (a
+  workout ON SCREEN that is not being stored): it goes when that workout is finished or discarded. `_draftHeld`
+  itself stays set until the stored one has a safety copy, is taken in or is gone, so the NEXT workout started here
+  is not written over it either. Another tab that ends or changes the stored workout neither ends nor replaces the
+  one held on screen (`storage` listener); once the stored one is gone, the one on screen is stored. An import
   looks first too (`applyImport`): a Merge then adds to the log that was found, and a Replace that was chosen on the
   empty-looking screen is stopped with "nothing was replaced" (the owner chooses again with the log in front of them). When storage cannot be read at all (it throws), nothing is written. A first screen nobody has used yet is
   **not stored at all** until setup is finished or something is logged or imported. Reason: a phone can hand over empty
@@ -366,7 +378,9 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   (`snapshot(reason, {without})`), so there is room for its log.
 - **The sheet for a stored log that cannot be read** (`App.recover`): "Import a backup" that cannot be stored says
   "Nothing was imported" and changes nothing (it used to fall back to a Merge and lift the block on writing);
-  "Restore safety copy" that cannot be stored says "Nothing was changed … not enough room".
+  "Restore safety copy" that cannot be stored says "Nothing was changed … not enough room". When the unreadable
+  text could NOT be kept aside at launch (no room: `Store.loadFailed.key` is null) both ask first, as "Start fresh"
+  does, because going on writes over the only place that holds it.
 
 ### New in v3 (core, read the code for details)
 `Calc.startKey()` → the day the user started (first workout or profile creation). `Calc.prCount(sinceKey?)` → THE number of

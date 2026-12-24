@@ -32,4 +32,11 @@ for a in "" "--live"; do
   r st3-05-replace-oldformat$a tools/qa-st3-05-replace-oldformat.mjs $a
 done
 r st3-03-handover-record tools/qa-st3-03-handover-record.mjs
+# the fourth check: one verifier on the code written after the third (docs/DESIGN.md section 8)
+r st4-01-handover-seq tools/qa-st4-01-handover-seq.mjs
+r st4-02-held-draft tools/qa-st4-02-held-draft.mjs
+r st4-02-held-draft--preview tools/qa-st4-02-held-draft.mjs --preview
+r st4-03-recopy-room tools/qa-st4-03-recopy-room.mjs
+r st4-04-aside-legacy-recover tools/qa-st4-04-aside-legacy-recover.mjs
+r st4-04-aside-legacy-recover--live tools/qa-st4-04-aside-legacy-recover.mjs --live
 echo "ST2 DONE" >> $OUT
