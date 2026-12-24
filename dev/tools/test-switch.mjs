@@ -23,7 +23,7 @@ ok(/2 workouts from the preview/.test(btxt) && /Bring over/.test(btxt), 'Home sh
 await t.shot('adopt/1-banner');
 await p.click('[data-act="hm:adopt"].hm-banner-cta'); await p.waitForTimeout(900);
 const after = await t.eval(() => ({ n: S.sessions.length, tpl: S.templates.length, info: Store.previewInfo(), has: ['pv-1', 'pv-2'].every(id => S.sessions.some(s => s.id === id)), tplHas: S.templates.some(x => x.id === 'pv-tpl'),
-  units: S.settings.units, target: S.profile.weeklyTarget, snap: !!localStorage.getItem('gymlog.v2.snapshot'), adopted: !!S.meta.previewAdopted,
+  units: S.settings.units, target: S.profile.weeklyTarget, snap: Store.getSnapshots().some(c => /bringing over/.test(c.reason) && c.sessions === S.sessions.length - 2), adopted: !!S.meta.previewAdopted,
   prevRaw: JSON.parse(localStorage.getItem('gymlog.next')).sessions.length, saved: JSON.parse(localStorage.getItem('gymlog.v2')).sessions.length }));
 ok(after.n === before.n + 2 && after.has, `workouts ${before.n} -> ${after.n}, both preview workouts present`);
 ok(after.tplHas && after.tpl === before.tpl + 1, 'the routine made in the preview came over');

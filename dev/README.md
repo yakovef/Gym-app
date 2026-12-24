@@ -75,6 +75,27 @@ Playwright with Chromium must be importable as `playwright` (in a Claude Code cl
     node tools/test-safety-copies.mjs [--live]      # chains of imports, resets and restores never drop a workout; full phone; workout in progress
     for f in tools/qa-data-[0-9F]*.mjs; do node $f; done   # the data-safety audit's 16 attack scripts (09 takes --strict)
     node tools/test-lead-seams.mjs                  # the places where two screens meet (22 checks)
+    node tools/test-routes.mjs                      # every screen name that is navigated to exists and opens
+
+Everything at once (about 45 minutes; never rebuild `dist/` while it runs):
+
+    python3 build.py --channel preview --out dist/next.html && python3 build.py --out dist/index.html
+    bash tools/run-all.sh          # result: testlogs/all-checks.txt, last line "ALL CHECKS DONE"
+
+It runs, in this order: `run-suites.sh` (the 33 screen suites), `run-data.sh` (the first data audit's 16
+scripts), `run-datafix.sh` (the storage re-audit's six scripts, eight runs), the safety copies on both builds,
+the backup path, the seams, and `run-guards.sh` (navigation, parity and phone guards). Each of them can be run
+alone. `QA_PREVIEW=dist/wip.html QA_LIVE=dist/wip-live.html` in front of any of them (or of a single script)
+points everything that names the two standard builds at other builds, so a work in progress can be tested
+without touching `dist/next.html` and `dist/index.html`.
+
+The independent audits left their scripts here: `qa-data-*` (data safety), `qa-datafix-*` (the re-audit of
+the storage fixes), `qa-parity-*` (nothing lost against today's app), `qa-phone-*` (phone sizes, Hebrew
+names, touch targets, contrast). Their notes are in each script's first lines. Known, accepted leftovers the
+guards still print: `qa-phone-12-touch` 2 lines (the Reps number field, whose tap target is its full-width
+label), `qa-phone-08-contrast` 4 lines (the "A" chip and emoji), `qa-phone-10-short` "only N px left for the
+name" on 553 px and 568 px tall screens (the rows no longer overlap), `qa-phone-07-motion` the text-size half
+(there is no text-size setting yet, see `docs/DESIGN.md` section 8).
 
 Each rebuilt screen has its own suite (`test-workout*`, `test-builder-*`, `test-me*`, `test-train*`, `test-summary*`,
 `test-history*`, `test-progress*`). Set `GL_SMALL_LOG=<file>` to list every visible input under 16 px (iPhone would zoom).

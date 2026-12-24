@@ -15,7 +15,7 @@ const tour = async (t) => { // every screen once, and an old workout and a routi
   for (const n of names) { if (n === 'workout' || n === 'onboarding') continue; await t.eval((n) => { try { Router.go(n, n === 'session' || n === 'summary' ? { id: S.sessions[10].id } : n === 'routine' || n === 'builder' ? { id: S.templates[0].id } : n === 'exercise' ? { id: 'bench_bb' } : {}); } catch (e) {} }, n); await t.wait(260); }
   await t.eval(() => { try { while (Router.overlays().length) Router.back(); Router.tab('home'); } catch (e) {} }); await t.wait(300);
 };
-const info = (t) => t.eval(() => { const i = Store.previewInfo(); return i && { extra: i.extra, changed: i.changed, cs: i.changedSessions, ct: i.changedTemplates }; });
+const info = (t) => t.eval(() => { const i = Store.previewInfo(); return i && { extra: i.extra, more: i.more, changed: i.changed, cs: i.changedSessions, ct: i.changedTemplates, cb: i.changedBody || [], cg: i.changedGoals || [] }; });
 const strip = (t) => t.eval(() => { Router.tab('home'); Router.refresh(); const b = document.querySelector('[data-act="hm:adopt"]'); const c = b && (b.closest('.hm-strip, .hm-banner, .banner, .card') || b.parentElement); return c ? c.innerText.replace(/\n+/g, ' | ') : null; });
 const whyDiff = (t, kind, id) => t.eval(([kind, id]) => { const p = normalizeState(JSON.parse(localStorage.getItem('gymlog.next'))); const a = S[kind].find(x => x.id === id), b = p[kind].find(x => x.id === id); const out = []; const keys = new Set([...Object.keys(a), ...Object.keys(b)]); for (const k of keys) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) out.push(k + ': here ' + JSON.stringify(a[k]).slice(0, 80) + ' / preview ' + JSON.stringify(b[k]).slice(0, 80)); if (!out.length) out.push('same fields, other ORDER: here ' + Object.keys(a).join(',') + ' / preview ' + Object.keys(b).join(',')); return out; }, [kind, id]);
 
@@ -69,11 +69,17 @@ if (run('missed')) {
   const i = await info(t); const s = await strip(t);
   console.log('     previewInfo: ' + JSON.stringify(i) + '; Home strip: ' + s);
   ok(!!s, 'live build: Home offers something when the preview holds a new routine, a new body entry and a new goal (no new workout)', s);
-  // what a "Bring over" would do if it were offered (same call as the strip makes)
-  const r = await t.eval((m) => { const res = Store.adoptPreview({}); return { res, newRoutine: S.templates.some(x => x.name === 'Made in preview'), newBody: S.body.some(b => b.date === '2026-12-23'), newGoal: S.goals.some(g => g.id === 'g_preview'), bodyEdit: (S.body.find(b => b.date === m.bDate) || {}).w, goalEdit: m.goal ? (S.goals.find(g => g.id === m.goal) || {}).target : null, delS: S.sessions.some(x => x.id === m.delS), delT: S.templates.some(x => x.id === m.delT), plan: S.plan.name, pinned: S.pinned, kit: S.profile.homeKit.db, note: (S.exPrefs.bench_bb || {}).note || null }; }, made);
+  // (since the re-audit fixes) the strip asks about what is not the same before anything is taken: the corrected body weight and the edited goal are in the question
+  ok(i.cb.includes(made.bDate), 'the owner is asked about the body weight corrected in the preview', i.cb);
+  ok(!made.goal || i.cg.includes(made.goal), 'the owner is asked about the goal edited in the preview', i.cg);
+  // what "Bring over" + "Use the preview's version" then does (same call as the sheet makes)
+  const r = await t.eval((m) => { const res = Store.adoptPreview({ takeChanged: true }); return { res, newRoutine: S.templates.some(x => x.name === 'Made in preview'), newBody: S.body.some(b => b.date === '2026-12-23'), newGoal: S.goals.some(g => g.id === 'g_preview'), bodyEdit: (S.body.find(b => b.date === m.bDate) || {}).w, goalEdit: m.goal ? (S.goals.find(g => g.id === m.goal) || {}).target : null, delS: S.sessions.some(x => x.id === m.delS), delT: S.templates.some(x => x.id === m.delT), plan: S.plan.name, pinned: S.pinned, kit: S.profile.homeKit.db, note: (S.exPrefs.bench_bb || {}).note || null }; }, made);
   console.log('     after adoptPreview(): ' + JSON.stringify(r));
-  ok(r.bodyEdit === 71.1, 'the body weight corrected in the preview is brought over, or the owner is asked', { here: r.bodyEdit, preview: 71.1 });
-  ok(r.goalEdit === made.goalTarget, 'the goal edited in the preview is brought over, or the owner is asked', { here: r.goalEdit, preview: made.goalTarget });
+  ok(r.newRoutine && r.newBody && r.newGoal, 'the routine, body entry and goal made in the preview are brought over', r);
+  ok(r.bodyEdit === 71.1, '"Use the preview\'s version": the corrected body weight is brought over', { here: r.bodyEdit, preview: 71.1 });
+  ok(r.goalEdit === made.goalTarget, '"Use the preview\'s version": the edited goal is brought over', { here: r.goalEdit, preview: made.goalTarget });
+  const again = await info(t);
+  ok(again.extra === 0 && again.more === 0 && again.changed === 0 && !(await strip(t)), 'afterwards nothing is offered any more', again);
   console.log(`     (by design, reported for the record) deleted in the preview and still here: workout ${r.delS}, routine ${r.delT}; week plan here "${r.plan}", pinned ${JSON.stringify(r.pinned)}, home kit ${JSON.stringify(r.kit)}, exercise note ${JSON.stringify(r.note)}`);
   await t.close();
 }
@@ -165,10 +171,12 @@ if (run('kept')) {
   await t.eval(() => { S.sessions[20].notes = 'preview edit 1'; Store.commit(); Store.flush(); });
   await go(t, LIVE);
   await t.eval(() => Store.adoptPreview({ takeChanged: false }));
-  let i = await info(t); const k1 = await t.eval(() => S.meta.previewKept.length);
-  ok(i.changed === 0 && k1 === 1, 'declined once: remembered, not offered again', { i, k1 });
+  // (since the re-audit fixes: remembered beside the log as one fingerprint per item of the preview)
+  const seenN = () => t.eval(() => { try { return Object.keys(JSON.parse(localStorage.getItem('gymlog.v2.pvseen')).sessions).length; } catch (e) { return -1; } });
+  let i = await info(t); const k1 = await seenN();
+  ok(i.changed === 0 && k1 === N0, 'declined once: remembered, not offered again', { i, k1 });
   for (let n = 0; n < 5; n++) await t.eval(() => Store.adoptPreview({ takeChanged: false }));
-  ok(await t.eval(() => S.meta.previewKept.length) === 1, 'declining again does not grow the list');
+  ok(await seenN() === k1, 'declining again does not grow the list');
   // the preview is edited again later (same workout, and another one)
   await t.eval(() => { const o = JSON.parse(localStorage.getItem('gymlog.next')); o.sessions[20].notes = 'preview edit 2'; o.sessions[21].notes = 'another'; window.__pv = JSON.stringify(o); });
   await go(t, PREVIEW); await t.eval(() => { S.sessions[20].notes = 'preview edit 2'; S.sessions[21].notes = 'another'; Store.commit(); Store.flush(); });

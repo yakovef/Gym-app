@@ -19,6 +19,7 @@ const ACTIVE_KEY = STORE_KEY + '.active';
 const SNAP_KEY = STORE_KEY + '.snapshot';
 const COPIES_KEY = SNAP_KEY + 's';             /* every safety copy, each workout / routine / entry stored once */
 const SEEN_KEY = LIVE_KEY + '.pvseen';         /* live channel: what of the preview's data has been decided on */
+const BASE_KEY = PREVIEW_KEY + '.base';        /* preview channel: the content both logs last had in common (fingerprints) */
 const UI_KEY = STORE_KEY + '.ui';     /* last applied look, read by the inline script in <head> before first paint */
 const LB = 0.45359237;               // kg per lb
 const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -440,7 +441,7 @@ const Store = {
     /* started without a stored log: remember it, so that the first write looks before it writes (see flush) */
     this._unread = !raw && !this.loadFailed;
     if(!raw && !this.loadFailed){
-      if(copied || migrated){ this.flush(true); if(S.active) this.flushActive(); }
+      if(copied || migrated){ this.flush(true); if(S.active) this.flushActive(); if(copied) this._baseSync(); }
       else {
         /* a brand-new, empty state is not written until something is done with it. If the phone only failed to hand
            over the stored log for a moment, closing and opening the app again finds everything where it was. */
@@ -461,7 +462,35 @@ const Store = {
     S.meta.preview = {copiedAt: Date.now(), sessions: S.sessions.length};
     S.active = null; this._hadActive = true; this.flushActive();
     this.commit(); this.flush(true);
+    this._baseSync();
     return true;
+  },
+  /* Preview channel: for every workout, routine, body entry and goal, a fingerprint of the content this log and the
+     app's log last had in common. With it the app can tell, at the switch, that something was edited on ITS side
+     (the preview's copy is still that common content) and does not have to ask about it. Looked at when the preview
+     starts and after "Copy my log again". An entry is only ever set while both logs hold the same content, and only
+     the preview's own key is written. */
+  _baseSync(){
+    if(CHANNEL !== 'preview' || !S) return false;
+    try{
+      const raw = localStorage.getItem(LIVE_KEY); if(!raw) return false;
+      const o = JSON.parse(raw); if(!o || typeof o !== 'object' || Array.isArray(o)) return false;
+      const live = normalizeState(o);
+      let base = null; try{ base = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); }catch(e){ base = null; }
+      if(!base || typeof base !== 'object' || Array.isArray(base)) base = {};
+      let dirty = false;
+      for(const [list, key] of this._PV_LISTS){
+        if(!base[list] || typeof base[list] !== 'object' || Array.isArray(base[list])) base[list] = {};
+        const theirs = new Map(live[list].filter(x => x && x[key] != null).map(x => [x[key], x]));
+        for(const x of S[list]){
+          if(!x || x[key] == null || !theirs.has(x[key])) continue;
+          const fp = this._fp(x);
+          if(base[list][x[key]] !== fp && fp === this._fp(theirs.get(x[key]))){ base[list][x[key]] = fp; dirty = true; }
+        }
+      }
+      if(dirty) localStorage.setItem(BASE_KEY, JSON.stringify(base));
+      return dirty;
+    }catch(e){ logError(e, 'store.base'); return false; }
   },
   /* How the live app's data compares with this copy (preview channel): {sessions, newer} or null. */
   liveInfo(){
@@ -488,8 +517,12 @@ const Store = {
   /* Live channel: what of the preview's data was already decided on (brought over, or left as it is here), as
      {list: {key: fingerprint}} of the preview's side at that moment. It keeps a later edit made HERE from being
      taken for a change in the preview, and a workout deleted here from being offered again. Kept beside the log,
-     not in it. */
-  _pvSeen(){ try{ const o = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } },
+     not in it, and tied to it by a stamp ('@' here, meta.previewAdopted in the log): once the log is taken back to
+     an earlier state (a safety copy restored, an older backup put in its place) the decisions made after that
+     state no longer count, and what the preview holds is offered again. */
+  _pvSeen(){ try{ const o = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); return (o && typeof o === 'object' && !Array.isArray(o) && isNum(o['@']) && o['@'] === S.meta.previewAdopted) ? o : {}; }catch(e){ return {}; } },
+  /* the content both logs last had in common, as the preview recorded it (see _baseSync); {} when it never did */
+  _pvBase(raw){ try{ const o = JSON.parse(raw || 'null'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; }catch(e){ return {}; } },
   /* Live channel, once it replaces the preview: what the preview's own data holds that this log lacks or has in
      another form. null when there is nothing to read, else
        {sessions, extra (workouts logged there, missing here), last (date of the newest of them),
@@ -499,19 +532,20 @@ const Store = {
      The preview's keys are only ever read. */
   previewInfo(){
     if(CHANNEL !== 'live') return null;
-    let raw = null, seenRaw = null; try{ raw = localStorage.getItem(PREVIEW_KEY); seenRaw = localStorage.getItem(SEEN_KEY); }catch(e){ return null; }
+    let raw = null, seenRaw = null, baseRaw = null; try{ raw = localStorage.getItem(PREVIEW_KEY); seenRaw = localStorage.getItem(SEEN_KEY); baseRaw = localStorage.getItem(BASE_KEY); }catch(e){ return null; }
     if(!raw) return null;
     const c = this._pvCache;
-    if(c && c.rev === this.rev && c.raw === raw && c.seen === seenRaw) return c.info;
+    if(c && c.rev === this.rev && c.raw === raw && c.seen === seenRaw && c.base === baseRaw) return c.info;
     let info = null;
     try{
       const o = JSON.parse(raw);
       if(o && typeof o === 'object' && !Array.isArray(o) && Array.isArray(o.sessions)){
-        const p = normalizeState(o), seen = this._pvSeen();
+        const p = normalizeState(o), seen = this._pvSeen(), base = this._pvBase(baseRaw);
         const open = (was, k, x) => was[k] === undefined || was[k] !== this._fp(x);      /* not decided on in this form */
         info = {sessions: p.sessions.length, extra: 0, last: '', more: 0, changed: 0, fresh: {}, diff: {}};
         for(const [list, key] of this._PV_LISTS){
           const mine = new Map(S[list].map(x => [x[key], x])), was = seen[list] || {};
+          const common = (base[list] && typeof base[list] === 'object') ? base[list] : {};
           let fresh = 0; const diff = [];
           for(const x of p[list]){
             if(!x || x[key] == null) continue;
@@ -519,7 +553,10 @@ const Store = {
               if(!open(was, x[key], x)) continue;
               fresh++;
               if(list === 'sessions' && x.date && x.date > info.last) info.last = x.date;
-            } else if(this._content(mine.get(x[key])) !== this._content(x) && open(was, x[key], x)) diff.push(x[key]);
+            } else if(this._content(mine.get(x[key])) !== this._content(x) && open(was, x[key], x)){
+              /* the preview still holds what both logs last had in common: the edit was made here, nothing to ask */
+              if(common[x[key]] === undefined || common[x[key]] !== this._fp(x)) diff.push(x[key]);
+            }
           }
           info.fresh[list] = fresh; info.diff[list] = diff; info.changed += diff.length;
           if(list === 'sessions') info.extra = fresh; else info.more += fresh;
@@ -532,7 +569,7 @@ const Store = {
         info.changedSessions = info.diff.sessions; info.changedTemplates = info.diff.templates; info.changedBody = info.diff.body; info.changedGoals = info.diff.goals;
       }
     }catch(e){ info = null; }
-    this._pvCache = {raw, seen: seenRaw, rev: this.rev, info};
+    this._pvCache = {raw, seen: seenRaw, base: baseRaw, rev: this.rev, info};
     return info;
   },
   /* Live channel: bring over what was made in the preview and is missing here (workouts, routines, body entries,
@@ -540,8 +577,9 @@ const Store = {
      both logs with different content stays as it is here unless opts.takeChanged is set. Either way the decision
      is remembered (see _pvSeen), so the same things are not offered again. A safety copy is made first whenever
      something is added or replaced; taking the preview's versions is refused when that copy cannot be made
-     (throws, nothing changed). Returns {added, routines, body, goals, own, prefs, taken, left}, or null when
-     there is nothing to read. */
+     (throws, nothing changed). Returns {added, routines, body, goals, own, prefs, taken, left, stored}, or null
+     when there is nothing to read; stored = false means the log could not be saved (storage full) and the same
+     things will be offered again. */
   adoptPreview(opts){
     if(CHANNEL !== 'live') return null;
     let o = null;
@@ -574,14 +612,18 @@ const Store = {
       }
     }
     /* everything the preview holds right now counts as decided on */
-    const now = {};
+    const stamp = Date.now(), now = {'@': stamp};
     for(const [list, key] of this._PV_LISTS){ now[list] = {}; p[list].forEach(x => { if(x && x[key] != null) now[list][x[key]] = this._fp(x); }); }
     for(const m of this._PV_MAPS){ now[m] = {}; Object.keys(p[m] || {}).forEach(k => { now[m][k] = this._fp(p[m][k]); }); }
-    try{ localStorage.setItem(SEEN_KEY, JSON.stringify(now)); }catch(e){ logError(e, 'store.pvseen'); }
     this._pvCache = null;
-    S.meta.previewAdopted = Date.now();
-    this.commit(); this.flush();
-    return Object.assign({taken, left}, res);
+    S.meta.previewAdopted = stamp;
+    this.commit();
+    /* the decisions are remembered only once the log that carries them out is stored: after a failed write a
+       relaunch finds the old log, and must be offered everything again */
+    const stored = this.flush(true);
+    if(stored){ try{ localStorage.setItem(SEEN_KEY, JSON.stringify(now)); }catch(e){ logError(e, 'store.pvseen'); } }
+    this._pvCache = null;
+    return Object.assign({taken, left, stored}, res);
   },
   /* Live channel: the room the preview's own data takes on this phone, and removing it (its log, its safety copies,
      a workout in progress there). Only ever on the owner's request. */
@@ -604,7 +646,7 @@ const Store = {
   _write(key, value, quiet){
     try{ localStorage.setItem(key, value); if(key === STORE_KEY){ this.quotaHit = false; this.storageOk = true; } return true; }
     catch(e){
-      logError(e, 'store.write');
+      if(!quiet) logError(e, 'store.write');
       const quota = !!(e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || /quota/i.test(e.message || '')));
       if(quota) this.quotaHit = true; else this.storageOk = false;
       if(!quiet && (!this._warnedAt || Date.now() - this._warnedAt > 60000)){
@@ -621,26 +663,30 @@ const Store = {
      One that has sets ticked here stays; otherwise the stored one is taken. */
   _adoptDraft(){
     const done = (a) => (a && Array.isArray(a.ex)) ? a.ex.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.filter(s => s && s.done).length : 0), 0) : 0;
-    if(S.active && done(S.active)) return;
+    if(S.active && done(S.active)) return false;
     try{
-      const raw = localStorage.getItem(ACTIVE_KEY); if(!raw) return;
-      const a = sanitizeActive(JSON.parse(raw)); if(!a) return;
-      if(S.active && (S.active.id === a.id || !done(a))) return;
+      const raw = localStorage.getItem(ACTIVE_KEY); if(!raw) return false;
+      const a = sanitizeActive(JSON.parse(raw)); if(!a) return false;
+      if(S.active && (S.active.id === a.id || !done(a))) return false;
       S.active = a; this._hadActive = true;
-    }catch(e){ logError(e, 'store.active.late'); }
+      return true;
+    }catch(e){ logError(e, 'store.active.late'); return false; }
   },
   /* show a log that turned up late: leave the first screen, or redraw what is on screen when nobody is typing */
-  _foundLog(whole){
+  _foundLog(whole, draft){
     try{
       const cur = Router.cur(), ae = document.activeElement;
       if(cur && cur.name === 'onboarding' && S.profile.onboarded) Router.tab('home');
+      /* the workout on screen is no longer the one in memory: it must be drawn again even while someone types */
+      else if(cur && cur.name === 'workout' && draft){ try{ if(ae && ae.blur) ae.blur(); }catch(e){} Router.refresh(); }
       else if(cur && !Router.overlays().length && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) Router.refresh();
       if(whole) UI.toast('Your log was found and loaded', {type:'ok', ms:4000});
+      else if(draft) UI.toast('Your workout in progress was found', {type:'ok', ms:4000});
       App.updateChrome();
     }catch(e){}
   },
   /* Write the main state now. Returns true when the data is safely stored. */
-  flush(force){
+  flush(force, quiet){
     if(!S) return false;
     if(this.loadFailed) return false;
     /* This instance started without a stored log (a first launch, or the phone handed over nothing for a moment).
@@ -659,10 +705,11 @@ const Store = {
       if(now && now !== this._lastJson){
         const bare = this._bare();
         if(absorbStored(now, bare, true)){
-          this._adoptDraft();
+          this._foundAt = Date.now();
+          const draft = this._adoptDraft();
           this.emit('change');
-          this._foundLog(bare);
-          return this.flush(force && !bare);
+          this._foundLog(bare, draft);
+          return this.flush(force && !bare, quiet);
         }
         /* it is there but cannot be read: keep it aside rather than lose it, and leave it alone when even that fails */
         let kept = false;
@@ -679,7 +726,7 @@ const Store = {
     const json = JSON.stringify(copy);
     /* unchanged since our last save → nothing to write (also keeps a stale tab from overwriting another tab's data) */
     if(!force && json === this._lastJson && this.lastWriteOk && !this._unread){ this._savedRev = rev; return true; }
-    const ok = this._write(STORE_KEY, json);
+    const ok = this._write(STORE_KEY, json, quiet);
     this.lastWriteOk = ok;
     if(ok){ this._savedRev = rev; this._lastJson = json; this._unread = false; }
     return ok;
@@ -707,10 +754,12 @@ const Store = {
      bringing over from the preview). Each copy is the log exactly as it was at that moment and is put back as
      such. They live together in one key: every distinct workout, routine, body entry, goal and settings block is
      stored once (the pool) and a copy is a list of references into it, so ten copies of a log take little more
-     room than one. Nothing is ever merged and no copy is written over: a copy is dropped only when everything in
+     room than one. Nothing is ever merged and no copy is written over. The newest five are always kept, so the
+     last few imports, resets and restores can each be undone; an older copy is dropped only when everything in
      it is also in another copy, or when the owner deletes the copies. So no version of anything that was once
      protected can fall out. Copies written by earlier versions (one key per copy) are read as they are and move
      into the shared key with the next copy that is written. */
+  _SNAP_KEEP: 5,
   _SNAP_LISTS: [['sessions', 'id', 's'], ['templates', 'id', 't'], ['body', 'date', 'b'], ['goals', 'id', 'g']],
   _snapLegacyKeys(){ return [SNAP_KEY, SNAP_KEY + '.reset', SNAP_KEY + '.prev', SNAP_KEY + '.reset.prev']; },
   /* every key that holds safety copies (for the room they take, and for deleting them) */
@@ -728,7 +777,8 @@ const Store = {
   /* a copy {at, reason, state} as references into the pool. The bookkeeping (meta) stays with the copy itself. */
   _genOf(pool, copy, id){
     const st = copy.state || {};
-    const g = {id: id || uid('c'), at: copy.at || 0, reason: copy.reason || '', lists: {}, one: {}, meta: (st.meta && typeof st.meta === 'object') ? st.meta : null};
+    const at = (typeof copy.at === 'number' && isFinite(copy.at) && copy.at > 0 && copy.at < 1e14) ? copy.at : 0;
+    const g = {id: id || uid('c'), at, reason: typeof copy.reason === 'string' ? copy.reason.slice(0, 80) : '', lists: {}, one: {}, meta: (st.meta && typeof st.meta === 'object') ? Object.assign({}, st.meta, {errors: []}) : null};
     if(copy.absorbed) g.absorbed = copy.absorbed;
     for(const [list, key, tag] of this._SNAP_LISTS){
       g.lists[list] = (Array.isArray(st[list]) ? st[list] : []).filter(x => x && typeof x === 'object').map((x, i) => this._poolPut(pool, tag, x[key] != null ? x[key] : '#' + i, x));
@@ -736,11 +786,14 @@ const Store = {
     for(const k of Object.keys(st)){ if(k !== 'meta' && !g.lists[k]) g.one[k] = this._poolPut(pool, '1', k, st[k]); }
     return g;
   },
+  /* what a copy holds, as one text: two copies with the same text stand for the same log */
+  _genSig(g){ return JSON.stringify([g.lists, g.one]); },
   /* the state a copy stands for, as objects of its own */
   _genState(pool, g){
     const st = {};
-    for(const k of Object.keys(g.one)){ const v = pool[g.one[k]]; if(v !== undefined) st[k] = v; }
-    for(const [list] of this._SNAP_LISTS) st[list] = g.lists[list].map(r => pool[r]).filter(x => x !== undefined && x !== null);
+    const get = (r) => Object.prototype.hasOwnProperty.call(pool, r) ? pool[r] : undefined;
+    for(const k of Object.keys(g.one)){ const v = get(g.one[k]); if(v !== undefined) st[k] = v; }
+    for(const [list] of this._SNAP_LISTS) st[list] = g.lists[list].map(get).filter(x => x !== undefined && x !== null);
     if(g.meta) st.meta = g.meta;
     return JSON.parse(JSON.stringify(st));
   },
@@ -756,7 +809,10 @@ const Store = {
         c.pool = o.pool;
         c.gens = o.gens.filter(g => g && typeof g === 'object' && g.lists && typeof g.lists === 'object' && g.one && typeof g.one === 'object' && !Array.isArray(g.one));
         c.gens.forEach((g, i) => {
-          if(typeof g.id !== 'string' || !g.id) g.id = 'c' + i + '_' + (g.at || 0);
+          g.at = (typeof g.at === 'number' && isFinite(g.at) && g.at > 0 && g.at < 1e14) ? g.at : 0;
+          g.reason = typeof g.reason === 'string' ? g.reason.slice(0, 80) : '';
+          if(g.meta !== null && (typeof g.meta !== 'object' || Array.isArray(g.meta))) g.meta = null;
+          if(typeof g.id !== 'string' || !g.id) g.id = 'c' + i + '_' + g.at;
           for(const [list] of this._SNAP_LISTS) g.lists[list] = Array.isArray(g.lists[list]) ? g.lists[list].filter(r => typeof r === 'string') : [];
           for(const k of Object.keys(g.one)) if(typeof g.one[k] !== 'string') delete g.one[k];
         });
@@ -770,19 +826,27 @@ const Store = {
       c.legacy.push(key);
     }
     old.sort((a, b) => (a.at || 0) - (b.at || 0));
-    const ids = new Set(c.gens.map(g => g.id));
-    c.gens = old.filter(g => !ids.has(g.id)).concat(c.gens);
+    /* an old key can hold the copy that was already taken in (same id, same content: skip it), or another copy
+       that happens to carry the same date (keep it, under an id of its own) */
+    const sig = this._genSig, byId = new Map(c.gens.map(g => [g.id, g]));
+    const fresh = [];
+    for(const g of old){
+      const twin = byId.get(g.id);
+      if(twin){ if(sig(twin) === sig(g)) continue; g.id = g.id + '~' + this._hash(sig(g)); if(byId.has(g.id)) continue; }
+      byId.set(g.id, g); fresh.push(g);
+    }
+    c.gens = fresh.concat(c.gens);
     return c;
   },
-  /* drop every copy but the newest whose whole content is also in the other copies (oldest first), then whatever
-     the pool no longer needs */
+  /* drop every copy, except the newest few, whose whole content is also in the other copies (oldest first), then
+     whatever the pool no longer needs */
   _copiesPrune(c){
     const refs = (g) => { const s = new Set(); for(const [list] of this._SNAP_LISTS) g.lists[list].forEach(r => s.add(r)); Object.keys(g.one).forEach(k => s.add(g.one[k])); return s; };
     const sets = c.gens.map(refs), count = new Map();
     sets.forEach(s => s.forEach(r => count.set(r, (count.get(r) || 0) + 1)));
     const keep = [];
     c.gens.forEach((g, i) => {
-      let covered = i < c.gens.length - 1;
+      let covered = i < c.gens.length - this._SNAP_KEEP;
       if(covered) for(const r of sets[i]){ if(count.get(r) < 2){ covered = false; break; } }
       if(covered) sets[i].forEach(r => count.set(r, count.get(r) - 1)); else keep.push(g);
     });
@@ -791,64 +855,86 @@ const Store = {
     count.forEach((n, r) => { if(n > 0 && Object.prototype.hasOwnProperty.call(c.pool, r)) pool[r] = c.pool[r]; });
     c.pool = pool;
   },
-  _copiesWrite(c, quiet){
-    /* text in the shared key that cannot be read is put aside first, never written over */
-    if(c.bad && !this._write(COPIES_KEY + '.unreadable', c.bad, quiet)) return false;
-    if(!this._write(COPIES_KEY, JSON.stringify({v: 1, pool: c.pool, gens: c.gens}), quiet)) return false;
+  _copiesWrite(c){
+    /* text in the shared key that cannot be read is put aside first, never written over. A failure is told by
+       whoever asked for the copy (a Replace or a reset is refused with its own words), not by a general warning. */
+    if(c.bad && !this._write(COPIES_KEY + '.unreadable', c.bad, true)) return false;
+    if(!this._write(COPIES_KEY, JSON.stringify({v: 1, pool: c.pool, gens: c.gens}), true)) return false;
     c.bad = null;
     c.legacy.forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
     c.legacy = [];
     return true;
   },
   /* Keep the log as it is right now. Returns true when it is protected (or holds nothing worth protecting).
-     opts.restoring = the copy that is being put back right now (see restoreSnapshot). */
+     opts.without = a copy to leave out of what is stored (see restoreSnapshot). */
   snapshot(reason, opts){
     if(!S) return false;
-    if(this._bare()) return true;
+    if(this._bare() && !S.active) return true;
     try{
       const c = this._copiesRead(); if(c.blocked) return false;
-      c.gens.push(this._genOf(c.pool, {at: Date.now(), reason: reason || '', state: Object.assign({}, S)}));
-      const all = c.gens.slice(), pool = c.pool, back = opts && opts.restoring ? all.find(g => g.id === opts.restoring) : null;
-      this._copiesPrune(c);
-      if(this._copiesWrite(c, !!back)) return true;
-      /* No room. The copy that is being put back needs no second home, its content becomes the log: store the rest
-         without it. Not when it carries a workout in progress that would be dropped for the one on screen. */
-      if(!back || (S.active && back.one.active && pool[back.one.active])) return false;
-      c.pool = pool; c.gens = all.filter(g => g !== back);
+      if(opts && opts.without) c.gens = c.gens.filter(g => g.id !== opts.without);
+      const g = this._genOf(c.pool, {at: Date.now(), reason: reason || '', state: Object.assign({}, S)});
+      /* the same log as the newest copy: that copy takes the new date and reason instead of a twin being added
+         (trying something twice must not push real undo points out of the newest five) */
+      const last = c.gens.length ? c.gens[c.gens.length - 1] : null;
+      if(last && this._genSig(last) === this._genSig(g)) c.gens[c.gens.length - 1] = g; else c.gens.push(g);
       this._copiesPrune(c);
       return this._copiesWrite(c);
     }catch(e){ logError(e, 'snapshot'); return false; }
   },
-  /* all safety copies, newest first: [{key, at, reason, sessions, older (not the newest one), state}] */
+  /* all safety copies, newest first: [{key, at, reason, sessions, older (not the newest one), state}]; state is
+     put together when it is first asked for */
   getSnapshots(){
     let c = null; try{ c = this._copiesRead(); }catch(e){ logError(e, 'copies.read'); return []; }
     const self = this, out = [];
     c.gens.forEach((g, i) => {
-      const e = {key: g.id, at: g.at, reason: g.reason, sessions: g.lists.sessions.length, older: true, order: i};
+      const e = {key: g.id, at: g.at, reason: g.reason, sessions: g.lists.sessions.filter(r => Object.prototype.hasOwnProperty.call(c.pool, r)).length, older: true, order: i};
       if(g.absorbed) e.absorbed = g.absorbed;
       let st;
       Object.defineProperty(e, 'state', {enumerable: true, get(){ if(st === undefined){ try{ st = self._genState(c.pool, g); }catch(err){ logError(err, 'copies.state'); st = null; } } return st; }});
       out.push(e);
     });
-    out.sort((a, b) => ((b.at || 0) - (a.at || 0)) || (b.order - a.order));
+    out.reverse();                 /* kept in the order they were made: the last one is the newest, whatever its clock said */
     if(out.length) out[0].older = false;
     return out;
   },
   /* the room the safety copies take, and removing them: only ever on the owner's own request (a phone that is getting full) */
   snapshotBytes(){ let n = 0; for(const k of this._snapKeys()){ try{ const v = localStorage.getItem(k); if(v) n += (k.length + v.length) * 2; }catch(e){} } return n; },
   dropSnapshots(){ let n = 0; for(const k of this._snapKeys()){ try{ if(localStorage.getItem(k) != null){ localStorage.removeItem(k); n++; } }catch(e){} } return n; },
+  /* safety copies are in storage that this version cannot read (the owner may delete them on the Data screen) */
+  copiesUnreadable(){ try{ if(localStorage.getItem(COPIES_KEY + '.unreadable') != null) return true; const c = this._copiesRead(); return !!c.bad; }catch(e){ return false; } },
   getSnapshot(key){ const all = this.getSnapshots(); return (key ? all.find(x => x.key === key) : all[0]) || null; },
   /* Bring a safety copy back. What is in the log right now is itself kept as a safety copy first, so a restore can
-     be undone; returns false (nothing changed) when that is not possible. A workout in progress stays as it is. */
+     be undone; returns false (nothing changed) when that is not possible. A workout in progress stays as it is.
+     On a phone with no room left for both, the copy that is put back gives up its place: it needs no second home
+     once its content is safely the log. If the log cannot be stored then either, everything is put back as it was. */
   restoreSnapshot(key){
     const snap = this.getSnapshot(key); if(!snap) return false;
     const state = snap.state; if(!state) return false;
-    if(!this.snapshot('before restoring a safety copy', {restoring: snap.key})) return false;
-    const active = S.active || sanitizeActive(state.active) || null;
-    this.loadFailed = null;
-    S = this.s = normalizeState(state); S.active = active;
-    this.rev++; this.flush(true); this.flushActive(); this.emit('change');
-    return true;
+    const was = {S, json: this._lastJson, saved: this._savedRev, failed: this.loadFailed};
+    const put = () => {
+      const active = S.active || sanitizeActive(JSON.parse(JSON.stringify(state.active || null))) || null;
+      this.loadFailed = null;
+      S = this.s = normalizeState(JSON.parse(JSON.stringify(state))); S.active = active;
+      this.rev++;
+      return this.flush(true, true);
+    };
+    const back = () => { S = this.s = was.S; this._lastJson = was.json; this._savedRev = was.saved; this.loadFailed = was.failed; this.rev++; };
+    const done = () => { this.flushActive(); this.emit('change'); return true; };
+    if(this.snapshot('before restoring a safety copy')){
+      if(put()) return done();
+      back();        /* the log could not be stored: it is still what it was, and no copy was given up */
+    }
+    /* no room to keep both: the copy that is put back gives up its place. Not when it holds a workout in progress:
+       that would have no other home until it is stored. */
+    if(state.active){ this.flush(true, true); return false; }
+    const keys = {};
+    try{ for(const k of this._snapKeys()) keys[k] = localStorage.getItem(k); }catch(e){ return false; }
+    if(this.snapshot('before restoring a safety copy', {without: snap.key}) && put()) return done();
+    back();
+    for(const k of Object.keys(keys)){ try{ if(keys[k] === null) localStorage.removeItem(k); else if(localStorage.getItem(k) !== keys[k]) localStorage.setItem(k, keys[k]); }catch(e){ logError(e, 'copies.rollback'); } }
+    this.flush(true, true);       /* the log in storage is the one in memory again: say so to the save state */
+    return false;
   },
   /* Replace everything (used by import-replace and reset). */
   replace(newState){
@@ -873,7 +959,9 @@ const Store = {
   /* ---- backup / import ---- */
   exportObject(){
     const copy = deepClone(S);
-    return Object.assign({app:'gymlog', format:2, exportedAt: new Date().toISOString(), version: APP_VERSION}, copy);
+    /* the envelope goes first and always wins (a log that was once imported whole may still carry an old one) */
+    const env = {app:'gymlog', format:2, exportedAt: new Date().toISOString(), version: APP_VERSION};
+    return Object.assign({}, env, copy, env);
   },
   /* Accepts: a v2 backup, a v1 (original Gym Log) backup {sessions:[{day, exercises}]}, or raw JSON text. */
   parseImport(text){
@@ -889,6 +977,7 @@ const Store = {
     }
     if(Array.isArray(obj.sessions) && (obj.format === 2 || obj.v === 2 || obj.app === 'gymlog')){
       const st = normalizeState(obj);
+      for(const k of ['app', 'format', 'exportedAt', 'version']) delete st[k];     /* the file's envelope is not part of the log */
       const dates = st.sessions.map(s => s.date).sort();
       return { kind:'v2', state: st, summary: { sessions: st.sessions.length, from: dates[0] || null, to: dates[dates.length - 1] || null, templates: st.templates.length, future: future(st.sessions) } };
     }
@@ -899,6 +988,15 @@ const Store = {
      also says how many routines, body entries, goals, own exercises and exercise settings it added). Throws if a safety
      copy can't be made before Replace. opts.snapOk = the caller has already made the safety copy (or failed to). */
   applyImport(parsed, mode, opts){
+    /* an instance that has not seen the stored log yet looks first: what is on this phone (a workout in progress
+       too) comes before anything in a file */
+    if(this._unread){
+      const before = this._foundAt;
+      try{ this.flush(); }catch(e){ logError(e, 'import.look'); }
+      /* Replace was chosen on a screen that showed an empty app. A log that turns up now changes what "replace"
+         means: stop, say so, and let the owner choose again with the log in front of them. (A Merge only adds.) */
+      if(mode === 'replace' && this._foundAt !== before) throw new Error('Your log was just found on this phone (' + plural(S.sessions.length, 'workout') + '), so nothing was replaced. Have a look at it first; import again if you still want the backup instead.');
+    }
     const snapOk = (opts && typeof opts.snapOk === 'boolean') ? opts.snapOk : this.snapshot('before import');
     if(mode === 'replace' && !snapOk) throw new Error('Couldn’t make a safety copy first (storage may be full). Export a backup, free some space and try again.');
     this.loadFailed = null;
@@ -1045,9 +1143,9 @@ window.addEventListener('storage', (e) => {
   /* an instance that still sits on an empty first screen takes the log that another one has just stored as it is */
   const unread = !!Store._unread, bare = unread && Store._bare();
   if(!absorbStored(e.newValue, bare, unread)) return;
-  if(unread) Store._adoptDraft();
+  const draft = unread ? Store._adoptDraft() : false;
   Store.emit('change');
-  if(unread){ Store._foundLog(bare); return; }
+  if(unread){ Store._foundLog(bare, draft); return; }
   try{
     const ae = document.activeElement;
     if(!Router.overlays().length && !(ae && /INPUT|TEXTAREA/.test(ae.tagName)) && Router.cur() && Router.cur().name !== 'workout') Router.refresh();

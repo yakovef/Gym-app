@@ -1003,6 +1003,12 @@
       let res = null;
       try{ res = Store.adoptPreview({takeChanged: take}); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err', ms: 6000}); return; }
       if(!res){ UI.toast('Nothing to bring over'); return; }
+      if(res.stored === false){
+        /* in the app for now, but not stored: say so instead of a success line (it is offered again after a relaunch) */
+        UI.toast('Storage is full, so this could not be saved. Free some space under Backup and data; the preview will offer it again.', {type:'err', ms: 7000});
+        Router.refresh();
+        return;
+      }
       const parts = [], others = (res.routines || 0) + (res.body || 0) + (res.goals || 0) + (res.own || 0) + (res.prefs || 0);
       if(res.added) parts.push(`${plural(res.added, 'workout')} added from the preview`);
       if(others) parts.push(res.added ? `${plural(others, 'other entry', 'other entries')} too` : `${plural(others, 'entry', 'entries')} added from the preview`);

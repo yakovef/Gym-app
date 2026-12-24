@@ -218,3 +218,27 @@ is fixed in the code; these are the points that were **decisions**, not bugs, an
 - **Very short screens** (an iPhone SE in Safari shows about 553 px): the workout keeps weight, reps, effort and Done on
   screen; the exercise name, last time and the hint share what is left (48 to 80 px, they scroll inside that strip).
   `tools/qa-phone-10-short.mjs` lists those leftovers as FAIL lines; the overlaps it was written for are gone.
+
+A fourth audit attacked the storage fixes themselves (13 findings, four of them ways to lose data in rare sequences).
+All are fixed; the rules are in `docs/CONTRACT.md` under "Data safety rules". The decisions:
+
+- **Safety copies are exact, never merged.** Each one is the log as it was at one moment and restoring it replaces the
+  log with exactly that (the present log is kept as a copy first). The newest five are always kept, so each of the last
+  imports, resets and restores can be undone by itself; older ones stay only while they hold something no other copy has. The earlier design folded older copies into one
+  another to save room, and that is where an owner's own edit could fall out after three imports in a row. Room is now
+  saved another way (every distinct workout is stored once, the copies share it). To combine two copies: restore one,
+  export a backup, restore the other, import the backup with Merge.
+- **At the switch the owner is asked only about what was really changed in the preview.** The preview keeps a small
+  record of what both logs last had in common, so an edit made in today's app after the copy (a renamed routine, a
+  corrected body weight, a goal) is known to be the app's own and is not asked about. After "Bring over" or "Keep what
+  is here" the decision is remembered per item, so editing or deleting something in the live app later never brings
+  the question back; undoing the bring-over (restoring the safety copy made before it) brings the offer back. Known
+  limits: preview data made by a preview build older than this record has none, so there everything that differs is
+  asked about ("edited in one of the two"); and a workout or routine that was deleted in today's app AFTER the copy is
+  still in the preview's copy, so it is offered as "from the preview" once (offering is the safe side: the preview's
+  copy is also the last place a lost workout could still be). Settings, the week plan, pinned lifts, the home kit and a note on an exercise that already has
+  settings here are never taken from the preview; they stay as they are in the live app.
+- **A first screen that should not have been there changes nothing.** When the phone hands over the log late, the app
+  takes it whole, shows the workout in progress that was stored with it, and leaves the first screen; setup answers
+  given on that screen are dropped. Known limit: storage that still reads as empty (without an error) at the moment
+  of the first save looks exactly like a new phone.

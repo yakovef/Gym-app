@@ -4,7 +4,7 @@ import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const NOW = '2026-12-23T12:00:00+02:00';
 export const TZ = 'Asia/Jerusalem';
-export const PREVIEW = process.env.QA_PREVIEW || 'dist/next.html', LIVE = 'dist/index.html', TODAY = '../index.html';
+export const PREVIEW = process.env.QA_PREVIEW || 'dist/next.html', LIVE = process.env.QA_LIVE || 'dist/index.html', TODAY = '../index.html';
 export const seedOf = (name) => { const o = JSON.parse(fs.readFileSync(path.join(HERE, 'seeds', name + '.json'), 'utf8')); for (const k of Object.keys(o)) if (typeof o[k] !== 'string') o[k] = JSON.stringify(o[k]); return o; };
 let fails = 0, passes = 0;
 export function ok(cond, name, extra) {

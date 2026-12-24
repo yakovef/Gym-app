@@ -33,8 +33,9 @@ console.log('fresh open: active resurrected?', await C.evaluate(() => !!S.active
 await C.evaluate(() => { Store.snapshot('before reset'); Store.replace(defaultState()); S.profile.onboarded = true; Tpl.addProgram('fb3', true); Store.flush(); });
 const legacy = JSON.parse(fs.readFileSync('tools/seeds/legacy.json', 'utf8')).gymlog;
 await C.evaluate((txt) => { const p = Store.parseImport(txt); Store.applyImport(p, 'merge'); }, legacy);
-console.log('snapshots:', JSON.stringify(await C.evaluate(() => Store.getSnapshots().map(s => [s.key.replace('gymlog.v2.', ''), s.reason, s.sessions]))));
-await C.evaluate(() => Store.restoreSnapshot('gymlog.v2.snapshot.reset'));
+console.log('snapshots:', JSON.stringify(await C.evaluate(() => Store.getSnapshots().map(s => [s.reason, s.sessions]))));
+// copies are found by what they were made for (they no longer have a storage key each)
+await C.evaluate(() => Store.restoreSnapshot(Store.getSnapshots().find(c => c.reason === 'before reset').key));
 console.log('after restoring reset copy: sessions', await C.evaluate(() => S.sessions.length), 'name', await C.evaluate(() => S.profile.name));
 console.log('errors', errs);
 await browser.close();

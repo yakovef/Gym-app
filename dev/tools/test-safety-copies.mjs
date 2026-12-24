@@ -35,7 +35,9 @@ const backupOf = (sessions) => JSON.stringify({ app: 'gymlog', format: 2, v: 2, 
   }
   ok(lost.length === 0, 'A: after seven imports in a row (two of them mistaken Replaces) no workout is out of reach', lost);
   const copies = await t.eval(() => Store.getSnapshots().map(x => ({ key: x.key.replace(/^gymlog\.[a-z0-9]+\./, ''), reason: x.reason, n: x.sessions, older: x.older, hasNewest: x.state.sessions.some(s => s.id === 'since_backup_0') })));
-  ok(copies.length <= 4 && copies.some(c => c.hasNewest), 'A: at most four copies are kept, and one of them still holds the workout logged since the last backup', copies);
+  // the newest five copies are always kept (each of the last imports can be undone by itself); older ones only while they hold something no other copy has
+  ok(copies.length >= 5 && copies.length <= 7 && copies.some(c => c.hasNewest), 'A: every one of the last five imports can still be undone, and a copy still holds the workout logged since the last backup', copies.map(c => c.reason + ':' + c.n + (c.hasNewest ? '*' : '')));
+  ok(!copies[0].older && copies.slice(1).every(c => c.older), 'A: only the first one in the list is "the last"', copies.map(c => c.older));
   // the Data screen says how many copies there are, and the chooser names them
   await t.eval(() => { Router.go('data'); }); await t.wait(700);
   const row = await t.eval(() => { const b = document.querySelector('[data-act="pf:restoreSnap"]'); return b ? b.innerText.replace(/\n+/g, ' | ') : null; });
@@ -78,35 +80,77 @@ const backupOf = (sessions) => JSON.stringify({ app: 'gymlog', format: 2, v: 2, 
   const now = new Set(await reach(t));
   ok(okAll && [...all].every(id => now.has(id)), 'B: five resets with workouts logged in between: all ' + all.size + ' workouts are still in a safety copy', [...all].filter(id => !now.has(id)));
   const copies = await t.eval(() => Store.getSnapshots().map(x => ({ reason: x.reason, n: x.sessions, older: x.older })));
-  ok(copies.length === 2 && await t.eval(() => S.sessions.length) === 0, 'B: two reset copies are kept (the latest and a fuller earlier one)', copies);
-  // put the fullest one back: everything logged before the first reset returns, plus what the other copies only had
-  const res = await t.eval(() => { const c = Store.getSnapshots().slice().sort((a, b) => b.sessions - a.sessions)[0]; const r = Store.restoreSnapshot(c.key); return { r, n: S.sessions.length }; });
-  ok(res.r && res.n >= 63, 'B: restoring the fuller copy brings back the original log and more', res);
+  ok(copies.length === 5 && copies.map(c => c.n).sort((a, b) => a - b).join() === '1,2,3,4,63' && await t.eval(() => S.sessions.length) === 0, 'B: every reset has its own copy, each exactly as the log was then (63, 3, 2, 1 and 4 workouts)', copies);
+  // put the fullest one back: the log as it was before the first reset, nothing mixed in
+  const res = await t.eval(() => { const c = Store.getSnapshots().slice().sort((a, b) => b.sessions - a.sessions)[0]; const r = Store.restoreSnapshot(c.key); return { r, n: S.sessions.length, mixed: S.sessions.some(s => /^r[1-4]_/.test(s.id)) }; });
+  ok(res.r && res.n === 63 && !res.mixed, 'B: restoring the first copy brings back the original log exactly', res);
   const end = new Set(await reach(t));
   ok([...all].every(id => end.has(id)), 'B: still nothing out of reach after that restore');
   ok(t.errors.length === 0, 'B: no errors', t.errors.slice(0, 3));
   await t.close();
 }
 
-// --- C. the phone is full: the older copy cannot be moved aside
+// a phone with no room left: from now on storage cannot grow by more than `slack` characters
+const fullPhone = (t, slack) => t.eval((slack) => {
+  const total = () => { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } return n; };
+  const cap = total() + slack, orig = Storage.prototype.setItem;
+  window.__room = () => { Storage.prototype.setItem = orig; };
+  Storage.prototype.setItem = function (k, v) {
+    if (this !== localStorage) return orig.call(this, k, v);
+    const old = this.getItem(k), after = total() - (old === null ? 0 : k.length + old.length) + k.length + String(v).length;
+    if (after > cap) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; }
+    return orig.call(this, k, v);
+  };
+}, slack);
+const copiesText = (t) => t.eval(() => JSON.stringify(Store._snapKeys().map(k => localStorage.getItem(k))));
+
+// --- C. the phone is full: nothing is replaced without a copy, and a refused restore leaves everything as it was
 {
   const t = await boot({ seed, file: FILE });
   const backup = await t.eval(() => Backup.json());
   const sample = await t.eval(() => JSON.stringify(S.sessions[0]));
   await add(t, clones(sample, 'since_backup', 1));
-  await imp(t, backupOf(JSON.parse(backup).sessions.slice(0, 10)), 'replace');     // copy A (64 workouts) now sits in the main slot
-  const copyA = await t.eval((own) => localStorage.getItem(own + '.snapshot'), OWN);
-  await t.eval(() => { const orig = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/\.prev$/.test(k)) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } return orig.call(this, k, v); }; });
+  await imp(t, backupOf(JSON.parse(backup).sessions.slice(0, 10)), 'replace');     // copy A (64 workouts) is the only place that holds 54 of them
+  await t.wait(400);
+  const keyA = await t.eval(() => Store.getSnapshots().find(x => x.state.sessions.some(s => s.id === 'since_backup_0')).key);
+  await fullPhone(t, 0);
+  const before = await copiesText(t), logBefore = await t.eval((own) => localStorage.getItem(own), OWN);
   const r1 = await imp(t, backup, 'merge');
   ok(r1 && !r1.err && await t.eval(() => S.sessions.length) === 63, 'C: a Merge still goes through (it deletes nothing)', r1);
-  ok(await t.eval((own) => localStorage.getItem(own + '.snapshot'), OWN) === copyA, 'C: the older copy was not written over when it could not be moved aside');
+  ok(await copiesText(t) === before, 'C: the safety copies are untouched when a new one cannot be stored');
   const n = await t.eval(() => S.sessions.length);
   const r2 = await imp(t, backupOf(JSON.parse(backup).sessions.slice(0, 5)), 'replace');
   ok(r2 && /safety copy/i.test(r2.err || '') && await t.eval(() => S.sessions.length) === n, 'C: a Replace is refused and changes nothing', r2);
-  ok(await t.eval((own) => localStorage.getItem(own + '.snapshot'), OWN) === copyA, 'C: the older copy is still intact after the refused Replace');
-  // putting copy A back needs no second home for A itself: it works even now
-  const r3 = await t.eval(() => { const r = Store.restoreSnapshot(); return { r, has: S.sessions.some(s => s.id === 'since_backup_0'), n: S.sessions.length }; });
-  ok(r3.r && r3.has && r3.n === 64, 'C: the copy can still be restored while the phone is full', r3);
+  ok(await copiesText(t) === before, 'C: the safety copies are still intact after the refused Replace');
+  // putting copy A back: there is no room for the log as it is now AND the bigger log, so it is refused, cleanly
+  const r3 = await t.eval((k) => { const r = Store.restoreSnapshot(k); return { r, n: S.sessions.length, has: S.sessions.some(s => s.id === 'since_backup_0') }; }, keyA);
+  ok(r3.r === false && r3.n === n && !r3.has, 'C: with no room at all a restore is refused and the log on screen stays as it was', r3);
+  ok(await copiesText(t) === before && await t.eval((own) => localStorage.getItem(own), OWN) === logBefore, 'C: and nothing in storage changed: the copy is still there, the stored log is the same');
+  // room again (the owner deleted something else): now it works
+  await t.eval(() => window.__room());
+  const r4 = await t.eval((k) => { const r = Store.restoreSnapshot(k); return { r, n: S.sessions.length, has: S.sessions.some(s => s.id === 'since_backup_0'), copies: Store.getSnapshots().map(x => ({ reason: x.reason, n: x.sessions })) }; }, keyA);
+  ok(r4.r && r4.has && r4.n === 64, 'C: once there is room the copy is restored (64 workouts)', r4);
+  ok(r4.copies.some(c => /restoring/.test(c.reason) && c.n === n), 'C: and the log as it was just before is kept as a copy', r4.copies);
+  await t.page.reload(); await t.wait(1200);
+  ok(await t.eval(() => S.sessions.length) === 64, 'C: all of it survives a relaunch');
+  ok(t.errors.filter(e => !/quota/i.test(e)).length === 0, 'C: no errors', t.errors.slice(0, 3));
+  await t.close();
+}
+
+// --- C2. the phone is full, but the copy and the log are the same size: the copy can be put back in place
+{
+  const t = await boot({ seed, file: FILE });
+  const backup = await t.eval(() => Backup.json());
+  await t.eval(() => { S.sessions[40].notes = 'AS IT WAS'; Store.commit(); Store.flush(); });
+  const edited = JSON.parse(backup); edited.sessions[40].notes = 'FROM FILE';                 // the same log with one note changed
+  await imp(t, JSON.stringify(edited), 'replace'); await t.wait(400);
+  ok(await t.eval(() => S.sessions[40].notes) === 'FROM FILE' && await t.eval(() => Store.getSnapshots().length) === 1, 'C2: setup: one copy (the log before the import), the log now has the note from the file');
+  await fullPhone(t, 400);
+  const r = await t.eval(() => { const r = Store.restoreSnapshot(); return { r, note: S.sessions[40].notes, n: S.sessions.length, copies: Store.getSnapshots().map(x => ({ reason: x.reason, n: x.sessions, note: x.state.sessions[40].notes })) }; });
+  ok(r.r && r.note === 'AS IT WAS' && r.n === 63, 'C2: the copy is put back although the phone is full', r);
+  ok(r.copies.length === 1 && /restoring/.test(r.copies[0].reason) && r.copies[0].note === 'FROM FILE', 'C2: its place is taken by the log as it was just before (so this, too, can be undone)', r.copies);
+  await t.page.reload(); await t.wait(1200);
+  ok(await t.eval(() => S.sessions[40].notes) === 'AS IT WAS', 'C2: the restored log is what is stored');
   await t.close();
 }
 

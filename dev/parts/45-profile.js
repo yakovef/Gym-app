@@ -449,6 +449,8 @@
       <button class="btn outline block" data-act="pf:recopy"${info ? '' : ' disabled'}>${ic('refresh')}Copy my log again</button>
     </div>`;
   }
+  /* when a safety copy was made; one whose date cannot be read says so */
+  function snapWhen(x, sep){ return x && x.at ? D.short(D.fromTs(x.at)) + sep + D.time(x.at) : 'date unknown'; }
   function dataHtml(){
     const days = Backup.daysSince();
     const due = safe(() => Backup.due(), false);
@@ -458,8 +460,11 @@
     const snap = snaps[0] || null;
     const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
     const full = bytes > 3.5 * 1048576;
+    const snapBytes = safe(() => Store.snapshotBytes(), 0), badCopies = safe(() => Store.copiesUnreadable(), false);
     /* the live app after the switch: the preview's own copy of the log is still on this phone */
     const pvBytes = CHANNEL === 'live' ? safe(() => Store.previewBytes(), 0) : 0;
+    const pvInfo = pvBytes ? safe(() => Store.previewInfo(), null) : null;
+    const pvOpen = pvInfo ? (pvInfo.extra || 0) + (pvInfo.more || 0) + (pvInfo.changed || 0) : 0;
     let h = previewHtml();
     h += `<div class="card pf-bk${due ? ' due' : ''}">
       <div class="pf-bk-top">
@@ -475,7 +480,7 @@
     h += `<div class="list-hd">Import</div><div class="list">
       ${row({icon:'folder', title:'From a file', sub:'A Gym Log backup (.json), old or new', chev:true, act:'pf:importFile'})}
       ${row({icon:'clipboard', title:'Paste backup text', sub:'The text that Copy gives you', chev:true, act:'pf:importPaste'})}
-      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : '') + (snaps.length > 1 ? ' · ' + snaps.length + ' copies kept' : ''), chev:true, act:'pf:restoreSnap'}) : ''}
+      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + snapWhen(snap, ', ') + (snap.reason ? ' · ' + snap.reason : '') + (snaps.length > 1 ? ' · ' + snaps.length + ' copies kept' : ''), chev:true, act:'pf:restoreSnap'}) : ''}
     </div>
     <p class="pf-hint">New phone: export a backup here, send the file to yourself, then import it there. Phones do not sync by themselves.</p>`;
     h += `<div class="list-hd">Export</div><div class="list">
@@ -488,8 +493,8 @@
         <span class="lr-main"><span class="lr-title">Storage used</span><span class="lr-sub${full ? ' warn' : ''}">${full ? 'Getting full. Export a backup and keep it safe.' : esc(plural(n, 'workout')) + ' on this phone'}</span>${UI.bar(bytes / (5 * 1048576), full ? 'pf-bar-warn' : '')}</span>
         <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
       </span></div>
-      ${full && snaps.length ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(safe(() => Store.snapshotBytes(), 0)), chev:true, act:'pf:dropSnaps'}) : ''}
-      ${pvBytes && (S.meta.previewAdopted || full) ? row({icon:'trash', title:'Delete the preview’s data', sub:'Frees ' + bytesLabel(pvBytes) + ' · its own copy of your log', chev:true, act:'pf:dropPreview'}) : ''}
+      ${(full && snapBytes) || badCopies ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(snapBytes) + (badCopies ? ' · some cannot be read' : ''), chev:true, act:'pf:dropSnaps'}) : ''}
+      ${pvBytes ? row({icon:'trash', title:'Delete the preview’s data', sub:'Frees ' + bytesLabel(pvBytes) + (pvOpen ? ' · ' + pvOpen + ' not brought over yet' : ' · its own copy of your log'), chev:true, act:'pf:dropPreview'}) : ''}
       ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
     </div>`;
     if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
@@ -1167,9 +1172,9 @@
     const rr = isRerun(obParams);
     /* A first screen that should not have been there (the phone handed over nothing at launch): look once more
        before anything is added. When the log turns up it is taken as it is, and setup adds nothing to it. */
-    if(!rr && Store._unread){
-      try{ Store.flush(); }catch(e){ logError(e, 'profile.obFinish.look'); }
-      if(S.profile.onboarded || S.sessions.length){
+    if(!rr){
+      if(Store._unread){ try{ Store.flush(); }catch(e){ logError(e, 'profile.obFinish.look'); } }
+      if(S.profile.onboarded){         /* the log is here (found just now, or a moment ago while this screen was still up) */
         obRerun = null; obLast = -1;
         try{ if(Router.cur() && Router.cur().name === 'onboarding') Router.tab('home'); }catch(e){}
         return;
@@ -1560,11 +1565,11 @@
       if(all.length > 1){
         const key = await UI.choose({title:'Restore a safety copy', options: all.map(x => ({value: x.key, icon:'refresh',
           label: (t => t.charAt(0).toUpperCase() + t.slice(1))((x.older ? 'earlier: ' : '') + (x.reason || 'safety copy')),
-          sub: D.short(D.fromTs(x.at || Date.now())) + ' · ' + D.time(x.at || Date.now()) + ' · ' + plural(x.sessions || 0, 'workout') + (x.absorbed ? ', ' + x.absorbed + ' kept from an earlier copy' : '')}))});
+          sub: snapWhen(x, ' · ') + ' · ' + plural(x.sessions || 0, 'workout') + (x.absorbed ? ', ' + x.absorbed + ' kept from an earlier copy' : '')}))});
         if(!key) return;
         snap = all.find(x => x.key === key) || all[0];
       }
-      const ok = await UI.confirm({title:'Restore this safety copy?', msg:(snap.absorbed ? 'Brings back the safety copy saved ' : 'Brings back your data as it was ') + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + (snap.absorbed ? ', ' + snap.absorbed + ' of them kept from an earlier copy' : '') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
+      const ok = await UI.confirm({title:'Restore this safety copy?', msg:(snap.absorbed ? 'Brings back the safety copy saved ' : 'Brings back your data as it was ') + (snap.at ? snapWhen(snap, ' at ') : 'when this copy was made (its date cannot be read)') + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + (snap.absorbed ? ', ' + snap.absorbed + ' of them kept from an earlier copy' : '') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
       if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'A safety copy of how things are now could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
@@ -1574,12 +1579,14 @@
     },
     /* offered only when storage is getting full: the copies are the one thing that can be given up without touching the log */
     'pf:dropSnaps': async () => {
-      const all = safe(() => Store.getSnapshots(), []);
-      if(!all.length){ UI.toast('No safety copies'); return; }
+      const all = safe(() => Store.getSnapshots(), []), bad = safe(() => Store.copiesUnreadable(), false);
+      if(!all.length && !bad && !safe(() => Store.snapshotBytes(), 0)){ UI.toast('No safety copies'); return; }
       const have = new Set(S.sessions.map(x => x.id)), only = new Set();
-      all.forEach(c => (Array.isArray(c.state.sessions) ? c.state.sessions : []).forEach(x => { if(x && x.id && !have.has(x.id)) only.add(x.id); }));
-      const ok = await UI.confirm({title:'Delete ' + plural(all.length, 'safety copy', 'safety copies') + '?',
-        msg: (only.size ? 'They hold ' + plural(only.size, 'workout') + ' that ' + (only.size === 1 ? 'is' : 'are') + ' not in your log. ' : 'Everything in them is also in your log. ') + 'After this, an earlier import or reset can no longer be undone.', ok:'Delete', danger:true});
+      all.forEach(c => { const st = c.state; (st && Array.isArray(st.sessions) ? st.sessions : []).forEach(x => { if(x && x.id && !have.has(x.id)) only.add(x.id); }); });
+      const ok = await UI.confirm({title: all.length ? 'Delete ' + plural(all.length, 'safety copy', 'safety copies') + '?' : 'Delete the safety copies?',
+        msg: (bad ? 'Some of what is stored as safety copies cannot be read by this version of the app; what is in it cannot be shown. ' : '')
+          + (only.size ? (all.length === 1 ? 'It holds ' : 'They hold ') + plural(only.size, 'workout') + ' that ' + (only.size === 1 ? 'is' : 'are') + ' not in your log. ' : all.length ? 'Every workout in ' + (all.length === 1 ? 'it' : 'them') + ' is also in your log. ' : '')
+          + 'After this, an earlier import or reset can no longer be undone.', ok:'Delete', danger:true});
       if(!ok) return;
       Store.dropSnapshots();
       Router.refresh();

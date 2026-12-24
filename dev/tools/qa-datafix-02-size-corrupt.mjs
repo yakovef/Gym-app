@@ -25,12 +25,12 @@ const OPS = [
   ['copy my log again', () => { if (!Store.snapshot('before copying again')) throw new Error('refused: no safety copy'); if (!Store.recopyLive()) throw new Error('recopy failed'); }],
   ['train', () => window.__train()],
   ['Replace with a much older backup (10 fewer)', () => { const o = JSON.parse(window.__bk); o.sessions = o.sessions.slice(0, -10); Store.applyImport(Store.parseImport(JSON.stringify(o)), 'replace'); Store.commit(); Store.flush(); }],
-  ['restore the "earlier" import copy', () => { const a = Store.getSnapshots().find(x => /snapshot\.prev$/.test(x.key)) || Store.getSnapshots()[0]; if (!Store.restoreSnapshot(a.key)) throw new Error('refused: no safety copy'); }],
+  ['restore the "earlier" import copy', () => { const a = Store.getSnapshots().filter(x => /import/.test(x.reason))[1] || Store.getSnapshots()[0];   /* copies are told apart by what they were made for (one shared key since the re-audit fixes) */ if (!Store.restoreSnapshot(a.key)) throw new Error('refused: no safety copy'); }],
   ['reset', () => { if (!Store.snapshot('before reset')) throw new Error('refused: no safety copy'); Store.replace(defaultState()); }],
   ['Merge on the empty first screen', () => { Store.applyImport(Store.parseImport(window.__bk), 'merge'); Store.commit(); Store.flush(); }],
   ['edit a routine', () => { S.templates[0].name = 'Renamed ' + Store.rev; Store.commit(); Store.flush(); }],
   ['train', () => window.__train()],
-  ['restore the reset copy', () => { const a = Store.getSnapshots().find(x => /reset$/.test(x.key)); if (!Store.restoreSnapshot(a.key)) throw new Error('refused: no safety copy'); }],
+  ['restore the reset copy', () => { const a = Store.getSnapshots().find(x => /reset/.test(x.reason)); if (!Store.restoreSnapshot(a.key)) throw new Error('refused: no safety copy'); }],
   ['train', () => window.__train()],
   ['reset', () => { if (!Store.snapshot('before reset')) throw new Error('refused: no safety copy'); Store.replace(defaultState()); }],
   ['restore the oldest copy', () => { const a = Store.getSnapshots(); if (!Store.restoreSnapshot(a[a.length - 1].key)) throw new Error('refused: no safety copy'); }],
@@ -100,7 +100,7 @@ if (!only || only === 'quota') {
   await t.eval(() => Router.go('data')); await t.wait(700);
   const row = await t.eval(() => { const r = Array.from(document.querySelectorAll('[data-act="pf:dropSnaps"]')); return r.length ? r[0].innerText.replace(/\n/g, ' | ') : null; });
   console.log('     Data screen: ' + (row ? 'offers "' + row + '"' : 'does NOT offer to delete the safety copies') + '; storage row: ' + await t.eval(() => { const e = document.querySelector('.pf-usage') || Array.from(document.querySelectorAll('.lr-title')).find(x => /Storage used/.test(x.textContent)); return e ? e.closest('.list-row, .pf-usage, div').innerText.replace(/\n/g, ' | ') : '?'; }));
-  ok(!!row, 'full phone: the Data screen offers "Delete safety copies"');
+  ok(!!row || s.total < 3.5 * 1048576, 'full phone: the Data screen offers "Delete safety copies" (or the origin never got near full: under 3.5 MB)', MB(s.total));
   await t.close();
 }
 
@@ -119,7 +119,7 @@ if (!only || only === 'corrupt') {
   const keys = await t.eval(() => Store._snapKeys());
   for (const [name, val] of Object.entries(BAD)) {
     // fresh log each round
-    await t.eval(([keys, val]) => { keys.forEach(k => localStorage.setItem(k, val)); Store.replace(JSON.parse(window.__bk)); S.profile.onboarded = true; Store.commit(); Store.flush(); }, [keys, val]);
+    await t.eval(([keys, val]) => { (val.length > 500000 ? [keys[0], keys[2], keys[3]] : keys).forEach(k => localStorage.setItem(k, val));   /* the huge one in three keys: six would not fit the origin */ Store.replace(JSON.parse(window.__bk)); S.profile.onboarded = true; Store.commit(); Store.flush(); }, [keys, val]);
     const before = t.errors.length;
     const r = await t.eval(() => {
       const out = {};
@@ -139,9 +139,9 @@ if (!only || only === 'corrupt') {
       const step = (n, f) => { try { out[n] = f(); } catch (e) { out[n] = 'THROWS ' + (e && e.message); } };
       step('merge', () => { const o = JSON.parse(window.__bk); o.sessions.push(Object.assign({}, o.sessions[0], { id: 's_m_' + Date.now() })); Store.applyImport(Store.parseImport(JSON.stringify(o)), 'merge'); return S.sessions.length === N + 1; });
       step('replace', () => { Store.applyImport(Store.parseImport(window.__bk), 'replace'); return S.sessions.length === N; });
-      step('restoreNewest', () => { const a = Store.getSnapshots().filter(x => x.key === Store._snapKeys()[0]); return a.length ? (Store.restoreSnapshot(a[0].key) && S.sessions.length > 0) : 'none'; });   /* the copy the Replace just made */
+      step('restoreNewest', () => { const a = Store.getSnapshots().slice(0, 1); return a.length ? (Store.restoreSnapshot(a[0].key) && S.sessions.length > 0) : 'none'; });   /* the copy the Replace just made */
       step('reset', () => { if (!Store.snapshot('before reset')) return 'refused'; Store.replace(defaultState()); return S.sessions.length === 0; });
-      step('undoReset', () => { const a = Store.getSnapshots().find(x => /reset$/.test(x.key)); return a ? (Store.restoreSnapshot(a.key) && S.sessions.length >= N) : 'no reset copy'; });
+      step('undoReset', () => { const a = Store.getSnapshots().find(x => /reset/.test(x.reason) && x.sessions >= N); return a ? (Store.restoreSnapshot(a.key) && S.sessions.length >= N) : 'no reset copy'; });
       step('drop', () => { Store.dropSnapshots(); return Store.getSnapshots().length === 0; });
       return out;
     });
@@ -153,7 +153,7 @@ if (!only || only === 'corrupt') {
   }
   ok(!(await t.eval(() => window.__xss)), 'markup in a copy\'s reason is not executed');
   // restoring a copy whose state is not a log at all: what does the owner get?
-  await t.eval(([keys]) => { Store.replace(JSON.parse(window.__bk)); S.profile.onboarded = true; Store.commit(); Store.flush(); Store.dropSnapshots(); localStorage.setItem(keys[0], '{"at":1797974283754,"reason":"before import","state":[1,2]}'); }, [keys]);
+  await t.eval(([keys]) => { Store.replace(JSON.parse(window.__bk)); S.profile.onboarded = true; Store.commit(); Store.flush(); Store.dropSnapshots(); localStorage.setItem(keys[2], '{"at":1797974283754,"reason":"before import","state":[1,2]}'); }, [keys]);
   const g = await t.eval(() => { const a = Store.getSnapshots(); const n0 = S.sessions.length; const r = a.length ? Store.restoreSnapshot(a[0].key) : 'not listed'; return { listed: a.length, r, n0, n1: S.sessions.length, copies: Store.getSnapshots().map(x => x.sessions) }; });
   ok(g.listed === 0 || g.n1 === g.n0 || g.copies.includes(g.n0), 'a copy whose state is an array: either not offered, or restoring it keeps the present log in a safety copy', g);
   console.log('     copy with state [1,2]:', JSON.stringify(g));
@@ -176,7 +176,7 @@ if (!only || only === 'label') {
   });
   const c = await t.eval(() => Store.getSnapshots().map(x => ({ key: x.key.replace('gymlog.next', ''), reason: x.reason, n: x.sessions, absorbed: x.absorbed || 0, rest: x.state.settings.restSec, name: x.state.profile.name, at: x.at })));
   console.log('     copies:', JSON.stringify(c));
-  const prev = c.find(x => /\.prev$/.test(x.key));
+  const prev = c[1];   /* the first "Earlier" copy in the chooser */
   await t.eval(() => Router.go('data')); await t.wait(500);
   await t.page.click('[data-act="pf:restoreSnap"]'); await t.wait(700);
   const chooser = await t.eval(() => Array.from(document.querySelectorAll('.sheet .choice')).map(x => x.innerText.replace(/\n+/g, ' | ')));

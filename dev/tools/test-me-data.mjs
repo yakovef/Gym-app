@@ -192,9 +192,9 @@ if (fs.existsSync(path.join(HERE, '..', LIVE))) {
     a = await t.eval(() => ({ v1: (document.getElementById('pf-rs-v1') || {}).innerText || '', on: (document.querySelector('#pf-rs-v1 input') || {}).checked }));
     if (keepV1) { ok('live build: reset offers to delete the first version\'s data too', /original Gym Log data/.test(a.v1) && a.on === true, a.v1.replace(/\n+/g, ' / ')); await t.page.click('#pf-rs-v1 .switch'); await wait(150); }
     await t.page.fill('#pf-rs-in', 'DELETE'); await t.page.click('#pf-rs-go'); await wait(800);
-    a = await t.eval(() => ({ n: S.sessions.length, route: Router.cur().name, v1: ['gymlog', 'gymlog_bonus', 'gymlog_variants', 'gymlog_theme'].filter(k => localStorage.getItem(k) != null), snaps: Store.getSnapshots().map(x => x.key + ':' + x.sessions), next: Object.keys(localStorage).filter(k => k.startsWith('gymlog.next')) }));
+    a = await t.eval(() => ({ n: S.sessions.length, route: Router.cur().name, v1: ['gymlog', 'gymlog_bonus', 'gymlog_variants', 'gymlog_theme'].filter(k => localStorage.getItem(k) != null), snaps: Store.getSnapshots().map(x => x.reason + ':' + x.sessions), where: Object.keys(localStorage).filter(k => /snapshot/.test(k)), next: Object.keys(localStorage).filter(k => k.startsWith('gymlog.next')) }));
     ok(keepV1 ? 'live reset, option off: the first version\'s data stays' : 'live reset, option on: the first version\'s data is deleted too', a.n === 0 && a.route === 'onboarding' && a.v1.length === (keepV1 ? 4 : 0), a.v1.join() || 'none left');
-    ok('live reset: the safety copy sits under the app\'s own key', a.snaps.length >= 1 && a.snaps.every(x => x.startsWith('gymlog.v2.')) && a.next.length === 0, a.snaps.join());
+    ok('live reset: the safety copy sits under the app\'s own key', a.snaps.length >= 1 && a.snaps.includes('before reset:' + N) && a.where.length >= 1 && a.where.every(k => k.startsWith('gymlog.v2.')) && a.next.length === 0, a.snaps.join() + ' in ' + a.where.join());
     ok('live build: no console errors', t.errors.length === 0, t.errors.slice(0, 3).join(' | '));
     await t.close();
   }

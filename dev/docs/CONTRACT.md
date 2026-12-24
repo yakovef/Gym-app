@@ -113,15 +113,19 @@ Exercise types `t`: 'wr' weight×reps, 'bw' bodyweight reps (w = added kg, negat
 
 Store: `Store.commit()`, `Store.saveActiveSoon()`, `Store.flush()`, `Store.flushActive()`, `Store.on(fn)`,
 `Store.snapshot(reason)` → bool (**check it** before anything that replaces or deletes: false = change nothing and say so),
-`Store.getSnapshots()` → `[{key, at, reason, sessions, older, state}]` newest first, `Store.getSnapshot(key?)`,
-`Store.restoreSnapshot(key?)` → bool, `Store.replace(state)`, `Store.usageBytes()`, `Store.rev` (a number that grows with every
+`Store.getSnapshots()` → `[{key, at, reason, sessions, older, state}]` newest first (`key` is the copy's id, not a storage
+key; find a copy by `reason`), `Store.getSnapshot(key?)`, `Store.restoreSnapshot(key?)` → bool (false = nothing changed),
+`Store.snapshotBytes()`, `Store.dropSnapshots()`, `Store.replace(state)`, `Store.usageBytes()`, `Store.rev` (a number that grows with every
 `commit()`; use it as a cache key), `Store.persist()`, `Store.recopyLive()` → bool, `Store.liveInfo()` → `{sessions, newer}|null`
 and `Store.liveState()` → `'ok'|'missing'|'unreadable'` (preview channel only),
-`Store.previewInfo()` → `{sessions, extra, last, changed, changedSessions:[id], changedTemplates:[id]}|null` and
-`Store.adoptPreview({takeChanged})` → `{added, taken, left}|null` (live channel only: workouts logged in the preview that this
-app does not have yet are merged in; a workout or routine that is in both logs with different content stays as it is here unless
-`takeChanged`), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
-Error with friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added}`, `Store.storageOk`, `defaultState()`.
+`Store.previewInfo()` → `{sessions, extra, more, last, changed, fresh, diff, changedSessions:[id], changedTemplates:[id],
+changedBody:[date], changedGoals:[id]}|null` and `Store.adoptPreview({takeChanged})` →
+`{added, routines, body, goals, own, prefs, taken, left}|null` (live channel only: what was made in the preview and is not
+here yet is merged in; what is in both logs with different content stays as it is here unless `takeChanged`, which needs a
+safety copy and throws without one), `Store.previewBytes()`, `Store.dropPreview()` (live channel only; see "Data safety
+rules"), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws Error with
+friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added, routines, body, goals, own, prefs}` for a Merge,
+`Store.storageOk`, `defaultState()`.
 
 Exercises `Ex`: `get(id)` (never null; `.missing` if unknown), `exists(id)`, `name(id)`, `type(id)`, `all()`,
 `findByName`, `muscleName(m)`, `equipName(eq)`, `muscles(id)`, `search(q, {m, eq})` (ranked, most-used first),
@@ -242,27 +246,73 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   everything from the saved session (`Calc.getSession(id)`), PRs from `Calc.prMap().bySession[id]`, achievements from
   `Ach.defs` by id. Summary edits patch the saved session + `Store.commit()`.
 
-### Data safety rules (from the data-safety audit; `tools/qa-data-*.mjs` and `tools/test-safety-copies.mjs` hold them)
-- **Nothing is replaced or deleted without a safety copy.** Import (Replace), reset, "Copy my log again" and restoring a
-  safety copy all call `Store.snapshot()` first and stop when it returns false. A Merge deletes nothing, so it goes on without one.
-- **A safety copy that still protects something is never written over.** Two kinds (`…snapshot` for imports, copies and
-  restores; `…snapshot.reset` for resets), each with a second slot (`.prev`). A copy holding a workout, routine or body entry
-  that is not in the log moves to `.prev`; when that is taken, the fuller one stays and takes in what only the other had. No
-  workout ever drops out of reach, whatever the order of imports and resets. Restoring copy X saves the present state first and
-  needs no second home for X (it works on a full phone).
+### Data safety rules (from the data-safety audits; `tools/qa-data-*.mjs`, `tools/qa-datafix-*.mjs` and `tools/test-safety-copies.mjs` hold them)
+- **Nothing is replaced or deleted without a safety copy.** Import (Replace), reset, "Copy my log again", restoring a safety
+  copy and "Use the preview's version" all call `Store.snapshot()` first and stop when it returns false. A Merge deletes
+  nothing, so it goes on without one.
+- **Safety copies are exact and are never merged or written over.** They live in one key (`<STORE_KEY>.snapshots`):
+  `{v, pool, gens}`. Every distinct workout, routine, body entry, goal and settings block is stored once in `pool`; a copy
+  (`gens[i]`: `{id, at, reason, lists, one, meta}`) is a list of references into it, so ten copies of a log take little more
+  room than one (600 workouts: six copies 1.3 MB; it was 3.6 MB for four). **The newest five are always kept**, so each of
+  the last imports, resets and restores can be undone by itself; an older copy is dropped only when everything in it is
+  also in another copy (`_copiesPrune`), or when the owner deletes the copies. A log that is the same as the newest copy
+  is not copied again (that copy takes the new date and reason), so trying something twice cannot push real undo points
+  out. So no version of anything that was once protected can fall out, whatever the order of imports, resets and
+  restores, and what the chooser calls "your data as it was" is always a state that existed. A log with nothing in it
+  but a workout in progress is copied too. `Store.getSnapshots()` → newest first
+  `[{key (the copy's id), at, reason, sessions, older, state (built when first read)}]`; `getSnapshot(key?)`,
+  `restoreSnapshot(key?)`, `snapshotBytes()`, `dropSnapshots()`. Copies written by earlier builds (one key per copy:
+  `.snapshot`, `.snapshot.reset`, each with `.prev`) are read as they are and move into the shared key with the next copy
+  that is written (an old key that holds another copy under the same date is kept as a copy of its own; a copy
+  without a readable date says "date unknown"). Text in the shared key that cannot be read is put aside
+  (`.snapshots.unreadable`), not written over; `Store.copiesUnreadable()` is then true and the Data screen offers
+  "Delete safety copies" whatever the room left, because text that cannot even be put aside blocks every new copy.
+- **A restore never loses the copy it restores.** The present log is saved as a copy first. With no room for both, the copy
+  being put back gives up its place only once its content is safely stored as the log; if the log cannot be stored, the
+  copies and the log are put back as they were and the restore is refused (`restoreSnapshot` → false: the stored log is
+  byte for byte what it was, every copy is still there, at most a copy of the present log was added). A copy that holds
+  a workout in progress never gives up its place (that workout would have no other home until it is stored).
 - **The workout in progress on this phone always wins** over a draft inside a backup or a safety copy.
 - **Restore into an empty app = the whole backup** (`applyImport` treats Merge as Replace while nothing is on the phone and
-  setup has not been done), so pinned lifts and the forest's shape come back too.
+  setup has not been done), so pinned lifts and the forest's shape come back too. The file's envelope
+  (`app, format, exportedAt, version`) is not part of the log.
 - **The preview only reads the app's keys.** It converts first-version data only when today's log (`gymlog.v2`) is absent, and
   then without writing `gymlog_v1_snapshot`. When the log is absent or unreadable the first screen says so (`.pf-ob-note`).
-- **Bring over (the switch):** `previewInfo().changed` compares content without bookkeeping (`lastUsed`); the owner chooses
-  "Use the preview's version" or "Keep what is here"; a declined item is remembered in `S.meta.previewKept` and not offered again.
+- **Bring over (the switch, live build only):** `Store.previewInfo()` → `{extra, more, changed, fresh:{list:n}, diff:{list:[key]}, …}`.
+  `extra` = workouts made in the preview, `more` = routines, body entries, goals, own exercises and exercise settings made
+  there, `changed` = in both logs with different content (sessions, routines, body entries, goals; bookkeeping such as
+  `lastUsed` and a goal's `doneAt` is ignored). The Forest strip shows when any of the three is above zero. The owner chooses
+  "Use the preview's version" or "Keep what is here"; `adoptPreview({takeChanged})` then remembers the fingerprint of everything
+  the preview holds (`gymlog.v2.pvseen`, beside the log, not in it). After that an edit made in the live app is never taken
+  for a change in the preview, a workout deleted here is not offered again, and only a real later change in the preview is.
+  Taking the preview's versions needs a safety copy and throws without one (nothing changed).
+  **On which side was it edited?** The preview records, item by item, a fingerprint of the content both logs last had in
+  common (`gymlog.next.base`, written by `Store._baseSync()` at the first copy, when the preview starts and after "Copy
+  my log again"; an entry is only set while both logs hold the same content). An item whose preview side still has that
+  fingerprint was edited HERE: it is not a "change in the preview" and nothing is asked. Preview data of an earlier
+  build has no record: then everything that differs is asked about. Something that is only in the preview is always
+  offered (also a workout deleted here after the copy: offering once is the safe side).
+  **Decisions belong to the log they were made on.** The remembered fingerprints carry a stamp (`'@'`) that must equal
+  `S.meta.previewAdopted` in the log. When the log is taken back (a safety copy restored, an older backup put in its
+  place, a reset) the stamp no longer fits, the decisions do not count, and what the preview holds is offered again.
+  They are stored only after the log itself is (`adoptPreview` → `stored:false` when it could not be: the Forest says so
+  and everything is offered again after a relaunch).
+  `Store.previewBytes()` / `Store.dropPreview()`: the Data screen of the live build offers to delete the preview's own
+  data whenever there is any (`pf:dropPreview`; the row and the confirm say what is still only there).
 - A damaged log is kept aside once (`<key>.unreadable.<time>`), not once per launch.
-- **An instance that started without a stored log looks before its first write** (`Store._unread`, in `flush`): a log that is
-  in storage by then was never read here, so it is taken in (`absorbStored`: adopted when nothing was logged yet, merged
-  otherwise) instead of being written over. A first screen nobody has used yet is **not stored at all** until setup is finished
-  or something is logged or imported. Reason: a phone can hand over empty storage for a moment at launch; closing and opening
-  the app again must then find everything where it was. Consequence: setup does not resume at its step after a relaunch.
+- **An instance that started without a stored log looks before every write until its first one has gone through**
+  (`Store._unread`, in `flush` and `flushActive`). A log that is in storage by then was never read here, so it is taken in
+  (`absorbStored(text, adopt, unread)`) instead of being written over: adopted whole when nothing was logged here yet,
+  otherwise the stored log wins wherever both have something and what was logged here is added (a starter program picked on
+  that first screen only when it was trained with). The workout in progress stored with it is taken in too
+  (`Store._adoptDraft`), the app leaves the first screen (`Store._foundLog`; a workout screen that shows another
+  workout than the one now in memory is drawn again), and finishing setup then adds nothing (`obFinish`). An import
+  looks first too (`applyImport`): a Merge then adds to the log that was found, and a Replace that was chosen on the
+  empty-looking screen is stopped with "nothing was replaced" (the owner chooses again with the log in front of them). When storage cannot be read at all (it throws), nothing is written. A first screen nobody has used yet is
+  **not stored at all** until setup is finished or something is logged or imported. Reason: a phone can hand over empty
+  storage for a moment at launch; closing and opening the app again must then find everything where it was. Consequence:
+  setup does not resume at its step after a relaunch. Known limit: storage that still reads as EMPTY (no error) at the
+  moment of the first save cannot be told from a new phone.
 - The owner can delete the safety copies on the Data screen once storage is getting full (`Store.dropSnapshots()`); nothing else
   ever removes them.
 
@@ -273,6 +323,10 @@ recap sheet (data: `Insights.month(key)`). The strip "Overview · Lifts · Body 
 `.pg-segbar`; core owns its sticky position and the stuck state (`.pg-stuck`, set by `App.scrollHeader()`). Core also paints the
 band behind the iPhone status bar in Home Screen mode (`body::before`, by route and theme): do not put content there.
 `GL_SMALL_LOG=<file>` makes the test harness list every visible input under 16 px (iPhone zooms the page on those).
+`QA_PREVIEW=<file>` / `QA_LIVE=<file>` point every script that names `dist/next.html` / `dist/index.html` at another build.
+`Bidi` (core): every element that can cut its text short gets `dir="auto"` at run time, so a Hebrew name loses its end and
+not its beginning; a module that adds its own ellipsis rule needs nothing more (`Bidi` reads the places from the style sheet).
+`hubLast` (core): the Progress tab comes back to the face that was left open (Overview, Lifts, Body or Log).
 The harness serves the app from `http://127.0.0.1:<port>/` (`urlFor(file)`), not `file://`: with `file://` and a Playwright init
 script about 1 reload in 12 comes up with empty localStorage in this Chromium (measured without the app), which made every
 "after a reload" check flaky. `open({proto:'file'})` or `GL_FILE_URL=1` brings `file://` back for the "Opened as a file" case.
