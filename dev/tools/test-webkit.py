@@ -59,12 +59,16 @@ try:
         import base64; open(os.path.join(OUT, '03-scene-toPNG.png'), 'wb').write(base64.b64decode(png['b64'])); png['b64'] = '(saved)'
     step('toPNG', result=png, errs=js("return __errs.slice()"))
     # every main route
-    for i, r in enumerate(['train', 'progress', 'history', 'profile', 'exercises', 'records', 'muscles', 'calendar', 'goals', 'settings', 'body', 'achievements']):
+    # (the screens of v3; a name that is not a screen only shows "Coming soon", which counts as a problem below)
+    for i, r in enumerate(['train', 'progress', 'history', 'profile', 'library', 'records', 'muscles', 'body', 'plan', 'programs', 'goals', 'settings', 'data', 'tools', 'achievements', 'about']):
         try:
             ok = js("try{ var n=arguments[0]; if(['home','train','progress','history'].indexOf(n)>=0 && Router.tab) Router.tab(n); else Router.go(n); return true }catch(e){ return String(e) }", r); time.sleep(0.9)
             info = js("var sc=document.scrollingElement; return {route: Router.cur().name, overflowX: sc.scrollWidth - innerWidth, h: sc.scrollHeight, text: document.body.innerText.replace(/\\s+/g,' ').slice(0,70)}")
             d.save_screenshot(os.path.join(OUT, f'04-{i:02d}-{r}.png'))
-            step('route ' + r, ok=ok, **info, errs=js("var e=__errs.slice(); __errs.length=0; return e"))
+            errs = js("var e=__errs.slice(); __errs.length=0; return e")
+            if info.get('route') != r: errs = list(errs) + ['asked for screen ' + r + ', got ' + str(info.get('route'))]
+            if js("return Array.prototype.some.call(document.querySelectorAll('.toast'), function(x){ return /coming soon/i.test(x.innerText) })"): errs = list(errs) + ['"Coming soon" shown for ' + r]
+            step('route ' + r, ok=ok, **info, errs=errs)
         except Exception as e:
             step('route ' + r, fail=str(e)[:200])
     # start a workout, tick sets, finish
