@@ -127,7 +127,10 @@ for (const seed of ['demo', 'fresh']) {
   await click('[data-act="pf:editName"]'); await dialogOk('Dana <b>');
   ok('name is saved and escaped', await t.eval(() => S.profile.name === 'Dana <b>' && document.querySelector('.pf-name').textContent.trim() === 'Dana <b>' && !document.querySelector('.pf-name b')));
   const want = await t.eval(() => { Store.flush(true); return JSON.parse(JSON.stringify({ s: S.settings, p: S.profile })); });
-  await t.page.reload(); await wait(t, 500);
+  await t.page.reload();
+  /* wait for the app itself, not for a fixed time: under a loaded machine 500 ms was sometimes too short */
+  await t.page.waitForFunction(() => { try { return !!(S && S.settings && document.body.dataset.route); } catch (e) { return false; } }, null, { timeout: 20000 });
+  await wait(t, 300);
   const got = await t.eval(() => JSON.parse(JSON.stringify({ s: S.settings, p: S.profile })));
   const keys = ['theme', 'accent', 'units', 'weekStart', 'restSec', 'autoRest', 'sound', 'vibrate', 'keepAwake', 'showRPE', 'bonusCounts', 'progression', 'barKg', 'platesLb'];
   const lost = keys.filter(k => JSON.stringify(got.s[k]) !== JSON.stringify(want.s[k]));

@@ -233,9 +233,14 @@ body[data-route="onboarding"] #view.screen-enter,body[data-route="onboarding"] #
 .pf-opt{text-transform:none;letter-spacing:0;font-weight:600;color:var(--text-3);margin-left:4px;}
 /* step 1: the idea, name, weekly target */
 .pf-ob-art{height:clamp(150px, 28vh, 260px);border-radius:var(--r-xl);overflow:hidden;background:var(--surface-2);}
+/* with the "log not found" note the picture gives way, so the name field stays in view on a small phone */
+.pf-ob-art.pf-ob-art-sm{height:clamp(96px, 15vh, 150px);}
 .pf-ob-art.pf-ob-art-none{height:112px;display:flex;align-items:center;justify-content:center;color:var(--accent-ink);}
 .pf-ob-title{font-family:var(--font-display);font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.015em;margin:20px 2px 0;}
 .pf-ob-lead{font-size:15.5px;line-height:1.45;color:var(--text-2);margin:8px 2px 22px;}
+.pf-ob-note{display:flex;gap:10px;align-items:flex-start;margin:-8px 0 20px;padding:12px 13px;border-radius:14px;background:var(--warn-soft);font-size:13.5px;line-height:1.45;color:var(--text);}
+.pf-ob-note svg{flex:none;margin-top:1px;color:var(--warn);}
+.pf-ob-note b{font-weight:700;}
 .pf-ob .field > label{margin-left:2px;}
 .pf-ob-days{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--border);}
 .pf-ob-days-t{font-size:15.5px;font-weight:700;}

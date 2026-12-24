@@ -3084,9 +3084,14 @@ body[data-route="onboarding"] #view.screen-enter,body[data-route="onboarding"] #
 .pf-opt{text-transform:none;letter-spacing:0;font-weight:600;color:var(--text-3);margin-left:4px;}
 /* step 1: the idea, name, weekly target */
 .pf-ob-art{height:clamp(150px, 28vh, 260px);border-radius:var(--r-xl);overflow:hidden;background:var(--surface-2);}
+/* with the "log not found" note the picture gives way, so the name field stays in view on a small phone */
+.pf-ob-art.pf-ob-art-sm{height:clamp(96px, 15vh, 150px);}
 .pf-ob-art.pf-ob-art-none{height:112px;display:flex;align-items:center;justify-content:center;color:var(--accent-ink);}
 .pf-ob-title{font-family:var(--font-display);font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.015em;margin:20px 2px 0;}
 .pf-ob-lead{font-size:15.5px;line-height:1.45;color:var(--text-2);margin:8px 2px 22px;}
+.pf-ob-note{display:flex;gap:10px;align-items:flex-start;margin:-8px 0 20px;padding:12px 13px;border-radius:14px;background:var(--warn-soft);font-size:13.5px;line-height:1.45;color:var(--text);}
+.pf-ob-note svg{flex:none;margin-top:1px;color:var(--warn);}
+.pf-ob-note b{font-weight:700;}
 .pf-ob .field > label{margin-left:2px;}
 .pf-ob-days{display:flex;align-items:center;gap:12px;padding:12px 12px 12px 16px;border-radius:var(--r-lg);background:var(--surface);border:1px solid var(--border);}
 .pf-ob-days-t{font-size:15.5px;font-weight:700;}
@@ -3887,10 +3892,10 @@ const Store = {
     try{ raw = localStorage.getItem(STORE_KEY); activeRaw = localStorage.getItem(ACTIVE_KEY); }
     catch(e){ this.storageOk = false; }
     /* preview channel, first launch: start from a copy of the live app's data (its keys are only ever read) */
-    let copied = null;
+    let copied = null, live = null;
     if(!raw && CHANNEL === 'preview' && this.storageOk){
       try{
-        const live = localStorage.getItem(LIVE_KEY);
+        live = localStorage.getItem(LIVE_KEY);
         const obj = live ? JSON.parse(live) : null;
         if(obj && typeof obj === 'object' && !Array.isArray(obj)){ copied = obj; activeRaw = null; }
       }catch(e){ copied = null; }
@@ -3901,16 +3906,20 @@ const Store = {
       catch(e){
         logError(e, 'store.parse');
         state = null;
-        /* keep the unreadable data aside — never overwrite it silently */
-        const key = STORE_KEY + '.unreadable.' + Date.now();
-        let kept = false; try{ localStorage.setItem(key, raw); kept = true; }catch(_){}
+        /* keep the unreadable data aside — never overwrite it silently (one copy: a relaunch does not store it again) */
+        let key = null, kept = false;
+        try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf(STORE_KEY + '.unreadable.') === 0 && localStorage.getItem(k) === raw){ key = k; kept = true; break; } } }catch(_){}
+        if(!kept){ key = STORE_KEY + '.unreadable.' + Date.now(); try{ localStorage.setItem(key, raw); kept = true; }catch(_){} }
         this.loadFailed = {key: kept ? key : null, size: raw.length};
       }
     }
     let migrated = null;
     if(!state){
       state = defaultState();
-      if(!this.loadFailed){ try{ migrated = Legacy.migrateLocal(state); }catch(e){ logError(e, 'legacy.migrate'); } }
+      /* the preview converts first-version data only when today's log is not on this phone at all, and then without
+         writing anything outside its own keys. A log that is there but cannot be read is never papered over with
+         older data: the first screen says so instead (Store.liveState) */
+      if(!this.loadFailed && (CHANNEL !== 'preview' || live === null)){ try{ migrated = Legacy.migrateLocal(state); }catch(e){ logError(e, 'legacy.migrate'); } }
     }
     S = this.s = normalizeState(state);
     if(this.loadFailed) S.profile.onboarded = true; /* go to Home + recovery sheet, not onboarding */
@@ -3925,7 +3934,16 @@ const Store = {
     this._savedRev = this.rev;
     /* baseline = what this instance considers saved (so a fresh instance is never 'dirty' and never overwrites another tab) */
     if(raw && !this.loadFailed){ try{ const c = Object.assign({}, S); delete c.active; this._lastJson = JSON.stringify(c); }catch(e){} }
-    if(!raw && !this.loadFailed){ this.flush(true); if(S.active) this.flushActive(); }
+    /* started without a stored log: remember it, so that the first write looks before it writes (see flush) */
+    this._unread = !raw && !this.loadFailed;
+    if(!raw && !this.loadFailed){
+      if(copied || migrated){ this.flush(true); if(S.active) this.flushActive(); }
+      else {
+        /* a brand-new, empty state is not written until something is done with it. If the phone only failed to hand
+           over the stored log for a moment, closing and opening the app again finds everything where it was. */
+        try{ const c = Object.assign({}, S); delete c.active; this._lastJson = JSON.stringify(c); }catch(e){}
+      }
+    }
     return migrated;
   },
   /* Preview channel only: throw the preview data away and copy the live app's data again. */
@@ -3949,31 +3967,75 @@ const Store = {
       const have = new Set(S.sessions.map(x => x.id)); return {sessions: o.sessions.length, newer: o.sessions.filter(x => x && !have.has(x.id)).length}; }
     catch(e){ return null; }
   },
-  /* Live channel, once it replaces the preview: what the preview's own data holds that this log lacks
-     (workouts logged while trying the preview). {sessions, extra, last (date of the newest missing one)} or null.
-     The preview's keys are only ever read. */
+  /* Preview channel: can the live app's log be read from here? 'ok' | 'missing' (no log in this browser's storage,
+     e.g. iPhone: the app lives in a Home Screen icon and the preview is open in Safari) | 'unreadable'. */
+  liveState(){
+    if(CHANNEL !== 'preview') return 'ok';
+    let raw = null; try{ raw = localStorage.getItem(LIVE_KEY); }catch(e){ return 'missing'; }
+    if(raw === null) return 'missing';
+    try{ const o = JSON.parse(raw); return (o && typeof o === 'object' && !Array.isArray(o)) ? 'ok' : 'unreadable'; }catch(e){ return 'unreadable'; }
+  },
+  /* small stable fingerprint of one workout or routine: remembers which differing items the owner chose to leave */
+  /* a workout or routine as text, without the bookkeeping that changes by itself (a routine's lastUsed) */
+  _content(x){ return JSON.stringify(x, (k, v) => k === 'lastUsed' ? undefined : v); },
+  _sig(x){ const t = this._content(x); let h = 2166136261; for(let i = 0; i < t.length; i++){ h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return x.id + ':' + t.length + ':' + (h >>> 0).toString(36); },
+  /* Live channel, once it replaces the preview: what the preview's own data holds that this log lacks or has in
+     another form. {sessions, extra (workouts logged there, missing here), last (date of the newest missing one),
+     changed, changedSessions:[id], changedTemplates:[id]} or null. 'changed' = the same workout or routine is in
+     both logs but not with the same content (edited in one of the two after the copy); items the owner already
+     chose to leave are not counted again. The preview's keys are only ever read. */
   previewInfo(){
     if(CHANNEL !== 'live') return null;
+    let raw = null; try{ raw = localStorage.getItem(PREVIEW_KEY); }catch(e){ return null; }
+    if(!raw) return null;
+    const c = this._pvCache;
+    if(c && c.rev === this.rev && c.raw === raw) return c.info;
+    let info = null;
     try{
-      const o = JSON.parse(localStorage.getItem(PREVIEW_KEY) || 'null');
-      if(!o || !Array.isArray(o.sessions)) return null;
-      const have = new Set(S.sessions.map(x => x.id));
-      const extra = o.sessions.filter(x => x && x.id && !have.has(x.id));
-      return {sessions: o.sessions.length, extra: extra.length, last: extra.reduce((m, x) => (x.date && x.date > m) ? x.date : m, '')};
-    }catch(e){ return null; }
+      const o = JSON.parse(raw);
+      if(o && typeof o === 'object' && !Array.isArray(o) && Array.isArray(o.sessions)){
+        const p = normalizeState(o);
+        const mineS = new Map(S.sessions.map(x => [x.id, x])), mineT = new Map(S.templates.map(x => [x.id, x]));
+        const extra = p.sessions.filter(x => x && x.id && !mineS.has(x.id));
+        const left = new Set(Array.isArray(S.meta.previewKept) ? S.meta.previewKept : []);
+        const differ = (mine, theirs) => theirs.filter(x => x && x.id && mine.has(x.id) && this._content(mine.get(x.id)) !== this._content(x) && !left.has(this._sig(x)));
+        const cs = differ(mineS, p.sessions), ct = differ(mineT, p.templates);
+        info = {sessions: p.sessions.length, extra: extra.length, last: extra.reduce((m, x) => (x.date && x.date > m) ? x.date : m, ''),
+          changed: cs.length + ct.length, changedSessions: cs.map(x => x.id), changedTemplates: ct.map(x => x.id)};
+      }
+    }catch(e){ info = null; }
+    this._pvCache = {raw, rev: this.rev, info};
+    return info;
   },
   /* Live channel: add what was logged in the preview and is missing here (workouts, routines, body entries, goals,
      custom exercises). Nothing is removed and the settings stay as they are; a safety copy is made first.
-     Returns {added} or null when there is nothing to read. */
-  adoptPreview(){
+     Workouts and routines that are in both logs with different content stay as they are here unless
+     opts.takeChanged is set; when left, they are remembered so they are not offered again.
+     Returns {added, taken, left} or null when there is nothing to read. */
+  adoptPreview(opts){
     if(CHANNEL !== 'live') return null;
     let o = null;
     try{ o = JSON.parse(localStorage.getItem(PREVIEW_KEY) || 'null'); }catch(e){ o = null; }
     if(!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.sessions)) return null;
-    const res = this.applyImport({kind:'v2', state: normalizeState(o)}, 'merge');
+    const info = this.previewInfo();
+    const p = normalizeState(o);
+    const res = this.applyImport({kind:'v2', state: p}, 'merge');
+    let taken = 0, left = 0;
+    if(info && info.changed){
+      const take = !!(opts && opts.takeChanged), kept = Array.isArray(S.meta.previewKept) ? S.meta.previewKept.slice() : [];
+      for(const [list, ids] of [['sessions', new Set(info.changedSessions)], ['templates', new Set(info.changedTemplates)]]){
+        p[list].forEach(x => {
+          if(!x || !ids.has(x.id)) return;
+          const i = S[list].findIndex(y => y.id === x.id); if(i < 0) return;
+          if(take){ const m = S[list][i]; if(isNum(m.lastUsed) && !(x.lastUsed >= m.lastUsed)) x.lastUsed = m.lastUsed; S[list][i] = x; taken++; }
+          else { kept.push(this._sig(x)); left++; }
+        });
+      }
+      if(!take) S.meta.previewKept = kept.slice(-600);
+    }
     S.meta.previewAdopted = Date.now();
     this.commit(); this.flush();
-    return res;
+    return Object.assign({taken, left}, res);
   },
   /* Call after any change that affects history/stats/templates/settings. */
   commit(){ this.rev++; this.saveSoon(); this.emit('change'); },
@@ -3999,6 +4061,28 @@ const Store = {
   flush(force){
     if(!S) return false;
     if(this.loadFailed) return false;
+    /* This instance started without a stored log (a first launch, or the phone handed over nothing for a moment).
+       Until its first write it looks before it leaps: a log that is in storage now was never read here, so it is
+       taken in instead of being written over. And a first screen nobody has used yet is not stored at all:
+       closing and opening the app again then finds whatever the phone really holds. */
+    if(this._unread){
+      let now = null; try{ now = localStorage.getItem(STORE_KEY); }catch(e){}
+      if(now && now !== this._lastJson){
+        this._unread = false;
+        const empty = !S.sessions.length && !S.templates.length && !S.body.length;
+        if(absorbStored(now, empty)){
+          this.emit('change');
+          try{ if(Router.cur() && Router.cur().name === 'onboarding' && S.profile.onboarded) Router.tab('home'); else if(Router.cur()) Router.refresh(); if(empty) UI.toast('Your log was found and loaded', {type:'ok', ms:4000}); }catch(e){}
+          return this.flush(force && !empty);
+        }
+        /* it is there but cannot be read: keep it aside rather than lose it */
+        try{ localStorage.setItem(STORE_KEY + '.unreadable.' + Date.now(), now); }catch(e){}
+      } else {
+        const untouched = !S.profile.onboarded && !S.sessions.length && !S.templates.length && !S.body.length && !S.goals.length && !Object.keys(S.customEx).length && !S.active;
+        if(untouched && !force) return true;
+        this._unread = false;
+      }
+    }
     const rev = this.rev;
     const copy = Object.assign({}, S); delete copy.active;
     const json = JSON.stringify(copy);
@@ -4022,32 +4106,77 @@ const Store = {
   },
   on(fn){ this._listeners.push(fn); },
   emit(evt){ for(const fn of this._listeners){ try{ fn(evt); }catch(e){ logError(e, 'store.listener'); } } },
-  /* Rollback snapshot written before destructive operations (import / reset). Returns true when a usable snapshot exists. */
-  /* Two slots: 'before reset' lives in its own key so later imports/merges can't overwrite it. */
+  /* Safety copies, written before anything that replaces or deletes data (import, reset, copy again, restoring a copy).
+     Two kinds, each in its own key: 'before reset', and everything else. A copy that still holds a workout, routine
+     or body entry that is not in the log right now is never written over: it moves to a second key (key + '.prev').
+     When that one is taken as well, the fuller of the two stays and takes in what only the other one had, so no
+     workout ever drops out of the safety copies. Returns true when the current state is protected. */
   _snapKey(reason){ return /reset/i.test(reason || '') ? SNAP_KEY + '.reset' : SNAP_KEY; },
-  snapshot(reason){
-    if(!S) return false;
-    const key = this._snapKey(reason);
-    const hasData = S.sessions.length || S.templates.length || S.body.length;
-    let prev = null; try{ const r = localStorage.getItem(key); prev = r ? JSON.parse(r) : null; }catch(e){}
-    if(!hasData && prev) return true; /* nothing worth protecting — keep the older snapshot */
-    /* never replace a fuller snapshot with an emptier one of the same kind */
-    if(prev && prev.state && Array.isArray(prev.state.sessions) && prev.state.sessions.length > S.sessions.length * 2 + 5 && key === SNAP_KEY + '.reset') return true;
-    try{ return this._write(key, JSON.stringify({at: Date.now(), reason: reason || '', state: Object.assign({}, S)})); }
-    catch(e){ logError(e, 'snapshot'); return false; }
+  _snapRead(key){ try{ const r = localStorage.getItem(key); const o = r ? JSON.parse(r) : null; return (o && o.state && typeof o.state === 'object') ? o : null; }catch(e){ return null; } },
+  /* does a copy hold a workout, routine or body entry that `st` does not have in exactly this form? */
+  _snapHoldsMore(snapState, st){
+    for(const [list, key] of [['sessions', 'id'], ['templates', 'id'], ['body', 'date']]){
+      const theirs = Array.isArray(snapState[list]) ? snapState[list] : [];
+      if(!theirs.length) continue;
+      const mine = new Map(); (Array.isArray(st[list]) ? st[list] : []).forEach(x => { if(x && x[key] != null) mine.set(x[key], x); });
+      for(const x of theirs){ if(!x || x[key] == null) continue; const m = mine.get(x[key]); if(!m || JSON.stringify(m) !== JSON.stringify(x)) return true; }
+    }
+    return false;
   },
-  /* all snapshots, newest first: [{key, at, reason, sessions, state}] */
+  /* add to copy `a` the workouts, routines, body entries, goals and own exercises that only copy `b` has */
+  _snapAbsorb(a, b){
+    let n = 0;
+    for(const [list, key] of [['sessions', 'id'], ['templates', 'id'], ['body', 'date'], ['goals', 'id']]){
+      if(!Array.isArray(b.state[list])) continue;
+      if(!Array.isArray(a.state[list])) a.state[list] = [];
+      const have = new Set(a.state[list].map(x => x && x[key]));
+      b.state[list].forEach(x => { if(x && x[key] != null && !have.has(x[key])){ a.state[list].push(x); have.add(x[key]); if(list === 'sessions') n++; } });
+    }
+    if(Array.isArray(a.state.body)) a.state.body.sort((x, y) => (x && y && x.date < y.date) ? -1 : (x && y && x.date > y.date) ? 1 : 0);
+    if(b.state.customEx && typeof b.state.customEx === 'object'){
+      if(!a.state.customEx || typeof a.state.customEx !== 'object') a.state.customEx = {};
+      Object.keys(b.state.customEx).forEach(k => { if(!a.state.customEx[k]) a.state.customEx[k] = b.state.customEx[k]; });
+    }
+    if(n) a.absorbed = (a.absorbed || 0) + n;
+    return a;
+  },
+  snapshot(reason, opts){
+    if(!S) return false;
+    const hasData = S.sessions.length || S.templates.length || S.body.length || S.goals.length || Object.keys(S.customEx).length;
+    if(!hasData) return true;   /* nothing here worth protecting, and no reason to write over an older copy */
+    const key = this._snapKey(reason), prev = this._snapRead(key);
+    try{
+      /* opts.restoring = the key of the copy that is being put back right now: its content becomes the log, so it needs no second home */
+      if(prev && key !== (opts && opts.restoring) && this._snapHoldsMore(prev.state, S)){
+        const old = this._snapRead(key + '.prev');
+        const cnt = o => Array.isArray(o.state.sessions) ? o.state.sessions.length : 0;
+        const keep = !old ? prev : cnt(old) > cnt(prev) ? this._snapAbsorb(old, prev) : this._snapAbsorb(prev, old);
+        /* cannot keep it (storage full): leave the older copy where it is and report that nothing new is protected */
+        if(!this._write(key + '.prev', JSON.stringify(keep))) return false;
+      }
+      return this._write(key, JSON.stringify({at: Date.now(), reason: reason || '', state: Object.assign({}, S)}));
+    }catch(e){ logError(e, 'snapshot'); return false; }
+  },
+  /* all safety copies, newest first: [{key, at, reason, sessions, older, state}] (older = kept from an earlier operation) */
   getSnapshots(){
     const out = [];
-    for(const key of [SNAP_KEY, SNAP_KEY + '.reset']){
-      try{ const r = localStorage.getItem(key); if(!r) continue; const o = JSON.parse(r); if(o && o.state) out.push(Object.assign({key, sessions: Array.isArray(o.state.sessions) ? o.state.sessions.length : 0}, o)); }catch(e){}
+    for(const key of this._snapKeys()){
+      const o = this._snapRead(key); if(!o) continue;
+      out.push(Object.assign({key, older: /\.prev$/.test(key), sessions: Array.isArray(o.state.sessions) ? o.state.sessions.length : 0}, o));
     }
     return out.sort((a, b) => (b.at || 0) - (a.at || 0));
   },
+  _snapKeys(){ return [SNAP_KEY, SNAP_KEY + '.reset', SNAP_KEY + '.prev', SNAP_KEY + '.reset.prev']; },
+  /* space the safety copies take, and removing them: only ever on the owner's own request (a phone that is getting full) */
+  snapshotBytes(){ let n = 0; for(const k of this._snapKeys()){ try{ const v = localStorage.getItem(k); if(v) n += (k.length + v.length) * 2; }catch(e){} } return n; },
+  dropSnapshots(){ let n = 0; for(const k of this._snapKeys()){ try{ if(localStorage.getItem(k) != null){ localStorage.removeItem(k); n++; } }catch(e){} } return n; },
   getSnapshot(key){ const all = this.getSnapshots(); return (key ? all.find(x => x.key === key) : all[0]) || null; },
+  /* Bring a safety copy back. What is in the log right now is itself kept as a safety copy first, so a restore can
+     be undone; returns false (nothing changed) when that is not possible. A workout in progress stays as it is. */
   restoreSnapshot(key){
     const snap = this.getSnapshot(key); if(!snap || !snap.state) return false;
-    const active = sanitizeActive(snap.state.active) || S.active || null;
+    if(!this.snapshot('before restoring a safety copy', {restoring: snap.key})) return false;
+    const active = S.active || sanitizeActive(snap.state.active) || null;
     this.loadFailed = null;
     S = this.s = normalizeState(snap.state); S.active = active;
     this.rev++; this.flush(true); this.flushActive(); this.emit('change');
@@ -4104,12 +4233,19 @@ const Store = {
     if(mode === 'replace' && !snapOk) throw new Error('Couldn’t make a safety copy first (storage may be full). Export a backup, free some space and try again.');
     this.loadFailed = null;
     if(parsed.kind === 'v2'){
-      if(mode === 'replace'){ const act = S.active; this.replace(parsed.state); if(!S.active && act){ S.active = act; this.flushActive(); } return {added: parsed.state.sessions.length}; }
+      /* nothing on this phone yet (first screen, a new phone): take the backup whole, so pinned lifts and the shape
+         of the forest come back as well. A workout in progress on this phone always stays. */
+      const pristine = !S.profile.onboarded && !S.sessions.length && !S.templates.length && !S.body.length;
+      if(mode === 'replace' || pristine){ const act = S.active; this.replace(parsed.state); if(act){ S.active = act; this.flushActive(); } return {added: parsed.state.sessions.length}; }
       const inc = parsed.state; let added = 0;
       const have = new Set(S.sessions.map(s => s.id));
       inc.sessions.forEach(s => { if(!have.has(s.id)){ S.sessions.push(s); added++; } });
       const tplIds = new Set(S.templates.map(t => t.id));
-      inc.templates.forEach(t => { if(!tplIds.has(t.id)) S.templates.push(t); });
+      inc.templates.forEach(t => {
+        if(!tplIds.has(t.id)){ S.templates.push(t); return; }
+        /* same routine on both sides: only "last used" moves forward, the routine itself stays as it is here */
+        if(isNum(t.lastUsed)){ const m = S.templates.find(x => x.id === t.id); if(m && !(m.lastUsed >= t.lastUsed)) m.lastUsed = t.lastUsed; }
+      });
       Object.keys(inc.customEx || {}).forEach(k => { if(!S.customEx[k]) S.customEx[k] = inc.customEx[k]; });
       Object.keys(inc.exPrefs || {}).forEach(k => { if(!S.exPrefs[k]) S.exPrefs[k] = inc.exPrefs[k]; });
       const bodyDates = new Set(S.body.map(b => b.date));
@@ -4118,6 +4254,7 @@ const Store = {
       const goalIds = new Set(S.goals.map(g => g.id));
       (inc.goals || []).forEach(g => { if(!goalIds.has(g.id)) S.goals.push(g); });
       Object.keys(inc.achievements || {}).forEach(k => { if(!S.achievements[k]) S.achievements[k] = inc.achievements[k]; });
+      if(!S.pinned.length && Array.isArray(inc.pinned) && inc.pinned.length) S.pinned = inc.pinned.slice();
       if(!Object.keys(S.plan.week).length && !S.plan.order.length && inc.templates.length) S.plan = inc.plan;
       if(!S.profile.onboarded && inc.profile && inc.profile.onboarded){ S.profile = inc.profile; S.settings = inc.settings; }
       this.commit(); this.flush();
@@ -4168,6 +4305,35 @@ function merge3Obj(base, local, inc){
   }
   return out;
 }
+/* Take in a log that was saved by another instance, or that sat in storage unseen: adopt it when nothing here is
+   unsaved (or when `adopt` says so), otherwise 3-way merge it with what is in memory. false = not a usable log. */
+function absorbStored(text, adopt){
+  let incoming; try{ incoming = JSON.parse(text); }catch(err){ return false; }
+  if(!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return false;
+  const inc = normalizeState(incoming);
+  const active = S.active;
+  if(adopt || !Store.dirty()){
+    S = Store.s = inc; S.active = active;
+    Store.rev++; Store._savedRev = Store.rev;
+    try{ const c = Object.assign({}, S); delete c.active; Store._lastJson = JSON.stringify(c); }catch(_){}
+  } else {
+    let base = {}; try{ base = Store._lastJson ? JSON.parse(Store._lastJson) : {}; }catch(_){ base = {}; }
+    const local = S, out = {};
+    const keys = new Set([...Object.keys(local), ...Object.keys(inc)]);
+    keys.delete('active');
+    for(const k of keys){
+      if(k === 'sessions' || k === 'templates' || k === 'goals') out[k] = merge3List(base[k], local[k], inc[k], x => x.id);
+      else if(k === 'body') out[k] = merge3List(base[k], local[k], inc[k], x => x.date).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+      else if(k === 'customEx' || k === 'exPrefs' || k === 'achievements') out[k] = merge3Obj(base[k], local[k], inc[k]);
+      else out[k] = JSON.stringify(local[k]) === JSON.stringify(base[k]) ? inc[k] : local[k];
+    }
+    S = Store.s = normalizeState(out); S.active = active;
+    try{ const c = Object.assign({}, inc); delete c.active; Store._lastJson = JSON.stringify(c); }catch(_){}
+    Store.rev++; Store.flush();
+  }
+  Store._unread = false;
+  return true;
+}
 window.addEventListener('storage', (e) => {
   if(!S || Store.loadFailed) return;
   /* the in-progress workout changed in another instance */
@@ -4190,29 +4356,7 @@ window.addEventListener('storage', (e) => {
     return;
   }
   if(e.key !== STORE_KEY || !e.newValue) return;
-  let incoming; try{ incoming = JSON.parse(e.newValue); }catch(err){ return; }
-  if(!incoming || typeof incoming !== 'object') return;
-  const inc = normalizeState(incoming);
-  const active = S.active;
-  if(!Store.dirty()){
-    S = Store.s = inc; S.active = active;
-    Store.rev++; Store._savedRev = Store.rev;
-    try{ const c = Object.assign({}, S); delete c.active; Store._lastJson = JSON.stringify(c); }catch(_){}
-  } else {
-    let base = {}; try{ base = Store._lastJson ? JSON.parse(Store._lastJson) : {}; }catch(_){ base = {}; }
-    const local = S, out = {};
-    const keys = new Set([...Object.keys(local), ...Object.keys(inc)]);
-    keys.delete('active');
-    for(const k of keys){
-      if(k === 'sessions' || k === 'templates' || k === 'goals') out[k] = merge3List(base[k], local[k], inc[k], x => x.id);
-      else if(k === 'body') out[k] = merge3List(base[k], local[k], inc[k], x => x.date).sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
-      else if(k === 'customEx' || k === 'exPrefs' || k === 'achievements') out[k] = merge3Obj(base[k], local[k], inc[k]);
-      else out[k] = JSON.stringify(local[k]) === JSON.stringify(base[k]) ? inc[k] : local[k];
-    }
-    S = Store.s = normalizeState(out); S.active = active;
-    try{ const c = Object.assign({}, inc); delete c.active; Store._lastJson = JSON.stringify(c); }catch(_){}
-    Store.rev++; Store.flush();
-  }
+  if(!absorbStored(e.newValue)) return;
   Store.emit('change');
   try{
     const ae = document.activeElement;
@@ -4385,7 +4529,8 @@ const Legacy = {
       }catch(e){ logError(e, 'legacy.draft'); }
     }
     state.meta.migrated = {from:'gymlog-v1', at: Date.now(), sessions: sessions.length};
-    try{ localStorage.setItem('gymlog_v1_snapshot', JSON.stringify({at: Date.now(), gymlog: legacy, bonus, variants, draft})); }catch(e){}
+    /* the preview only reads: it leaves no key outside its own */
+    if(CHANNEL !== 'preview'){ try{ localStorage.setItem('gymlog_v1_snapshot', JSON.stringify({at: Date.now(), gymlog: legacy, bonus, variants, draft})); }catch(e){} }
     return state.meta.migrated;
   },
   /* Merge an old backup file's sessions into the given state (dedupe by id). */
@@ -9931,9 +10076,11 @@ const Grove = (() => {
   function pickBanner(){
     /* after the switch from the preview: workouts logged there and missing here come first */
     const pv = Store.previewInfo();          /* null in the preview itself and whenever there is nothing to read */
-    if(pv && pv.extra > 0 && !isDismissed(K.preview, true)){
-      return {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text:'Logged there, not here yet', more:'hm:adopt',
-        cta:{label:'Bring over', act:'hm:adopt'}};
+    if(pv && (pv.extra > 0 || pv.changed > 0) && !isDismissed(K.preview, true)){
+      /* workouts logged there come first; a workout or routine that is not the same in the two logs is named too */
+      return pv.extra > 0
+        ? {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text: pv.changed ? `Logged there, plus ${plural(pv.changed, 'change')}` : 'Logged there, not here yet', more:'hm:adopt', cta:{label:'Bring over', act:'hm:adopt'}}
+        : {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.changed, 'change')} in the preview`, text:'Not the same there as here', more:'hm:adopt', cta:{label:'Review', act:'hm:adopt'}};
     }
     if(Install.isFile() && !isDismissed(K.file, true)){
       return {key:K.file, tone:'warn', icon:'warn', title:'Opened as a file', text:'Saved in this file only', more:'hm:fileInfo',
@@ -10588,11 +10735,32 @@ const Grove = (() => {
     'hm:backup': () => Backup.run(),
     'hm:oldInfo': () => UI.sheet({title:'Older browser', body: `<p class="hm-lv-p">This phone’s browser is older than the new look expects, so some colours and soft backgrounds may be missing. Your log and everything you record are not affected.</p>
       <p class="hm-lv-p">${IS_IOS ? 'Updating the iPhone to iOS 16.2 or later fixes it (Settings → General → Software Update).' : 'Updating your browser fixes it.'}</p>`}),
-    'hm:adopt': () => {
+    'hm:adopt': async () => {
+      /* a workout or routine that is in both logs but not the same: the owner decides which one stays (it cannot be
+         known which was edited last). Closing the sheet without choosing changes nothing. */
+      let pv = null, take = false;
+      try{ pv = Store.previewInfo(); }catch(e){ logError(e, 'home.previewInfo'); }
+      if(pv && pv.changed){
+        const nS = pv.changedSessions.length, nT = pv.changedTemplates.length;
+        const what = [nS ? plural(nS, 'workout') : '', nT ? plural(nT, 'routine') : ''].filter(Boolean).join(' and ');
+        const names = pv.changedTemplates.map(id => { const t = S.templates.find(x => x.id === id); return t ? t.name : ''; })
+          .concat(pv.changedSessions.map(id => { const s = S.sessions.find(x => x.id === id); return s ? D.short(s.date) + (s.name ? ' ' + s.name : '') : ''; })).filter(Boolean);
+        const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
+        const pick = await UI.choose({title: `${what} ${nS + nT === 1 ? 'is' : 'are'} not the same in the preview`, options:[
+          {value:'take', icon:'download', label:'Use the preview’s version', sub: list || 'What you changed there replaces what is here'},
+          {value:'keep', icon:'shield', label:'Keep what is here', sub: pv.extra ? 'New workouts are still added' : 'Nothing is changed'}],
+          footnote:'Edited in one of the two since the preview was copied. A safety copy of this log is saved first, so either choice can be undone under Backup and data.'});
+        if(!pick) return;
+        take = pick === 'take';
+      }
       let res = null;
-      try{ res = Store.adoptPreview(); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
+      try{ res = Store.adoptPreview({takeChanged: take}); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
       if(!res){ UI.toast('Nothing to bring over'); return; }
-      UI.toast(res.added ? `${plural(res.added, 'workout')} added from the preview` : 'Everything from the preview is already here', {type:'ok'});
+      const parts = [];
+      if(res.added) parts.push(`${plural(res.added, 'workout')} added from the preview`);
+      if(res.taken) parts.push(`${plural(res.taken, 'change')} taken over`);
+      if(res.left) parts.push(`${plural(res.left, 'change')} left as ${res.left === 1 ? 'it is' : 'they are'} here`);
+      UI.toast(parts.length ? parts.join(' · ') : 'Everything from the preview is already here', {type:'ok', ms: 3600});
       Router.refresh();
     },
     'hm:resume': () => Workout.resume(),
@@ -18675,10 +18843,17 @@ const Grove = (() => {
     if(CHANNEL !== 'preview') return '';
     const pv = S.meta && S.meta.preview;
     const info = safe(() => Store.liveInfo(), null);
+    /* started from first-version data (today's app was never opened in this browser): the app converts the same data when it is updated */
+    const fromV1 = !(pv && isNum(pv.copiedAt)) && !!(S.meta && S.meta.migrated && S.meta.migrated.from === 'gymlog-v1');
     const lead = pv && isNum(pv.copiedAt)
       ? 'This is a preview. It works on a copy of your log from ' + dayLabel(pv.copiedAt) + ' (' + plural(pv.sessions || 0, 'workout').replace(' ', '\u00a0') + ').'
+      : fromV1 ? 'This is a preview. It works on a copy of the log from your first Gym Log (' + plural(S.meta.migrated.sessions || 0, 'workout').replace(' ', '\u00a0') + ').'
       : 'This is a preview. It keeps its own log, apart from your real one.';
-    const live = !info ? 'No log from the main app was found on this phone.'
+    /* no log to read from here (iPhone: the app is a Home Screen icon and this is Safari, or another browser):
+       "Bring over" at the switch cannot see this preview either, so say how workouts logged here get across */
+    const live = fromV1 && !info ? 'The app will start from the same log when it is updated.'
+      : !info ? (safe(() => Store.liveState(), 'missing') === 'missing' ? 'Your real log was not found in this browser.' : 'Your real log could not be read from here.')
+        + ' Workouts you log here do not move to the app by themselves: export a backup here and import it there.'
       : info.newer ? 'Your real log has ' + plural(info.newer, 'workout') + ' that this copy does not.'
       : 'Your real log has ' + plural(info.sessions, 'workout') + ', nothing newer than this copy.';
     return `<div class="card pf-pv" id="pf-preview">
@@ -18693,7 +18868,8 @@ const Grove = (() => {
     const due = safe(() => Backup.due(), false);
     const n = S.sessions.length;
     const bytes = Store.usageBytes();
-    const snap = Store.getSnapshot();
+    const snaps = safe(() => Store.getSnapshots(), []);
+    const snap = snaps[0] || null;
     const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
     const full = bytes > 3.5 * 1048576;
     let h = previewHtml();
@@ -18711,7 +18887,7 @@ const Grove = (() => {
     h += `<div class="list-hd">Import</div><div class="list">
       ${row({icon:'folder', title:'From a file', sub:'A Gym Log backup (.json), old or new', chev:true, act:'pf:importFile'})}
       ${row({icon:'clipboard', title:'Paste backup text', sub:'The text that Copy gives you', chev:true, act:'pf:importPaste'})}
-      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : ''), chev:true, act:'pf:restoreSnap'}) : ''}
+      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : '') + (snaps.length > 1 ? ' · ' + snaps.length + ' copies kept' : ''), chev:true, act:'pf:restoreSnap'}) : ''}
     </div>
     <p class="pf-hint">New phone: export a backup here, send the file to yourself, then import it there. Phones do not sync by themselves.</p>`;
     h += `<div class="list-hd">Export</div><div class="list">
@@ -18724,6 +18900,7 @@ const Grove = (() => {
         <span class="lr-main"><span class="lr-title">Storage used</span><span class="lr-sub${full ? ' warn' : ''}">${full ? 'Getting full. Export a backup and keep it safe.' : esc(plural(n, 'workout')) + ' on this phone'}</span>${UI.bar(bytes / (5 * 1048576), full ? 'pf-bar-warn' : '')}</span>
         <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
       </span></div>
+      ${full && snaps.length ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(safe(() => Store.snapshotBytes(), 0)), chev:true, act:'pf:dropSnaps'}) : ''}
       ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
     </div>`;
     if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
@@ -19290,9 +19467,12 @@ const Grove = (() => {
     const rr = isRerun(obParams);
     if(obStep === 1){
       const d = ob.days;
-      return `<div class="pf-ob-art" id="pf-ob-art" aria-hidden="true"></div>
+      /* preview, first launch, and the real log could not be copied: say so here instead of opening empty without a word */
+      const lost = (!rr && CHANNEL === 'preview' && !(S.meta && S.meta.preview) && !S.sessions.length) ? safe(() => Store.liveState(), 'ok') : 'ok';
+      const note = lost === 'ok' ? '' : `<p class="pf-ob-note" role="note">${ic('info', 17)}<span><b>${lost === 'missing' ? 'Your log was not found in this browser' : 'Your log could not be read from here'}</b>, so this preview starts empty. To try it with your own workouts, export a backup in the app (Profile, then Backup &amp; data) and tap <b>Restore a backup</b> below.${IS_IOS ? ' On an iPhone, a Home Screen app and Safari each keep their own log.' : ''}</span></p>`;
+      return `<div class="pf-ob-art${note ? ' pf-ob-art-sm' : ''}" id="pf-ob-art" aria-hidden="true"></div>
         <h1 class="pf-ob-title">${rr ? 'Your forest so far' : 'Every workout grows a forest'}</h1>
-        <p class="pf-ob-lead">${rr ? 'Change what you like. Nothing you have logged is touched.' : 'An oak that grows as you train, a tree for each week, and a log that stays on this phone.'}</p>
+        <p class="pf-ob-lead">${rr ? 'Change what you like. Nothing you have logged is touched.' : 'An oak that grows as you train, a tree for each week, and a log that stays on this phone.'}</p>${note}
         <div class="field"><label for="pf-ob-name">Your name <span class="pf-opt">optional</span></label>
           <input class="input" id="pf-ob-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="First name" value="${esc(ob.name)}" data-input="pf:obName" data-enter="pf:blur">
         </div>
@@ -19780,18 +19960,31 @@ const Grove = (() => {
       let snap = all[0];
       if(all.length > 1){
         const key = await UI.choose({title:'Restore a safety copy', options: all.map(x => ({value: x.key, icon:'refresh',
-          label: x.reason ? x.reason.charAt(0).toUpperCase() + x.reason.slice(1) : 'Safety copy',
+          label: (t => t.charAt(0).toUpperCase() + t.slice(1))((x.older ? 'earlier: ' : '') + (x.reason || 'safety copy')),
           sub: D.short(D.fromTs(x.at || Date.now())) + ' · ' + D.time(x.at || Date.now()) + ' · ' + plural(x.sessions || 0, 'workout')}))});
         if(!key) return;
         snap = all.find(x => x.key === key) || all[0];
       }
-      const ok = await UI.confirm({title:'Undo last import or reset?', msg:'Brings back your data as it was ' + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + '. Anything logged since then will be replaced.', ok:'Restore', icon:'refresh'});
+      const ok = await UI.confirm({title:'Restore this safety copy?', msg:'Brings back your data as it was ' + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
-      if(!Store.restoreSnapshot(snap.key)){ UI.toast('Could not restore', {type:'err'}); return; }
+      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'A safety copy of how things are now could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null;
       Router.tab('home');
       UI.toast('Data restored', {type:'ok'});
+    },
+    /* offered only when storage is getting full: the copies are the one thing that can be given up without touching the log */
+    'pf:dropSnaps': async () => {
+      const all = safe(() => Store.getSnapshots(), []);
+      if(!all.length){ UI.toast('No safety copies'); return; }
+      const have = new Set(S.sessions.map(x => x.id)), only = new Set();
+      all.forEach(c => (Array.isArray(c.state.sessions) ? c.state.sessions : []).forEach(x => { if(x && x.id && !have.has(x.id)) only.add(x.id); }));
+      const ok = await UI.confirm({title:'Delete ' + plural(all.length, 'safety copy', 'safety copies') + '?',
+        msg: (only.size ? 'They hold ' + plural(only.size, 'workout') + ' that ' + (only.size === 1 ? 'is' : 'are') + ' not in your log. ' : 'Everything in them is also in your log. ') + 'After this, an earlier import or reset can no longer be undone.', ok:'Delete', danger:true});
+      if(!ok) return;
+      Store.dropSnapshots();
+      Router.refresh();
+      UI.toast('Safety copies deleted', {type:'ok'});
     },
     'pf:reset': async () => {
       const ok = await UI.confirm({title:'Delete everything?', msg:'All workouts, routines, body log and settings on this phone will be deleted. Export a backup first if you might want them back.', ok:'Continue', danger:true});
@@ -19832,7 +20025,11 @@ const Grove = (() => {
       if(!info){ UI.toast('No log from the main app was found on this phone'); return; }
       const ok = await UI.confirm({title:'Copy my log again?', msg:'Everything in this preview is replaced by a fresh copy of your real log (' + plural(info.sessions, 'workout') + '). Your real log is not changed. A safety copy of the preview is kept so you can undo.', ok:'Copy again', danger:true, icon:'refresh'});
       if(!ok) return;
-      Store.snapshot('before copying again');
+      /* never replace the preview's log without a safety copy to undo from */
+      if(!Store.snapshot('before copying again')){
+        await UI.alert({title:'Nothing was changed', msg:'A safety copy of the preview could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'});
+        return;
+      }
       if(!Store.recopyLive()){ UI.toast('The log could not be copied', {type:'err'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null; selAnimal = null;
@@ -22598,7 +22795,7 @@ const Grove = (() => {
     Tick.on(() => App.updateChrome());
     document.body.classList.remove('booting');
     if(migrated && migrated.sessions){
-      setTimeout(() => UI.toast('Imported ' + plural(migrated.sessions, 'workout') + ' from your previous Gym Log', {type:'ok', ms:4500}), 600);
+      setTimeout(() => UI.toast((CHANNEL === 'preview' ? 'Copied ' : 'Imported ') + plural(migrated.sessions, 'workout') + ' from your previous Gym Log', {type:'ok', ms:4500}), 600);
     }
     if(typeof App.afterBoot === 'function'){ try{ App.afterBoot(); }catch(e){ logError(e, 'afterBoot'); } }
     (App._afterBoot || []).forEach(fn => { try{ fn(); }catch(e){ logError(e, 'afterBoot'); } });

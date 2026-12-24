@@ -71,6 +71,13 @@ Playwright with Chromium must be importable as `playwright` (in a Claude Code cl
     node tools/smoke-core.mjs      # migration of v1 data, no console errors
     node tools/test-switch.mjs     # the later switch: workouts logged only in the preview are brought over
     node tools/test-all.mjs --file dist/next.html   # every route x data sets x widths
+    node tools/test-v2-backup.mjs --file dist/next.html   # a backup made by today's app restores on the preview's first screen
+    node tools/test-safety-copies.mjs [--live]      # chains of imports, resets and restores never drop a workout; full phone; workout in progress
+    for f in tools/qa-data-[0-9F]*.mjs; do node $f; done   # the data-safety audit's 16 attack scripts (09 takes --strict)
+    node tools/test-lead-seams.mjs                  # the places where two screens meet (22 checks)
+
+Each rebuilt screen has its own suite (`test-workout*`, `test-builder-*`, `test-me*`, `test-train*`, `test-summary*`,
+`test-history*`, `test-progress*`). Set `GL_SMALL_LOG=<file>` to list every visible input under 16 px (iPhone would zoom).
     node tools/shoot-forest.mjs    # the scene at six times of day x four amounts of training
     python3 tools/sheet.py shots/<dir> --cols 4     # contact sheet of screenshots
 

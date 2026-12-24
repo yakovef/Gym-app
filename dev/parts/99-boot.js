@@ -15,7 +15,7 @@
     Tick.on(() => App.updateChrome());
     document.body.classList.remove('booting');
     if(migrated && migrated.sessions){
-      setTimeout(() => UI.toast('Imported ' + plural(migrated.sessions, 'workout') + ' from your previous Gym Log', {type:'ok', ms:4500}), 600);
+      setTimeout(() => UI.toast((CHANNEL === 'preview' ? 'Copied ' : 'Imported ') + plural(migrated.sessions, 'workout') + ' from your previous Gym Log', {type:'ok', ms:4500}), 600);
     }
     if(typeof App.afterBoot === 'function'){ try{ App.afterBoot(); }catch(e){ logError(e, 'afterBoot'); } }
     (App._afterBoot || []).forEach(fn => { try{ fn(); }catch(e){ logError(e, 'afterBoot'); } });

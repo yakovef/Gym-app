@@ -279,9 +279,11 @@
   function pickBanner(){
     /* after the switch from the preview: workouts logged there and missing here come first */
     const pv = Store.previewInfo();          /* null in the preview itself and whenever there is nothing to read */
-    if(pv && pv.extra > 0 && !isDismissed(K.preview, true)){
-      return {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text:'Logged there, not here yet', more:'hm:adopt',
-        cta:{label:'Bring over', act:'hm:adopt'}};
+    if(pv && (pv.extra > 0 || pv.changed > 0) && !isDismissed(K.preview, true)){
+      /* workouts logged there come first; a workout or routine that is not the same in the two logs is named too */
+      return pv.extra > 0
+        ? {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text: pv.changed ? `Logged there, plus ${plural(pv.changed, 'change')}` : 'Logged there, not here yet', more:'hm:adopt', cta:{label:'Bring over', act:'hm:adopt'}}
+        : {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.changed, 'change')} in the preview`, text:'Not the same there as here', more:'hm:adopt', cta:{label:'Review', act:'hm:adopt'}};
     }
     if(Install.isFile() && !isDismissed(K.file, true)){
       return {key:K.file, tone:'warn', icon:'warn', title:'Opened as a file', text:'Saved in this file only', more:'hm:fileInfo',
@@ -936,11 +938,32 @@
     'hm:backup': () => Backup.run(),
     'hm:oldInfo': () => UI.sheet({title:'Older browser', body: `<p class="hm-lv-p">This phone’s browser is older than the new look expects, so some colours and soft backgrounds may be missing. Your log and everything you record are not affected.</p>
       <p class="hm-lv-p">${IS_IOS ? 'Updating the iPhone to iOS 16.2 or later fixes it (Settings → General → Software Update).' : 'Updating your browser fixes it.'}</p>`}),
-    'hm:adopt': () => {
+    'hm:adopt': async () => {
+      /* a workout or routine that is in both logs but not the same: the owner decides which one stays (it cannot be
+         known which was edited last). Closing the sheet without choosing changes nothing. */
+      let pv = null, take = false;
+      try{ pv = Store.previewInfo(); }catch(e){ logError(e, 'home.previewInfo'); }
+      if(pv && pv.changed){
+        const nS = pv.changedSessions.length, nT = pv.changedTemplates.length;
+        const what = [nS ? plural(nS, 'workout') : '', nT ? plural(nT, 'routine') : ''].filter(Boolean).join(' and ');
+        const names = pv.changedTemplates.map(id => { const t = S.templates.find(x => x.id === id); return t ? t.name : ''; })
+          .concat(pv.changedSessions.map(id => { const s = S.sessions.find(x => x.id === id); return s ? D.short(s.date) + (s.name ? ' ' + s.name : '') : ''; })).filter(Boolean);
+        const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
+        const pick = await UI.choose({title: `${what} ${nS + nT === 1 ? 'is' : 'are'} not the same in the preview`, options:[
+          {value:'take', icon:'download', label:'Use the preview’s version', sub: list || 'What you changed there replaces what is here'},
+          {value:'keep', icon:'shield', label:'Keep what is here', sub: pv.extra ? 'New workouts are still added' : 'Nothing is changed'}],
+          footnote:'Edited in one of the two since the preview was copied. A safety copy of this log is saved first, so either choice can be undone under Backup and data.'});
+        if(!pick) return;
+        take = pick === 'take';
+      }
       let res = null;
-      try{ res = Store.adoptPreview(); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
+      try{ res = Store.adoptPreview({takeChanged: take}); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
       if(!res){ UI.toast('Nothing to bring over'); return; }
-      UI.toast(res.added ? `${plural(res.added, 'workout')} added from the preview` : 'Everything from the preview is already here', {type:'ok'});
+      const parts = [];
+      if(res.added) parts.push(`${plural(res.added, 'workout')} added from the preview`);
+      if(res.taken) parts.push(`${plural(res.taken, 'change')} taken over`);
+      if(res.left) parts.push(`${plural(res.left, 'change')} left as ${res.left === 1 ? 'it is' : 'they are'} here`);
+      UI.toast(parts.length ? parts.join(' · ') : 'Everything from the preview is already here', {type:'ok', ms: 3600});
       Router.refresh();
     },
     'hm:resume': () => Workout.resume(),

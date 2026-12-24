@@ -14,6 +14,9 @@ and it works like an app: offline, private, no account.
 - If it opens empty: on an iPhone, an app on the Home Screen keeps its data to itself, so the preview
   in Safari cannot see it. In the current app go to Profile → Backup & data → *Export backup*, then in
   the preview tap **Restore a backup** on the first screen.
+- At the switch the app offers **Bring over** for workouts logged in the preview. That only works when the two share
+  storage. If the app is a Home Screen icon and you used the preview in Safari (or the other way round), move them yourself:
+  *Export backup* in the preview, then *Import* (Merge) in the app. Nothing is duplicated.
 - `index.html` stays the app until the switch is decided.
 
 ## Open it on your phone

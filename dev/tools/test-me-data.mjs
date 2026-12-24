@@ -175,7 +175,7 @@ const N = JSON.parse(liveBefore['gymlog.v2']).sessions.length;
   const t = await open({ ...base, seed: 'fresh', file: FILE });
   await t.eval(() => { S.profile.onboarded = true; Store.commit(); Router.tab('home'); Router.go('data'); }); await t.page.waitForTimeout(500);
   const a = await t.eval(() => ({ pv: document.getElementById('pf-preview').innerText, dis: document.querySelector('[data-act="pf:recopy"]').disabled, csv: document.querySelector('[data-act="pf:csv"]').innerText }));
-  ok('preview with no real log: says so, and "Copy my log again" is off', /keeps its own log/.test(a.pv) && /No log from the main app was found/.test(a.pv) && a.dis === true && /Nothing to export yet/.test(a.csv), a.pv.replace(/\n+/g, ' / '));
+  ok('preview with no real log: says so, and "Copy my log again" is off', /keeps its own log/.test(a.pv) && /Your real log was not found in this browser/.test(a.pv) && /export a backup here and import it there/.test(a.pv) && a.dis === true && /Nothing to export yet/.test(a.csv), a.pv.replace(/\n+/g, ' / '));
   ok('fresh preview: no console errors', t.errors.length === 0, t.errors.slice(0, 3).join(' | '));
   await t.close();
 }

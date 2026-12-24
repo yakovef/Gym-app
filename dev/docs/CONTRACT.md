@@ -112,10 +112,15 @@ Exercise types `t`: 'wr' weight×reps, 'bw' bodyweight reps (w = added kg, negat
 'cd' cardio (d km + t sec).
 
 Store: `Store.commit()`, `Store.saveActiveSoon()`, `Store.flush()`, `Store.flushActive()`, `Store.on(fn)`,
-`Store.snapshot(reason)`, `Store.getSnapshot()`, `Store.restoreSnapshot()`, `Store.replace(state)`, `Store.usageBytes()`,
-`Store.persist()`, `Store.recopyLive()` → bool and `Store.liveInfo()` → `{sessions, newer}|null` (preview channel only),
-`Store.previewInfo()` → `{sessions, extra, last}|null` and `Store.adoptPreview()` → import result|null (live channel only: workouts
-logged in the preview that this app does not have yet; adopting merges them in), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
+`Store.snapshot(reason)` → bool (**check it** before anything that replaces or deletes: false = change nothing and say so),
+`Store.getSnapshots()` → `[{key, at, reason, sessions, older, state}]` newest first, `Store.getSnapshot(key?)`,
+`Store.restoreSnapshot(key?)` → bool, `Store.replace(state)`, `Store.usageBytes()`, `Store.rev` (a number that grows with every
+`commit()`; use it as a cache key), `Store.persist()`, `Store.recopyLive()` → bool, `Store.liveInfo()` → `{sessions, newer}|null`
+and `Store.liveState()` → `'ok'|'missing'|'unreadable'` (preview channel only),
+`Store.previewInfo()` → `{sessions, extra, last, changed, changedSessions:[id], changedTemplates:[id]}|null` and
+`Store.adoptPreview({takeChanged})` → `{added, taken, left}|null` (live channel only: workouts logged in the preview that this
+app does not have yet are merged in; a workout or routine that is in both logs with different content stays as it is here unless
+`takeChanged`), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws
 Error with friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added}`, `Store.storageOk`, `defaultState()`.
 
 Exercises `Ex`: `get(id)` (never null; `.missing` if unknown), `exists(id)`, `name(id)`, `type(id)`, `all()`,
@@ -237,7 +242,40 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   everything from the saved session (`Calc.getSession(id)`), PRs from `Calc.prMap().bySession[id]`, achievements from
   `Ach.defs` by id. Summary edits patch the saved session + `Store.commit()`.
 
+### Data safety rules (from the data-safety audit; `tools/qa-data-*.mjs` and `tools/test-safety-copies.mjs` hold them)
+- **Nothing is replaced or deleted without a safety copy.** Import (Replace), reset, "Copy my log again" and restoring a
+  safety copy all call `Store.snapshot()` first and stop when it returns false. A Merge deletes nothing, so it goes on without one.
+- **A safety copy that still protects something is never written over.** Two kinds (`…snapshot` for imports, copies and
+  restores; `…snapshot.reset` for resets), each with a second slot (`.prev`). A copy holding a workout, routine or body entry
+  that is not in the log moves to `.prev`; when that is taken, the fuller one stays and takes in what only the other had. No
+  workout ever drops out of reach, whatever the order of imports and resets. Restoring copy X saves the present state first and
+  needs no second home for X (it works on a full phone).
+- **The workout in progress on this phone always wins** over a draft inside a backup or a safety copy.
+- **Restore into an empty app = the whole backup** (`applyImport` treats Merge as Replace while nothing is on the phone and
+  setup has not been done), so pinned lifts and the forest's shape come back too.
+- **The preview only reads the app's keys.** It converts first-version data only when today's log (`gymlog.v2`) is absent, and
+  then without writing `gymlog_v1_snapshot`. When the log is absent or unreadable the first screen says so (`.pf-ob-note`).
+- **Bring over (the switch):** `previewInfo().changed` compares content without bookkeeping (`lastUsed`); the owner chooses
+  "Use the preview's version" or "Keep what is here"; a declined item is remembered in `S.meta.previewKept` and not offered again.
+- A damaged log is kept aside once (`<key>.unreadable.<time>`), not once per launch.
+- **An instance that started without a stored log looks before its first write** (`Store._unread`, in `flush`): a log that is
+  in storage by then was never read here, so it is taken in (`absorbStored`: adopted when nothing was logged yet, merged
+  otherwise) instead of being written over. A first screen nobody has used yet is **not stored at all** until setup is finished
+  or something is logged or imported. Reason: a phone can hand over empty storage for a moment at launch; closing and opening
+  the app again must then find everything where it was. Consequence: setup does not resume at its step after a relaunch.
+- The owner can delete the safety copies on the Data screen once storage is getting full (`Store.dropSnapshots()`); nothing else
+  ever removes them.
+
 ### New in v3 (core, read the code for details)
+`Calc.startKey()` → the day the user started (first workout or profile creation). `Calc.prCount(sinceKey?)` → THE number of
+records shown anywhere (exercises that set at least one record in a session). `HistoryUI.recap(monthKey?)` opens the monthly
+recap sheet (data: `Insights.month(key)`). The strip "Overview · Lifts · Body · Log" is `UI.hub('progress', key)` inside
+`.pg-segbar`; core owns its sticky position and the stuck state (`.pg-stuck`, set by `App.scrollHeader()`). Core also paints the
+band behind the iPhone status bar in Home Screen mode (`body::before`, by route and theme): do not put content there.
+`GL_SMALL_LOG=<file>` makes the test harness list every visible input under 16 px (iPhone zooms the page on those).
+The harness serves the app from `http://127.0.0.1:<port>/` (`urlFor(file)`), not `file://`: with `file://` and a Playwright init
+script about 1 reload in 12 comes up with empty localStorage in this Chromium (measured without the app), which made every
+"after a reload" check flaky. `open({proto:'file'})` or `GL_FILE_URL=1` brings `file://` back for the "Opened as a file" case.
 Theme (`parts/30-core.js`): the look follows the real sun. `Theme.phase` ('night'|'twilight'|'golden'|'day'; day and golden are
 light, twilight and night are dark), `Theme.on(fn(phase))`, `Theme.apply({fade, force})`, `Theme.sky(now?)` →
 `{alt, night, warm, stars, sunX, sunY, moonX, moonY, moonLit, moonWaxing, …}`, `Theme.nextSun()` → `{name:'sunrise'|'sunset', at:Date}`,

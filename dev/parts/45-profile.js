@@ -429,10 +429,17 @@
     if(CHANNEL !== 'preview') return '';
     const pv = S.meta && S.meta.preview;
     const info = safe(() => Store.liveInfo(), null);
+    /* started from first-version data (today's app was never opened in this browser): the app converts the same data when it is updated */
+    const fromV1 = !(pv && isNum(pv.copiedAt)) && !!(S.meta && S.meta.migrated && S.meta.migrated.from === 'gymlog-v1');
     const lead = pv && isNum(pv.copiedAt)
       ? 'This is a preview. It works on a copy of your log from ' + dayLabel(pv.copiedAt) + ' (' + plural(pv.sessions || 0, 'workout').replace(' ', '\u00a0') + ').'
+      : fromV1 ? 'This is a preview. It works on a copy of the log from your first Gym Log (' + plural(S.meta.migrated.sessions || 0, 'workout').replace(' ', '\u00a0') + ').'
       : 'This is a preview. It keeps its own log, apart from your real one.';
-    const live = !info ? 'No log from the main app was found on this phone.'
+    /* no log to read from here (iPhone: the app is a Home Screen icon and this is Safari, or another browser):
+       "Bring over" at the switch cannot see this preview either, so say how workouts logged here get across */
+    const live = fromV1 && !info ? 'The app will start from the same log when it is updated.'
+      : !info ? (safe(() => Store.liveState(), 'missing') === 'missing' ? 'Your real log was not found in this browser.' : 'Your real log could not be read from here.')
+        + ' Workouts you log here do not move to the app by themselves: export a backup here and import it there.'
       : info.newer ? 'Your real log has ' + plural(info.newer, 'workout') + ' that this copy does not.'
       : 'Your real log has ' + plural(info.sessions, 'workout') + ', nothing newer than this copy.';
     return `<div class="card pf-pv" id="pf-preview">
@@ -447,7 +454,8 @@
     const due = safe(() => Backup.due(), false);
     const n = S.sessions.length;
     const bytes = Store.usageBytes();
-    const snap = Store.getSnapshot();
+    const snaps = safe(() => Store.getSnapshots(), []);
+    const snap = snaps[0] || null;
     const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
     const full = bytes > 3.5 * 1048576;
     let h = previewHtml();
@@ -465,7 +473,7 @@
     h += `<div class="list-hd">Import</div><div class="list">
       ${row({icon:'folder', title:'From a file', sub:'A Gym Log backup (.json), old or new', chev:true, act:'pf:importFile'})}
       ${row({icon:'clipboard', title:'Paste backup text', sub:'The text that Copy gives you', chev:true, act:'pf:importPaste'})}
-      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : ''), chev:true, act:'pf:restoreSnap'}) : ''}
+      ${snap && snap.state ? row({icon:'refresh', title:'Undo last import or reset', sub: 'Saved ' + D.short(D.fromTs(snap.at || Date.now())) + ', ' + D.time(snap.at || Date.now()) + (snap.reason ? ' · ' + snap.reason : '') + (snaps.length > 1 ? ' · ' + snaps.length + ' copies kept' : ''), chev:true, act:'pf:restoreSnap'}) : ''}
     </div>
     <p class="pf-hint">New phone: export a backup here, send the file to yourself, then import it there. Phones do not sync by themselves.</p>`;
     h += `<div class="list-hd">Export</div><div class="list">
@@ -478,6 +486,7 @@
         <span class="lr-main"><span class="lr-title">Storage used</span><span class="lr-sub${full ? ' warn' : ''}">${full ? 'Getting full. Export a backup and keep it safe.' : esc(plural(n, 'workout')) + ' on this phone'}</span>${UI.bar(bytes / (5 * 1048576), full ? 'pf-bar-warn' : '')}</span>
         <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
       </span></div>
+      ${full && snaps.length ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(safe(() => Store.snapshotBytes(), 0)), chev:true, act:'pf:dropSnaps'}) : ''}
       ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
     </div>`;
     if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
@@ -1044,9 +1053,12 @@
     const rr = isRerun(obParams);
     if(obStep === 1){
       const d = ob.days;
-      return `<div class="pf-ob-art" id="pf-ob-art" aria-hidden="true"></div>
+      /* preview, first launch, and the real log could not be copied: say so here instead of opening empty without a word */
+      const lost = (!rr && CHANNEL === 'preview' && !(S.meta && S.meta.preview) && !S.sessions.length) ? safe(() => Store.liveState(), 'ok') : 'ok';
+      const note = lost === 'ok' ? '' : `<p class="pf-ob-note" role="note">${ic('info', 17)}<span><b>${lost === 'missing' ? 'Your log was not found in this browser' : 'Your log could not be read from here'}</b>, so this preview starts empty. To try it with your own workouts, export a backup in the app (Profile, then Backup &amp; data) and tap <b>Restore a backup</b> below.${IS_IOS ? ' On an iPhone, a Home Screen app and Safari each keep their own log.' : ''}</span></p>`;
+      return `<div class="pf-ob-art${note ? ' pf-ob-art-sm' : ''}" id="pf-ob-art" aria-hidden="true"></div>
         <h1 class="pf-ob-title">${rr ? 'Your forest so far' : 'Every workout grows a forest'}</h1>
-        <p class="pf-ob-lead">${rr ? 'Change what you like. Nothing you have logged is touched.' : 'An oak that grows as you train, a tree for each week, and a log that stays on this phone.'}</p>
+        <p class="pf-ob-lead">${rr ? 'Change what you like. Nothing you have logged is touched.' : 'An oak that grows as you train, a tree for each week, and a log that stays on this phone.'}</p>${note}
         <div class="field"><label for="pf-ob-name">Your name <span class="pf-opt">optional</span></label>
           <input class="input" id="pf-ob-name" type="text" maxlength="40" autocomplete="given-name" autocapitalize="words" enterkeyhint="done" placeholder="First name" value="${esc(ob.name)}" data-input="pf:obName" data-enter="pf:blur">
         </div>
@@ -1534,18 +1546,31 @@
       let snap = all[0];
       if(all.length > 1){
         const key = await UI.choose({title:'Restore a safety copy', options: all.map(x => ({value: x.key, icon:'refresh',
-          label: x.reason ? x.reason.charAt(0).toUpperCase() + x.reason.slice(1) : 'Safety copy',
+          label: (t => t.charAt(0).toUpperCase() + t.slice(1))((x.older ? 'earlier: ' : '') + (x.reason || 'safety copy')),
           sub: D.short(D.fromTs(x.at || Date.now())) + ' · ' + D.time(x.at || Date.now()) + ' · ' + plural(x.sessions || 0, 'workout')}))});
         if(!key) return;
         snap = all.find(x => x.key === key) || all[0];
       }
-      const ok = await UI.confirm({title:'Undo last import or reset?', msg:'Brings back your data as it was ' + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + '. Anything logged since then will be replaced.', ok:'Restore', icon:'refresh'});
+      const ok = await UI.confirm({title:'Restore this safety copy?', msg:'Brings back your data as it was ' + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
-      if(!Store.restoreSnapshot(snap.key)){ UI.toast('Could not restore', {type:'err'}); return; }
+      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'A safety copy of how things are now could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null;
       Router.tab('home');
       UI.toast('Data restored', {type:'ok'});
+    },
+    /* offered only when storage is getting full: the copies are the one thing that can be given up without touching the log */
+    'pf:dropSnaps': async () => {
+      const all = safe(() => Store.getSnapshots(), []);
+      if(!all.length){ UI.toast('No safety copies'); return; }
+      const have = new Set(S.sessions.map(x => x.id)), only = new Set();
+      all.forEach(c => (Array.isArray(c.state.sessions) ? c.state.sessions : []).forEach(x => { if(x && x.id && !have.has(x.id)) only.add(x.id); }));
+      const ok = await UI.confirm({title:'Delete ' + plural(all.length, 'safety copy', 'safety copies') + '?',
+        msg: (only.size ? 'They hold ' + plural(only.size, 'workout') + ' that ' + (only.size === 1 ? 'is' : 'are') + ' not in your log. ' : 'Everything in them is also in your log. ') + 'After this, an earlier import or reset can no longer be undone.', ok:'Delete', danger:true});
+      if(!ok) return;
+      Store.dropSnapshots();
+      Router.refresh();
+      UI.toast('Safety copies deleted', {type:'ok'});
     },
     'pf:reset': async () => {
       const ok = await UI.confirm({title:'Delete everything?', msg:'All workouts, routines, body log and settings on this phone will be deleted. Export a backup first if you might want them back.', ok:'Continue', danger:true});
@@ -1586,7 +1611,11 @@
       if(!info){ UI.toast('No log from the main app was found on this phone'); return; }
       const ok = await UI.confirm({title:'Copy my log again?', msg:'Everything in this preview is replaced by a fresh copy of your real log (' + plural(info.sessions, 'workout') + '). Your real log is not changed. A safety copy of the preview is kept so you can undo.', ok:'Copy again', danger:true, icon:'refresh'});
       if(!ok) return;
-      Store.snapshot('before copying again');
+      /* never replace the preview's log without a safety copy to undo from */
+      if(!Store.snapshot('before copying again')){
+        await UI.alert({title:'Nothing was changed', msg:'A safety copy of the preview could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'});
+        return;
+      }
       if(!Store.recopyLive()){ UI.toast('The log could not be copied', {type:'err'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null; selAnimal = null;

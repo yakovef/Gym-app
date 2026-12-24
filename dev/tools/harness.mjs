@@ -11,8 +11,37 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
+import http from 'http';
 export const URL = 'file://' + path.join(ROOT, 'dist', 'index.html');
-const fileUrl = (f) => 'file://' + path.join(ROOT, f || 'dist/index.html');
+// The app is served from http://127.0.0.1 (one tiny server per test process), like the phone gets it from a web address.
+// Not file://: there, with a Playwright init script, about 1 reload in 12 comes up with EMPTY localStorage in this Chromium
+// (measured without the app; 0 in 60 over http). That looked like lost data and made "after a reload" checks flaky.
+// GL_FILE_URL=1 or open({ proto: 'file' }) brings file:// back, for the "Opened as a file" case.
+const REPO = path.resolve(ROOT, '..');
+let server = null, port = 0;
+const serve = () => new Promise((resolve) => {
+  if (server) return resolve(port);
+  server = http.createServer((q, r) => {
+    const rel = decodeURIComponent((q.url || '/').split('?')[0]).replace(/^\/+/, '');
+    const abs = path.resolve(REPO, rel);
+    if (abs !== REPO && !abs.startsWith(REPO + path.sep)) { r.writeHead(403); return r.end(); }
+    fs.readFile(abs, (e, buf) => {
+      if (e) { r.writeHead(404); return r.end(); }
+      const ext = path.extname(abs).toLowerCase();
+      r.writeHead(200, { 'content-type': ext === '.html' ? 'text/html; charset=utf-8' : ext === '.json' ? 'application/json' : ext === '.png' ? 'image/png' : 'application/octet-stream', 'cache-control': 'no-store' });
+      r.end(buf);
+    });
+  });
+  server.listen(0, '127.0.0.1', () => { port = server.address().port; server.unref(); resolve(port); });
+});
+export const fileUrl = (f) => 'file://' + path.join(ROOT, f || 'dist/index.html');
+/* the address a test page should open: http://127.0.0.1:<port>/<path from the repository root> */
+export async function urlFor(f, proto) {
+  if (proto === 'file' || process.env.GL_FILE_URL) return fileUrl(f);
+  const p = await serve();
+  const rel = path.relative(REPO, path.join(ROOT, f || 'dist/index.html')).split(path.sep).map(encodeURIComponent).join('/');
+  return `http://127.0.0.1:${p}/${rel}`;
+}
 export async function open(opts = {}) {
   const browser = await chromium.launch({ executablePath: fs.existsSync('/opt/pw-browsers/chromium') ? undefined : undefined });
   const ctx = await browser.newContext({
@@ -31,7 +60,14 @@ export async function open(opts = {}) {
     let seedObj = opts.seed;
     if (typeof seedObj === 'string') seedObj = JSON.parse(fs.readFileSync(path.join(HERE, 'seeds', seedObj + '.json'), 'utf8'));
     await page.addInitScript((s) => {
-      if (sessionStorage.getItem('__seeded') || localStorage.getItem('__seeded')) return;
+      // "already seeded" also lives in window.name: it survives a reload even when the storage view comes up empty
+      // for a moment (seen under heavy load). Never wipe a seeded tab again; say so instead, so a flaky run explains itself.
+      const before = /\bgl-seeded\b/.test(window.name || '');
+      if (before || sessionStorage.getItem('__seeded') || localStorage.getItem('__seeded')) {
+        if (before && !localStorage.getItem('__seeded')) console.error('HARNESS: this tab was seeded before, but its storage came up empty on this load');
+        return;
+      }
+      window.name = (window.name ? window.name + ' ' : '') + 'gl-seeded';
       localStorage.clear();
       if (s) for (const k of Object.keys(s)) localStorage.setItem(k, typeof s[k] === 'string' ? s[k] : JSON.stringify(s[k]));
       localStorage.setItem('__seeded', '1');
@@ -63,7 +99,7 @@ export async function open(opts = {}) {
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     });
   }
-  await page.goto(fileUrl(opts.file || process.env.GL_FILE));
+  await page.goto(await urlFor(opts.file || process.env.GL_FILE, opts.proto));
   await page.waitForTimeout(opts.wait || 400);
   const shotsDir = path.join(ROOT, 'shots');
   fs.mkdirSync(shotsDir, { recursive: true });
