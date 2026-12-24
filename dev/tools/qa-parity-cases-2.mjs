@@ -1,0 +1,20 @@
+const go = (r, p) => 'go:' + r + (p ? ':' + JSON.stringify(p) : '');
+export default [
+  ['progress records/lifts face', [go('progress')], ['[data-act="pg:seg"][data-v="records"], [data-act="pg:seg"][data-v="lifts"]']],
+  ['progress body face', [go('progress')], ['[data-act="pg:seg"][data-v="body"]']],
+  ['pins edit sheet', [go('progress'), 'js:(function(){var b=document.querySelector(\'[data-act="pg:seg"][data-v="lifts"]\'); if(b) b.click();})()'], ['[data-act="pg:pins"]']],
+  ['library filters row', [go('library')], []],
+  ['train new routine', [go('train')], ['[data-act="tr:new"]']],
+  ['train empty', [go('train')], ['[data-act="tr:past"]']],
+  ['tool plates', [go('tools')], ['[data-act="pf:toolPlates"]']],
+  ['tool 1rm', [go('tools')], ['[data-act="pf:toolRM"]']],
+  ['tool warmup', [go('tools')], ['[data-act="pf:toolWarmup"]']],
+  ['default rest', [go('settings')], ['[data-act="pf:rest"]']],
+  ['bar weight', [go('settings')], ['[data-act="pf:bar"]']],
+  ['add lift goal', [go('goals')], ['[data-act="pf:liftAdd"]']],
+  ['edit lift goal', [go('goals')], ['[data-act="pf:liftEdit"]']],
+  ['edit name', [go('profile')], ['[data-act="pf:editName"]']],
+  ['import paste', [go('data')], ['[data-act="pf:importPaste"]']],
+  ['reset', [go('data')], ['[data-act="pf:reset"]']],
+  ['calendar day sheet', [go('history'), 'js:(function(){var b=document.querySelectorAll(\'[data-act="hi:view"]\'); b[b.length-1].click();})()'], ['[data-act="hi:day"]']],
+];

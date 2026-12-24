@@ -896,6 +896,8 @@
     let w = 0.2;
     for(const ch of txt) w += /[0-9]/.test(ch) ? 1 : (ch === '–' || ch === '−' || ch === '-') ? 0.75 : 0.45;
     inp.style.width = Math.max(1.3, w).toFixed(2) + 'ch';
+    /* a very large number (a heavy lift shown in pounds with decimals) steps its size down instead of running under the buttons */
+    inp.classList.toggle('len6', txt.length === 6); inp.classList.toggle('len7', txt.length >= 7);
   }
   function sizeInputs(){ document.querySelectorAll('#wk-focus .wk-f-in').forEach(sizeInput); }
   /* dim a weight stepper that has nowhere to go (the lightest or heaviest weight that exists) */

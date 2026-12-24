@@ -276,14 +276,23 @@
   /* compact strips (≈56px) so the Start button stays above the fold on small phones;
      tapping the text opens the details, the link does the fix, × snoozes for a week */
   function installConfirmed(){ return Install.standalone() || !!(S.meta.tips && S.meta.tips[TIP.installed]); }
+  /* what was made in the preview besides workouts, in a few words */
+  function pvNew(pv){
+    const f = pv.fresh || {};
+    const kinds = [f.templates ? plural(f.templates, 'routine') : '', f.body ? plural(f.body, 'body entry', 'body entries') : '', f.goals ? plural(f.goals, 'goal') : '',
+      f.customEx ? plural(f.customEx, 'own exercise') : '', f.exPrefs ? plural(f.exPrefs, 'exercise setting') : ''].filter(Boolean);
+    return kinds.length <= 2 ? kinds.join(' and ') + ' made there' : plural(pv.more, 'entry', 'entries') + ' made there';
+  }
   function pickBanner(){
-    /* after the switch from the preview: workouts logged there and missing here come first */
+    /* after the switch from the preview: what was made there and is missing here comes first */
     const pv = Store.previewInfo();          /* null in the preview itself and whenever there is nothing to read */
-    if(pv && (pv.extra > 0 || pv.changed > 0) && !isDismissed(K.preview, true)){
-      /* workouts logged there come first; a workout or routine that is not the same in the two logs is named too */
-      return pv.extra > 0
-        ? {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text: pv.changed ? `Logged there, plus ${plural(pv.changed, 'change')}` : 'Logged there, not here yet', more:'hm:adopt', cta:{label:'Bring over', act:'hm:adopt'}}
-        : {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.changed, 'change')} in the preview`, text:'Not the same there as here', more:'hm:adopt', cta:{label:'Review', act:'hm:adopt'}};
+    if(pv && (pv.extra > 0 || pv.more > 0 || pv.changed > 0) && !isDismissed(K.preview, true)){
+      const plus = pv.changed ? `, plus ${plural(pv.changed, 'change')}` : '';
+      /* workouts logged there come first, then other new things (a routine, a body entry, a goal), then what is
+         not the same in the two logs */
+      if(pv.extra > 0) return {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.extra, 'workout')} from the preview`, text: pv.changed ? `Logged there${plus}` : 'Logged there, not here yet', more:'hm:adopt', cta:{label:'Bring over', act:'hm:adopt'}};
+      if(pv.more > 0) return {key:K.preview, tone:'accent', icon:'download', title:'New in the preview', text: pvNew(pv) + plus, more:'hm:adopt', cta:{label:'Bring over', act:'hm:adopt'}};
+      return {key:K.preview, tone:'accent', icon:'download', title:`${plural(pv.changed, 'change')} in the preview`, text:'Not the same there as here', more:'hm:adopt', cta:{label:'Review', act:'hm:adopt'}};
     }
     if(Install.isFile() && !isDismissed(K.file, true)){
       return {key:K.file, tone:'warn', icon:'warn', title:'Opened as a file', text:'Saved in this file only', more:'hm:fileInfo',
@@ -760,6 +769,37 @@
   /* ------------------------------------------------------------------
      RENDER
      ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------
+     bodyweight: one quiet row, only for an owner who tracks it. The picture (chart, goal, measurements) is
+     Progress › Body; this keeps "log today's weight" one tap from the first screen, as it was before the forest.
+     ------------------------------------------------------------------ */
+  function bodyRow(){
+    const ents = (S.body || []).filter(b => b && isNum(b.w) && b.w > 0 && typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date))
+      .slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    if(!ents.length) return '';
+    const last = ents[ents.length - 1];
+    const bits = [];
+    let ch = null; try{ ch = Calc.bodyChange(30); }catch(e){ ch = null; }
+    if(ch && isNum(ch.delta) && ch.toDate === last.date && typeof ch.fromDate === 'string'){
+      const span = Math.abs(D.diff(ch.toDate, ch.fromDate) - 30) <= 7 ? 'in 30 days' : 'since ' + D.short(ch.fromDate);
+      const shown = Math.abs(U.isLb() ? ch.delta / LB : ch.delta);
+      bits.push(shown < 0.05 ? 'No change ' + span : (ch.delta < 0 ? '▼ ' : '▲ ') + F.n(shown, 1) + ' ' + U.u + ' ' + span);
+    }
+    const goal = (Array.isArray(S.goals) ? S.goals : []).filter(g => g && g.type === 'bw' && !g.doneAt && isNum(g.target) && g.target > 0)
+      .sort((a, b) => (b.created || 0) - (a.created || 0))[0] || null;
+    if(goal) bits.push('Goal ' + U.fmt(goal.target, 1));
+    return `<section class="card hm-bwrow">
+        <button class="hm-bwrow-main" data-act="hm:body" aria-label="${esc('Bodyweight ' + U.fmt(last.w, 1) + ', open Body')}">
+          <span class="hm-bw-ic">${ic('scale')}</span>
+          <span class="hm-bwrow-tx">
+            <span class="hm-bwrow-t"><b class="num">${esc(U.fmt(last.w, 1))}</b><span class="hm-bwrow-w">${esc(D.rel(last.date))}</span></span>
+            <span class="hm-bwrow-s">${bits.length ? bits.map(x => `<span class="nowrap">${esc(x)}</span>`).join(' · ') : 'Bodyweight'}</span>
+          </span>
+        </button>
+        <button class="btn sm tinted hm-log" data-act="hm:bw" aria-label="Log today's weight">${ic('plus')}Log</button>
+      </section>`;
+  }
+
   function render(){
     const anim = !animated;
     animated = true;
@@ -794,6 +834,7 @@
     add(statsBlock(), true);
     add(prBlock(), true);
     add(lastBlock(), true);
+    add(bodyRow());
 
     const body = blocks.map(([html, sec], i) =>
       `<div class="hm-b${sec ? ' hm-sec' : ''}${anim ? ' rise' : ''}"${anim ? ` style="--i:${Math.min(i + 1, 9)}"` : ''}>${html}</div>`).join('');
@@ -939,28 +980,32 @@
     'hm:oldInfo': () => UI.sheet({title:'Older browser', body: `<p class="hm-lv-p">This phone’s browser is older than the new look expects, so some colours and soft backgrounds may be missing. Your log and everything you record are not affected.</p>
       <p class="hm-lv-p">${IS_IOS ? 'Updating the iPhone to iOS 16.2 or later fixes it (Settings → General → Software Update).' : 'Updating your browser fixes it.'}</p>`}),
     'hm:adopt': async () => {
-      /* a workout or routine that is in both logs but not the same: the owner decides which one stays (it cannot be
-         known which was edited last). Closing the sheet without choosing changes nothing. */
+      /* something that is in both logs but not the same: the owner decides which one stays (it cannot be known which
+         was edited last). Closing the sheet without choosing changes nothing. */
       let pv = null, take = false;
       try{ pv = Store.previewInfo(); }catch(e){ logError(e, 'home.previewInfo'); }
       if(pv && pv.changed){
-        const nS = pv.changedSessions.length, nT = pv.changedTemplates.length;
-        const what = [nS ? plural(nS, 'workout') : '', nT ? plural(nT, 'routine') : ''].filter(Boolean).join(' and ');
-        const names = pv.changedTemplates.map(id => { const t = S.templates.find(x => x.id === id); return t ? t.name : ''; })
-          .concat(pv.changedSessions.map(id => { const s = S.sessions.find(x => x.id === id); return s ? D.short(s.date) + (s.name ? ' ' + s.name : '') : ''; })).filter(Boolean);
+        const d = pv.diff, nS = d.sessions.length, nT = d.templates.length, nB = d.body.length, nG = d.goals.length, total = nS + nT + nB + nG;
+        const and = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : (a[0] || '');
+        const what = and([nS ? plural(nS, 'workout') : '', nT ? plural(nT, 'routine') : '', nB ? plural(nB, 'body entry', 'body entries') : '', nG ? plural(nG, 'goal') : ''].filter(Boolean));
+        const names = d.templates.map(id => { const t = S.templates.find(x => x.id === id); return t ? t.name : ''; })
+          .concat(d.sessions.map(id => { const x = S.sessions.find(y => y.id === id); return x ? D.short(x.date) + (x.name ? ' ' + x.name : '') : ''; }))
+          .concat(d.body.map(date => 'Body ' + D.short(date)))
+          .concat(d.goals.length ? [plural(d.goals.length, 'goal')] : []).filter(Boolean);
         const list = names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
-        const pick = await UI.choose({title: `${what} ${nS + nT === 1 ? 'is' : 'are'} not the same in the preview`, options:[
+        const pick = await UI.choose({title: `${what} ${total === 1 ? 'is' : 'are'} not the same in the preview`, options:[
           {value:'take', icon:'download', label:'Use the preview’s version', sub: list || 'What you changed there replaces what is here'},
-          {value:'keep', icon:'shield', label:'Keep what is here', sub: pv.extra ? 'New workouts are still added' : 'Nothing is changed'}],
-          footnote:'Edited in one of the two since the preview was copied. A safety copy of this log is saved first, so either choice can be undone under Backup and data.'});
+          {value:'keep', icon:'shield', label:'Keep what is here', sub: (pv.extra || pv.more) ? 'What is new in the preview is still added' : 'Nothing is changed'}],
+          footnote:'Edited in one of the two since the preview was copied. Before anything here is replaced, a safety copy of this log is saved, so it can be undone under Backup and data.'});
         if(!pick) return;
         take = pick === 'take';
       }
       let res = null;
-      try{ res = Store.adoptPreview({takeChanged: take}); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err'}); return; }
+      try{ res = Store.adoptPreview({takeChanged: take}); }catch(e){ logError(e, 'home.adopt'); UI.toast(e && e.message ? e.message : 'Could not bring them over', {type:'err', ms: 6000}); return; }
       if(!res){ UI.toast('Nothing to bring over'); return; }
-      const parts = [];
+      const parts = [], others = (res.routines || 0) + (res.body || 0) + (res.goals || 0) + (res.own || 0) + (res.prefs || 0);
       if(res.added) parts.push(`${plural(res.added, 'workout')} added from the preview`);
+      if(others) parts.push(res.added ? `${plural(others, 'other entry', 'other entries')} too` : `${plural(others, 'entry', 'entries')} added from the preview`);
       if(res.taken) parts.push(`${plural(res.taken, 'change')} taken over`);
       if(res.left) parts.push(`${plural(res.left, 'change')} left as ${res.left === 1 ? 'it is' : 'they are'} here`);
       UI.toast(parts.length ? parts.join(' · ') : 'Everything from the preview is already here', {type:'ok', ms: 3600});

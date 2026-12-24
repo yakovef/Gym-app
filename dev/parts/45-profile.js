@@ -458,6 +458,8 @@
     const snap = snaps[0] || null;
     const hasWeek = S.plan && S.plan.mode !== 'rotation' && Object.keys(S.plan.week || {}).some(k => Tpl.get(S.plan.week[k]));
     const full = bytes > 3.5 * 1048576;
+    /* the live app after the switch: the preview's own copy of the log is still on this phone */
+    const pvBytes = CHANNEL === 'live' ? safe(() => Store.previewBytes(), 0) : 0;
     let h = previewHtml();
     h += `<div class="card pf-bk${due ? ' due' : ''}">
       <div class="pf-bk-top">
@@ -487,6 +489,7 @@
         <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
       </span></div>
       ${full && snaps.length ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(safe(() => Store.snapshotBytes(), 0)), chev:true, act:'pf:dropSnaps'}) : ''}
+      ${pvBytes && (S.meta.previewAdopted || full) ? row({icon:'trash', title:'Delete the preview’s data', sub:'Frees ' + bytesLabel(pvBytes) + ' · its own copy of your log', chev:true, act:'pf:dropPreview'}) : ''}
       ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
     </div>`;
     if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
@@ -1162,6 +1165,16 @@
   /* skip = leave setup now: keep what was answered, add no program */
   function obFinish(skip){
     const rr = isRerun(obParams);
+    /* A first screen that should not have been there (the phone handed over nothing at launch): look once more
+       before anything is added. When the log turns up it is taken as it is, and setup adds nothing to it. */
+    if(!rr && Store._unread){
+      try{ Store.flush(); }catch(e){ logError(e, 'profile.obFinish.look'); }
+      if(S.profile.onboarded || S.sessions.length){
+        obRerun = null; obLast = -1;
+        try{ if(Router.cur() && Router.cur().name === 'onboarding') Router.tab('home'); }catch(e){}
+        return;
+      }
+    }
     const p = S.profile;
     const nm = String(ob.name || '').trim().slice(0, 40);
     if(nm) p.name = nm;
@@ -1547,11 +1560,11 @@
       if(all.length > 1){
         const key = await UI.choose({title:'Restore a safety copy', options: all.map(x => ({value: x.key, icon:'refresh',
           label: (t => t.charAt(0).toUpperCase() + t.slice(1))((x.older ? 'earlier: ' : '') + (x.reason || 'safety copy')),
-          sub: D.short(D.fromTs(x.at || Date.now())) + ' · ' + D.time(x.at || Date.now()) + ' · ' + plural(x.sessions || 0, 'workout')}))});
+          sub: D.short(D.fromTs(x.at || Date.now())) + ' · ' + D.time(x.at || Date.now()) + ' · ' + plural(x.sessions || 0, 'workout') + (x.absorbed ? ', ' + x.absorbed + ' kept from an earlier copy' : '')}))});
         if(!key) return;
         snap = all.find(x => x.key === key) || all[0];
       }
-      const ok = await UI.confirm({title:'Restore this safety copy?', msg:'Brings back your data as it was ' + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
+      const ok = await UI.confirm({title:'Restore this safety copy?', msg:(snap.absorbed ? 'Brings back the safety copy saved ' : 'Brings back your data as it was ') + D.short(D.fromTs(snap.at || Date.now())) + ' at ' + D.time(snap.at || Date.now()) + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + (snap.absorbed ? ', ' + snap.absorbed + ' of them kept from an earlier copy' : '') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
       if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'A safety copy of how things are now could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
@@ -1571,6 +1584,20 @@
       Store.dropSnapshots();
       Router.refresh();
       UI.toast('Safety copies deleted', {type:'ok'});
+    },
+    /* the live app after the switch: the preview's own copy of the log (and its safety copies) can go */
+    'pf:dropPreview': async () => {
+      const info = safe(() => Store.previewInfo(), null);
+      const open = info ? (info.extra || 0) + (info.more || 0) + (info.changed || 0) : 0;
+      let draft = false; try{ draft = !!localStorage.getItem(PREVIEW_KEY + '.active'); }catch(e){}
+      const what = info ? [info.extra ? plural(info.extra, 'workout') : '', info.more ? plural(info.more, 'other new entry', 'other new entries') : '', info.changed ? plural(info.changed, 'change') : ''].filter(Boolean).join(', ') : '';
+      const ok = await UI.confirm({title:'Delete the preview’s data?',
+        msg: (!info ? 'It cannot be read any more. ' : open ? 'It still holds ' + what + ' that ' + (open === 1 ? 'is' : 'are') + ' not in this log. Bring ' + (open === 1 ? 'it' : 'them') + ' over first on the Forest screen, or ' + (open === 1 ? 'it is' : 'they are') + ' deleted with it. ' : 'Nothing in it is waiting to be brought over. ')
+          + (draft ? 'A workout in progress there is deleted too. ' : '') + 'Your log here is not touched.', ok:'Delete', danger:true});
+      if(!ok) return;
+      Store.dropPreview();
+      Router.refresh();
+      UI.toast('Preview data deleted', {type:'ok'});
     },
     'pf:reset': async () => {
       const ok = await UI.confirm({title:'Delete everything?', msg:'All workouts, routines, body log and settings on this phone will be deleted. Export a backup first if you might want them back.', ok:'Continue', danger:true});

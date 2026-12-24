@@ -322,6 +322,14 @@ button.hm-ck:active{background:var(--surface-2);}
 .hm-log{position:relative;}
 .hm-log::after{content:"";position:absolute;inset:-2px;}
 .hm-bw-empty{display:flex;align-items:center;gap:12px;padding:14px;}
+/* the quiet bodyweight row at the end of the Forest sheet */
+.hm-bwrow{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 10px;}
+.hm-bwrow-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:4px;margin:0;border:0;background:none;color:inherit;font:inherit;text-align:left;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.hm-bwrow-main:active{background:var(--surface-2);}
+.hm-bwrow-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;}
+.hm-bwrow-t{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;font-size:16px;font-weight:800;letter-spacing:-.01em;}
+.hm-bwrow-w{font-size:12.5px;font-weight:600;color:var(--text-3);letter-spacing:0;}
+.hm-bwrow-s{font-size:13px;color:var(--text-2);line-height:1.3;}
 .hm-bw-ic{width:40px;height:40px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent-ink);}
 .hm-bw-ic svg{width:20px;height:20px;}
 .hm-bw-et{font-weight:750;font-size:15px;}
@@ -426,7 +434,7 @@ button.hm-ck:active{background:var(--surface-2);}
 .hm-lv-step b{font-size:11px;font-weight:600;color:var(--text-3);}
 .hm-ans{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .hm-an{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-width:0;}
-.hm-an:not(.on){opacity:.66;}
+.hm-an:not(.on) .hm-an-ic{opacity:.6;} .hm-an:not(.on) b{color:var(--text-2);}
 .hm-an-ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--text-3);flex:none;}
 .hm-an.on .hm-an-ic{background:var(--sun-soft);color:var(--sun-ink);}
 .hm-an b{display:block;font-size:14px;} .hm-an small{display:block;font-size:12px;color:var(--text-2);line-height:1.3;}

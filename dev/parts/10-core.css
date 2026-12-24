@@ -27,6 +27,7 @@
 *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:var(--bg);}
 html,body{margin:0;padding:0;}
+body{text-align:left;}   /* stated, so a right-to-left name (dir="auto", see Bidi in the core) stays on the left like everything else */
 body{
   background:var(--bg);color:var(--text);
   font-family:var(--font);font-size:15px;line-height:1.4;
@@ -76,9 +77,11 @@ html{overflow-x:clip;}
 }
 body.no-tabbar #view{padding-bottom:calc(var(--safe-bottom) + 28px);}
 body.has-resume #view{padding-bottom:calc(var(--tabbar-h) + var(--safe-bottom) + 92px);}
-.screen-enter{animation:screenIn var(--dur-3) var(--ease) both;}
-.screen-back{animation:screenBack var(--dur-3) var(--ease) both;}
-.screen-fade{animation:fadeIn var(--dur-2) ease both;}
+/* "backwards", not "both": the end of each animation is the screen's normal state, and an animation that stays
+   applied after it ended keeps Chrome from blurring what scrolls under the glass header */
+.screen-enter{animation:screenIn var(--dur-3) var(--ease) backwards;}
+.screen-back{animation:screenBack var(--dur-3) var(--ease) backwards;}
+.screen-fade{animation:fadeIn var(--dur-2) ease backwards;}
 @keyframes screenIn{from{opacity:0;transform:translateX(18px);}to{opacity:1;transform:none;}}
 @keyframes screenBack{from{opacity:0;transform:translateX(-18px);}to{opacity:1;transform:none;}}
 @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}

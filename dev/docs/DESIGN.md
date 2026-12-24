@@ -191,3 +191,30 @@ The owner logs sets between efforts, one-handed, a little out of breath. Cut tap
 - Fresh install: every screen has a friendly empty state.
 - Preview safety: `node tools/test-preview.mjs` still passes (no key outside `gymlog.next*`).
 - `node tools/test-all.mjs --file dist/<your full build>.html` shows no new problems.
+
+## 8. Decided after the audits
+
+Three independent audits ran on the finished preview (data safety, "nothing lost in the move", phone). What they found
+is fixed in the code; these are the points that were **decisions**, not bugs, and why.
+
+- **The look starts on Follow the sun, whatever the old app had stored.** The owner chose "follow the sun: automatic,
+  lockable in Settings" for the redesign. A Dark or Light choice made in the old app is therefore not carried over as a
+  fixed look; Fixed (Day, Golden, Twilight, Night) is on Me › Light and season. Guard: `tools/qa-parity-theme.mjs`.
+- **The workout list is the Log face of Progress, not a tab.** The owner asked for fewer screens. The first visit costs
+  one tap more than the old History tab; after that the Progress tab comes back to the Log when that was the face left
+  open (`hubLast` in the core), so it is two taps again. The newest workout is one tap from the Forest ("Last workout").
+  Guards: `tools/qa-parity-taps.mjs`, `tools/qa-parity-logface.mjs`.
+- **Bodyweight is one quiet row at the end of the Forest sheet**, shown only to an owner who has logged a weight: the
+  number, when, the 30-day change, the goal, and Log (one tap, as before). The chart and the goal bar live on
+  Progress › Body. Guard: `tools/qa-parity-bodyweight.mjs`.
+- **Names can be Hebrew.** Every element that can cut its text short gets `dir="auto"` at run time (`Bidi` in the core
+  reads the places from the style sheet), so a right-to-left name loses its end, not its beginning. CSS alone
+  (`unicode-bidi:plaintext`) is not enough: WebKit then draws the "…" over the first letters. Guard:
+  `tools/qa-phone-09-bidi.mjs` (Chromium); in WebKit it was checked by eye (Range boxes do not show clipping there).
+- **No text-size setting (known limit).** Every size is in px and the smallest labels are 11 px (tab labels, card
+  eyebrows; 10 px inside charts). The phone's own text-size setting does not reach the app. Converting to rem is a
+  rewrite of every style part; `zoom` breaks the screens that are sized with `100dvh`. Not done; `tools/qa-phone-07-motion.mjs`
+  still prints this as FAIL in its second half, on purpose.
+- **Very short screens** (an iPhone SE in Safari shows about 553 px): the workout keeps weight, reps, effort and Done on
+  screen; the exercise name, last time and the hint share what is left (48 to 80 px, they scroll inside that strip).
+  `tools/qa-phone-10-short.mjs` lists those leftovers as FAIL lines; the overlaps it was written for are gone.

@@ -37,6 +37,10 @@ const serve = () => new Promise((resolve) => {
 export const fileUrl = (f) => 'file://' + path.join(ROOT, f || 'dist/index.html');
 /* the address a test page should open: http://127.0.0.1:<port>/<path from the repository root> */
 export async function urlFor(f, proto) {
+  // QA_PREVIEW / QA_LIVE point every script that names the two standard builds at another build (a work in progress),
+  // without editing the scripts: QA_PREVIEW=dist/wip.html node tools/<any>.mjs
+  if (process.env.QA_PREVIEW && f === 'dist/next.html') f = process.env.QA_PREVIEW;
+  if (process.env.QA_LIVE && f === 'dist/index.html') f = process.env.QA_LIVE;
   if (proto === 'file' || process.env.GL_FILE_URL) return fileUrl(f);
   const p = await serve();
   const rel = path.relative(REPO, path.join(ROOT, f || 'dist/index.html')).split(path.sep).map(encodeURIComponent).join('/');

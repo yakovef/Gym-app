@@ -1681,7 +1681,7 @@
         ${i > 0 ? `<button class="icon-btn sm" data-act="pg:pinUp"${attrs({id})} aria-label="Move up">${ic('arrow-up')}</button>` : '<span class="pg-pin-sp"></span>'}
         <button class="icon-btn sm" data-act="pg:pinRm"${attrs({id})} aria-label="Unpin">${ic('x')}</button>
       </div>`).join('');
-    return `<p class="pg-f-p">${custom ? 'These lifts show on your Progress overview.' : 'Showing your most-used lifts. Pin the ones you care about most.'}</p>
+    return `<p class="pg-f-p">${custom ? 'These lifts show at the top of Lifts.' : 'Showing your most-used lifts. Pin the ones you care about most.'}</p>
       ${p.length ? `<div class="card flush pg-pin-list">${rows}</div>` : `<div class="chart-empty">No lifts pinned</div>`}
       <button class="btn tinted block mt-4" data-act="pg:pinAdd"${p.length >= MAX_PINS ? ' disabled' : ''}>${ic('plus')}Add lifts</button>
       ${custom ? `<button class="btn ghost block mt-2" data-act="pg:pinReset">${ic('refresh')}Use my most-used lifts</button>` : ''}`;

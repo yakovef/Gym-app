@@ -235,6 +235,7 @@ button.hi-exhd:active{background:var(--surface-2);}
 .hi-setpr{flex:none;display:flex;color:var(--sun-ink);margin-right:2px;}
 .hi-setpr svg{width:15px;height:15px;}
 .hi-set.pr{background:var(--sun-soft);}
+.hi-set.pr .hi-sn:not(.k-w):not(.k-d):not(.k-f),.hi-set.pr .hi-rpe{color:var(--text-2);}   /* the tint is darker than the card: the faint grey would not read on it */
 .hi-set.none{justify-content:center;}
 .hi-exprs{display:flex;align-items:flex-start;gap:7px;margin:2px 16px 10px;font-size:13px;color:var(--sun-ink);font-weight:600;line-height:1.5;}
 .hi-exprs > span{display:flex;flex-wrap:wrap;column-gap:6px;}

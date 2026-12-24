@@ -87,7 +87,7 @@
   --border:rgba(19,40,29,0.1); --border-2:rgba(19,40,29,0.17);
   --text:#13281d; --text-2:#435040; --text-3:#676a56;
   --accent:#215d3b; --accent-2:#427e4c; --accent-ink:#175835; --on-accent:#fefaf0;
-  --sun:#f4993c; --sun-ink:#99500f; --on-sun:#331b06; --sun-soft:rgba(244,153,60,0.22);
+  --sun:#f4993c; --sun-ink:#8f4a0c; --on-sun:#331b06; --sun-soft:rgba(244,153,60,0.22);
   --sky-1:#f4c98e; --sky-2:#ffcab7; --leaf:#448335; --bark:#634632;
   --overlay:rgba(13,31,22,0.4);
   --shadow-1:0 1px 2px rgba(19,40,29,0.06);
@@ -172,6 +172,7 @@
 *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:var(--bg);}
 html,body{margin:0;padding:0;}
+body{text-align:left;}   /* stated, so a right-to-left name (dir="auto", see Bidi in the core) stays on the left like everything else */
 body{
   background:var(--bg);color:var(--text);
   font-family:var(--font);font-size:15px;line-height:1.4;
@@ -221,9 +222,11 @@ html{overflow-x:clip;}
 }
 body.no-tabbar #view{padding-bottom:calc(var(--safe-bottom) + 28px);}
 body.has-resume #view{padding-bottom:calc(var(--tabbar-h) + var(--safe-bottom) + 92px);}
-.screen-enter{animation:screenIn var(--dur-3) var(--ease) both;}
-.screen-back{animation:screenBack var(--dur-3) var(--ease) both;}
-.screen-fade{animation:fadeIn var(--dur-2) ease both;}
+/* "backwards", not "both": the end of each animation is the screen's normal state, and an animation that stays
+   applied after it ended keeps Chrome from blurring what scrolls under the glass header */
+.screen-enter{animation:screenIn var(--dur-3) var(--ease) backwards;}
+.screen-back{animation:screenBack var(--dur-3) var(--ease) backwards;}
+.screen-fade{animation:fadeIn var(--dur-2) ease backwards;}
 @keyframes screenIn{from{opacity:0;transform:translateX(18px);}to{opacity:1;transform:none;}}
 @keyframes screenBack{from{opacity:0;transform:translateX(-18px);}to{opacity:1;transform:none;}}
 @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
@@ -1126,6 +1129,14 @@ button.hm-ck:active{background:var(--surface-2);}
 .hm-log{position:relative;}
 .hm-log::after{content:"";position:absolute;inset:-2px;}
 .hm-bw-empty{display:flex;align-items:center;gap:12px;padding:14px;}
+/* the quiet bodyweight row at the end of the Forest sheet */
+.hm-bwrow{display:flex;align-items:center;gap:10px;padding:10px 12px 10px 10px;}
+.hm-bwrow-main{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:4px;margin:0;border:0;background:none;color:inherit;font:inherit;text-align:left;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.hm-bwrow-main:active{background:var(--surface-2);}
+.hm-bwrow-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;}
+.hm-bwrow-t{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;font-size:16px;font-weight:800;letter-spacing:-.01em;}
+.hm-bwrow-w{font-size:12.5px;font-weight:600;color:var(--text-3);letter-spacing:0;}
+.hm-bwrow-s{font-size:13px;color:var(--text-2);line-height:1.3;}
 .hm-bw-ic{width:40px;height:40px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent-ink);}
 .hm-bw-ic svg{width:20px;height:20px;}
 .hm-bw-et{font-weight:750;font-size:15px;}
@@ -1230,7 +1241,7 @@ button.hm-ck:active{background:var(--surface-2);}
 .hm-lv-step b{font-size:11px;font-weight:600;color:var(--text-3);}
 .hm-ans{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .hm-an{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--border);min-width:0;}
-.hm-an:not(.on){opacity:.66;}
+.hm-an:not(.on) .hm-an-ic{opacity:.6;} .hm-an:not(.on) b{color:var(--text-2);}
 .hm-an-ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--text-3);flex:none;}
 .hm-an.on .hm-an-ic{background:var(--sun-soft);color:var(--sun-ink);}
 .hm-an b{display:block;font-size:14px;} .hm-an small{display:block;font-size:12px;color:var(--text-2);line-height:1.3;}
@@ -1326,7 +1337,7 @@ button.hm-ck:active{background:var(--surface-2);}
 .wk-last .delta-down{color:var(--text-2);}   /* a dip is information, not an alarm */
 /* compact pill, but a 44px-tall hit area (::after) */
 .wk-restchip{position:relative;display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 12px;border-radius:var(--r-pill);background:var(--surface-2);border:1px solid var(--border);font-size:13px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums;flex:none;margin:-6px 0;}
-.wk-restchip::after{content:"";position:absolute;left:-4px;right:-4px;top:-6px;bottom:-6px;}
+.wk-restchip::after{content:"";position:absolute;inset:-7px -4px;}   /* measured from inside the 1 px border: 30 + 14 = 44 */
 .wk-restchip svg{width:14px;height:14px;}
 .wk-restchip:active{background:var(--surface-3);}
 .wk-sug{display:flex;align-items:center;gap:10px;padding:9px 12px 9px 10px;border-radius:var(--r-md);background:var(--surface-2);}
@@ -1352,6 +1363,7 @@ button.hm-ck:active{background:var(--surface-2);}
 /* a logged set tints the whole row; a record is sun-gold */
 .wk-row.done{background:var(--accent-soft);}
 .wk-row.pr{background:var(--sun-soft);}
+.wk-row.pr .wk-prev,.wk-row.pr .wk-delta.same{color:var(--text-2);}   /* readable on the record tint */
 .wk-row.wk-next{box-shadow:inset 0 0 0 2px var(--info);}
 .wk-row.wk-new{animation:rise .25s var(--ease) both;}
 .wk-nosets{padding:12px 0 4px;text-align:center;color:var(--text-3);font-size:13px;}
@@ -1376,12 +1388,12 @@ button.hm-ck:active{background:var(--surface-2);}
 .wk-delta.up{color:var(--success);}
 .wk-delta.down{color:var(--text-2);}
 .wk-delta.same{color:var(--text-3);}
-.wk-prev .pr-badge{font-size:10px;padding:2px 6px;}
+.wk-prev .pr-badge{font-size:11px;padding:2px 5px;letter-spacing:.02em;}
 
 .wk-cell{min-width:0;position:relative;}
 .wk-in{display:block;width:100%;height:44px;border-radius:var(--r-sm);border:1.5px solid transparent;background:var(--surface-2);color:var(--text);text-align:center;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;padding:0 4px;-webkit-appearance:none;appearance:none;caret-color:var(--accent);transition:background-color .15s ease,border-color .15s ease,box-shadow .15s ease;}
 :root[data-theme="light"] .wk-in{background:var(--surface-3);}
-.wk-in::placeholder{color:var(--text-3);opacity:1;font-weight:600;}
+.wk-in::placeholder{color:var(--text-3);color:color-mix(in srgb, var(--text-3), var(--text-2));opacity:1;font-weight:600;}   /* a ghost value, but one that reads (5:1) */
 .wk-in:focus{border-color:var(--accent);background:var(--input);box-shadow:0 0 0 3px var(--accent-soft);outline:none;}
 .wk-row.done .wk-in{background:transparent;}
 /* optional added weight on bodyweight moves: an outlined box, so reps reads as the main field */
@@ -1524,16 +1536,16 @@ button.wk-f-row:active{background:var(--surface-2);}
 .wk-f-setl.plain{font-weight:600;color:var(--text-3);}
 button.wk-f-setl:active{background:var(--surface-2);}
 .wk-f-dots{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:flex-end;}
-.wk-f-dot{flex:0 1 24px;min-width:12px;height:44px;display:flex;align-items:center;justify-content:center;}
+.wk-f-dot{flex:0 1 44px;min-width:14px;height:44px;display:flex;align-items:center;justify-content:center;}
 .wk-f-dot i{display:block;width:10px;height:10px;border-radius:99px;background:var(--surface-3);box-shadow:inset 0 0 0 1.5px var(--border-2);transition:width .2s var(--ease),background-color .2s ease;}
 .wk-f-dot.k-w i{width:7px;height:7px;}
 .wk-f-dot.done i{background:var(--accent);box-shadow:none;}
 .wk-f-dot.pr i{background:var(--sun);}
-.wk-f-dot.on{flex:0 0 34px;}
+.wk-f-dot.on{flex:0 1 44px;min-width:34px;}
 .wk-f-dot.on i{width:24px;height:10px;background:transparent;box-shadow:inset 0 0 0 2px var(--accent);}
 .wk-f-dot.on.done i{background:var(--accent);box-shadow:0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent);}
 .wk-f-dot.on.pr i{background:var(--sun);box-shadow:0 0 0 2px var(--bg), 0 0 0 3.5px var(--sun);}
-.wk-f-add{width:44px;height:44px;margin-right:-8px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-2);flex:none;}
+.wk-f-add{width:44px;height:44px;margin:0 -8px 0 6px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-2);flex:none;}
 .wk-f-add svg{width:20px;height:20px;}
 .wk-f-add:active{background:var(--surface-2);}
 
@@ -1552,6 +1564,7 @@ button.wk-f-setl:active{background:var(--surface-2);}
 .wk-in.wk-f-in::placeholder{color:var(--text);opacity:1;font-weight:800;}
 .wk-in.wk-f-in.opt::placeholder,.wk-in.wk-f-in.nil::placeholder{color:var(--text-3);}
 .wk-in.wk-f-in:focus{background:var(--input);box-shadow:0 0 0 2px var(--accent);}
+.wk-in.wk-f-in.len6{font-size:36px;} .wk-in.wk-f-in.len7{font-size:30px;}
 .wk-st-u{font-size:16px;font-weight:700;color:var(--text-2);}
 .wk-st-cap{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 10px;font-size:12.5px;font-weight:600;color:var(--text-3);text-align:center;line-height:1.3;}
 .wk-st-pl{position:relative;display:inline-flex;align-items:center;gap:4px;color:var(--accent-ink);font-weight:700;font-size:12.5px;}
@@ -1584,7 +1597,7 @@ body.wk-kb-on .wk-f-dock,body.kbd-open .wk-f-dock{position:static;}
 .wk-f-logged{display:flex;flex:none;color:var(--accent-ink);}
 .wk-f-logged svg{width:16px;height:16px;stroke-width:2.8;}
 .wk-f-undo{position:relative;flex:none;height:36px;padding:0 10px;margin-right:-8px;border-radius:var(--r-pill);color:var(--accent-ink);font-weight:700;font-size:13.5px;}
-.wk-f-undo::after{content:"";position:absolute;inset:-4px 0;}
+.wk-f-undo::after{content:"";position:absolute;inset:-10px 0 0;}
 .wk-f-undo:active{background:var(--accent-soft);}
 /* the countdown, exactly where the Done button was (the fill drains as the rest runs out) */
 .wk-f-rest{position:relative;overflow:hidden;display:flex;align-items:center;gap:6px;height:64px;padding:0 8px 0 22px;border-radius:var(--r-pill);background:var(--surface);border:1px solid var(--border-2);}
@@ -1605,6 +1618,21 @@ body.wk-kb-on .wk-f-dock,body.kbd-open .wk-f-dock{position:static;}
   .wk-f-title{font-size:20px;} .wk-f-info{margin-top:8px;gap:8px;} .wk-f-row{padding:9px 14px 8px;min-height:40px;}
   .wk-st{padding:6px 9px;} .wk-st-b{width:54px;height:54px;} .wk-in.wk-f-in{font-size:38px;height:44px;line-height:44px;} .wk-st-val{min-height:44px;}
   .wk-f-done,.wk-f-act .btn.lg{min-height:58px;} .wk-f-rest{height:58px;} .wk-f-status{height:32px;}
+}
+/* a small phone in the browser (an iPhone SE shows about 553 px) with three rows of numbers (effort turned on,
+   or added weight): each row becomes one compact line so all three stay above Done. The selector means
+   "every row, when there are three or more". */
+@media (max-height:600px){
+  .wk-fit .wk-f-top{min-height:48px;}
+  .wk-fit .wk-f-top.more{-webkit-mask-image:linear-gradient(to bottom, black calc(100% - 9px), transparent);mask-image:linear-gradient(to bottom, black calc(100% - 9px), transparent);}   /* a short strip: the long fade would wash out the exercise name */
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3), .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st{padding:4px 9px;border-radius:var(--r-lg);}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) .wk-st-b, .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st .wk-st-b{width:44px;height:44px;margin:0;}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) .wk-st-b svg, .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st .wk-st-b svg{width:20px;height:20px;}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) .wk-st-mid, .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st .wk-st-mid{flex-direction:row;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:0 8px;}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) .wk-st-val, .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st .wk-st-val{width:auto;min-height:36px;margin:0;}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) .wk-in.wk-f-in, .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st .wk-in.wk-f-in{font-size:28px;height:36px;line-height:36px;}
+  .wk-f-entry > .wk-st:first-child:nth-last-child(n+3) ~ .wk-st:last-child{margin-bottom:2px;}
+  .wk-f-entry:has(> .wk-st:nth-child(3)){gap:6px;}
 }
 /* toasts sit above the action area instead of on top of it */
 body.wk-focus-on:not(.wk-kb-on):not(.kbd-open) .toast-wrap{bottom:auto;top:calc(var(--safe-top) + var(--header-h) + 8px);}
@@ -2267,6 +2295,7 @@ button.hi-exhd:active{background:var(--surface-2);}
 .hi-setpr{flex:none;display:flex;color:var(--sun-ink);margin-right:2px;}
 .hi-setpr svg{width:15px;height:15px;}
 .hi-set.pr{background:var(--sun-soft);}
+.hi-set.pr .hi-sn:not(.k-w):not(.k-d):not(.k-f),.hi-set.pr .hi-rpe{color:var(--text-2);}   /* the tint is darker than the card: the faint grey would not read on it */
 .hi-set.none{justify-content:center;}
 .hi-exprs{display:flex;align-items:flex-start;gap:7px;margin:2px 16px 10px;font-size:13px;color:var(--sun-ink);font-weight:600;line-height:1.5;}
 .hi-exprs > span{display:flex;flex-wrap:wrap;column-gap:6px;}
@@ -5288,6 +5317,9 @@ const HUBS = { progress: [
   {k:'body', l:'Body', tab:'progress', seg:'body'},
   {k:'history', l:'Log', tab:'history'},
 ] };
+/* A face that is its own tab root (Progress › Log) is remembered here, so the tab button brings the owner back
+   to it, the way the screen itself remembers Lifts and Body. In memory only, like those. */
+const hubLast = {};
 const Router = {
   defs: {},
   entries: [],      /* [{k:'r', name, params, scroll} | {k:'o', ov}] — source of truth */
@@ -5384,6 +5416,7 @@ const Router = {
   /* switch tab: resets the stack to the tab root */
   tab(t, params){
     const root = TAB_ROOTS[t] || 'home';
+    for(const a in HUBS){ if(HUBS[a].some(f => f.tab === t)) hubLast[a] = t !== a ? t : null; }
     this.entries.slice(1).forEach(x => { if(x.k === 'o'){ try{ x.ov._teardown(); }catch(e){} } });
     const curDepth = this.entries.length - 1;
     const cur = this.cur();
@@ -5476,7 +5509,7 @@ document.addEventListener('keydown', (ev) => {
 });
 Act.on({
   'nav:back': () => Router.back(),
-  'nav:tab': (el) => Router.tab(el.dataset.tab),
+  'nav:tab': (el) => { const t = el.dataset.tab; Router.tab((el.closest('#tabbar') && hubLast[t]) || t); },
   'nav:hub': (el) => { const f = (HUBS[el.dataset.area] || []).find(x => x.k === el.dataset.k); if(f){ haptic(6); Router.tab(f.tab, f.seg ? {seg: f.seg} : null); } },
   'nav:go': (el) => { let p = {}; if(el.dataset.p){ try{ p = JSON.parse(el.dataset.p); }catch(e){} } if(el.dataset.id) p.id = el.dataset.id; Router.go(el.dataset.to, p); },
   'ui:close': (el) => { const ov = UI._ovFor(el); if(ov) ov.close(); },
@@ -6479,6 +6512,40 @@ Act.on({
   },
 });
 App._afterBoot.push(() => { if(Store.loadFailed) App.recover(); });
+
+/* ============ text direction ============
+   The app is left-to-right, but the owner's own words (routine and exercise names, notes) may be Hebrew or Arabic.
+   Every element that can cut its text short gets dir="auto", so a name that starts right-to-left is cut at its END,
+   like an English one. Without it the beginning is what disappears. (unicode-bidi:plaintext in CSS is not enough:
+   Safari then draws the "…" on top of the first letters; measured in WebKitGTK.) Fields for words get it too, so
+   punctuation lands on the correct side while typing. The places are read from the style sheet itself: every rule
+   with text-overflow:ellipsis or a line clamp. body{text-align:left} keeps such a name on the left, like the rest. */
+const Bidi = {
+  sel: '',
+  init(){
+    const out = [];
+    const walk = (list) => { for(const r of list){
+      if(r.selectorText){ const st = r.style; if(st && (st.textOverflow === 'ellipsis' || st.getPropertyValue('-webkit-line-clamp'))) out.push(r.selectorText); }
+      else if(r.cssRules) walk(r.cssRules);
+    } };
+    try{ for(const sh of document.styleSheets){ let rules = null; try{ rules = sh.cssRules; }catch(e){} if(rules) walk(rules); } }catch(e){}
+    out.push('input[type="text"]', 'input:not([type])', 'textarea');
+    const ok = [...new Set(out)].filter(x => { try{ document.querySelector(x); return true; }catch(e){ return false; } });
+    this.sel = ok.join(',');
+    if(!this.sel || typeof MutationObserver === 'undefined') return;
+    this.mark(document.body);
+    new MutationObserver(recs => { for(const r of recs) for(const n of r.addedNodes) if(n.nodeType === 1) this.mark(n); })
+      .observe(document.body, {childList: true, subtree: true});
+  },
+  mark(root){
+    try{
+      if(root.matches(this.sel) && !root.hasAttribute('dir')) root.setAttribute('dir', 'auto');
+      const all = root.querySelectorAll(this.sel);
+      for(let i = 0; i < all.length; i++) if(!all[i].hasAttribute('dir')) all[i].setAttribute('dir', 'auto');
+    }catch(e){}
+  },
+};
+try{ Bidi.init(); }catch(e){ logError(e, 'bidi'); }
 window.addEventListener('scroll', () => App.scrollHeader(), {passive:true});
 window.addEventListener('error', (e) => logError(e.error || e.message, 'window'));
 window.addEventListener('unhandledrejection', (e) => logError(e.reason, 'promise'));
@@ -10557,6 +10624,37 @@ const Grove = (() => {
   /* ------------------------------------------------------------------
      RENDER
      ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------
+     bodyweight: one quiet row, only for an owner who tracks it. The picture (chart, goal, measurements) is
+     Progress › Body; this keeps "log today's weight" one tap from the first screen, as it was before the forest.
+     ------------------------------------------------------------------ */
+  function bodyRow(){
+    const ents = (S.body || []).filter(b => b && isNum(b.w) && b.w > 0 && typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date))
+      .slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    if(!ents.length) return '';
+    const last = ents[ents.length - 1];
+    const bits = [];
+    let ch = null; try{ ch = Calc.bodyChange(30); }catch(e){ ch = null; }
+    if(ch && isNum(ch.delta) && ch.toDate === last.date && typeof ch.fromDate === 'string'){
+      const span = Math.abs(D.diff(ch.toDate, ch.fromDate) - 30) <= 7 ? 'in 30 days' : 'since ' + D.short(ch.fromDate);
+      const shown = Math.abs(U.isLb() ? ch.delta / LB : ch.delta);
+      bits.push(shown < 0.05 ? 'No change ' + span : (ch.delta < 0 ? '▼ ' : '▲ ') + F.n(shown, 1) + ' ' + U.u + ' ' + span);
+    }
+    const goal = (Array.isArray(S.goals) ? S.goals : []).filter(g => g && g.type === 'bw' && !g.doneAt && isNum(g.target) && g.target > 0)
+      .sort((a, b) => (b.created || 0) - (a.created || 0))[0] || null;
+    if(goal) bits.push('Goal ' + U.fmt(goal.target, 1));
+    return `<section class="card hm-bwrow">
+        <button class="hm-bwrow-main" data-act="hm:body" aria-label="${esc('Bodyweight ' + U.fmt(last.w, 1) + ', open Body')}">
+          <span class="hm-bw-ic">${ic('scale')}</span>
+          <span class="hm-bwrow-tx">
+            <span class="hm-bwrow-t"><b class="num">${esc(U.fmt(last.w, 1))}</b><span class="hm-bwrow-w">${esc(D.rel(last.date))}</span></span>
+            <span class="hm-bwrow-s">${bits.length ? bits.map(x => `<span class="nowrap">${esc(x)}</span>`).join(' · ') : 'Bodyweight'}</span>
+          </span>
+        </button>
+        <button class="btn sm tinted hm-log" data-act="hm:bw" aria-label="Log today's weight">${ic('plus')}Log</button>
+      </section>`;
+  }
+
   function render(){
     const anim = !animated;
     animated = true;
@@ -10591,6 +10689,7 @@ const Grove = (() => {
     add(statsBlock(), true);
     add(prBlock(), true);
     add(lastBlock(), true);
+    add(bodyRow());
 
     const body = blocks.map(([html, sec], i) =>
       `<div class="hm-b${sec ? ' hm-sec' : ''}${anim ? ' rise' : ''}"${anim ? ` style="--i:${Math.min(i + 1, 9)}"` : ''}>${html}</div>`).join('');
@@ -11698,6 +11797,8 @@ const Grove = (() => {
     let w = 0.2;
     for(const ch of txt) w += /[0-9]/.test(ch) ? 1 : (ch === '–' || ch === '−' || ch === '-') ? 0.75 : 0.45;
     inp.style.width = Math.max(1.3, w).toFixed(2) + 'ch';
+    /* a very large number (a heavy lift shown in pounds with decimals) steps its size down instead of running under the buttons */
+    inp.classList.toggle('len6', txt.length === 6); inp.classList.toggle('len7', txt.length >= 7);
   }
   function sizeInputs(){ document.querySelectorAll('#wk-focus .wk-f-in').forEach(sizeInput); }
   /* dim a weight stepper that has nowhere to go (the lightest or heaviest weight that exists) */
@@ -18271,7 +18372,7 @@ const Grove = (() => {
         ${i > 0 ? `<button class="icon-btn sm" data-act="pg:pinUp"${attrs({id})} aria-label="Move up">${ic('arrow-up')}</button>` : '<span class="pg-pin-sp"></span>'}
         <button class="icon-btn sm" data-act="pg:pinRm"${attrs({id})} aria-label="Unpin">${ic('x')}</button>
       </div>`).join('');
-    return `<p class="pg-f-p">${custom ? 'These lifts show on your Progress overview.' : 'Showing your most-used lifts. Pin the ones you care about most.'}</p>
+    return `<p class="pg-f-p">${custom ? 'These lifts show at the top of Lifts.' : 'Showing your most-used lifts. Pin the ones you care about most.'}</p>
       ${p.length ? `<div class="card flush pg-pin-list">${rows}</div>` : `<div class="chart-empty">No lifts pinned</div>`}
       <button class="btn tinted block mt-4" data-act="pg:pinAdd"${p.length >= MAX_PINS ? ' disabled' : ''}>${ic('plus')}Add lifts</button>
       ${custom ? `<button class="btn ghost block mt-2" data-act="pg:pinReset">${ic('refresh')}Use my most-used lifts</button>` : ''}`;

@@ -1,0 +1,10 @@
+import { app } from './qa-parity-lib.mjs';
+const t = await app('new');
+const face = () => t.eval(() => Router.cur().name + ' / selected: ' + ((document.querySelector('.hub .on') || {}).innerText || '-'));
+await t.tap('[data-act="nav:tab"][data-tab="progress"]'); await t.tap('[data-act="pg:seg"][data-v="body"]');
+await t.tap('[data-act="nav:tab"][data-tab="home"]'); await t.tap('[data-act="nav:tab"][data-tab="progress"]');
+console.log('Progress > Body, Forest, Progress again ->', await face());
+await t.page.locator('[data-act="nav:hub"]').filter({ hasText: 'Log' }).click(); await t.page.waitForTimeout(800);
+await t.tap('[data-act="nav:tab"][data-tab="train"]'); await t.tap('[data-act="nav:tab"][data-tab="progress"]');
+console.log('Progress > Log, Train, Progress again ->', await face());
+await t.close();
