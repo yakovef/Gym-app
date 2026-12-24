@@ -996,7 +996,10 @@
         const pick = await UI.choose({title: `${what} ${total === 1 ? 'is' : 'are'} not the same in the preview`, options:[
           {value:'take', icon:'download', label:'Use the preview’s version', sub: list || 'What you changed there replaces what is here'},
           {value:'keep', icon:'shield', label:'Keep what is here', sub: (pv.extra || pv.more) ? 'What is new in the preview is still added' : 'Nothing is changed'}],
-          footnote:'Edited in one of the two since the preview was copied. Before anything here is replaced, a safety copy of this log is saved, so it can be undone under Backup and data.'});
+          footnote:(pv.unsure ? 'Edited in one of the two since the preview copied your log; which one was not recorded.'
+              : pv.both ? (pv.both === total ? 'Edited in the preview, and here too' : 'Edited in the preview; ' + pv.both + ' of them here too') + ', so the preview’s version would replace an edit made here.'
+              : 'Edited in the preview since it copied your log.')
+            + ' Before anything here is replaced, a safety copy of this log is saved, so it can be undone under Backup and data.'});
         if(!pick) return;
         take = pick === 'take';
       }

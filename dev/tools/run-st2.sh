@@ -1,0 +1,27 @@
+#!/bin/bash
+# The reproductions of the second storage review (safety copies, first write, hand-over), one after the other.
+# One line per run in testlogs/st2.txt (the script's own last line, then its FAIL lines); logs in testlogs/st2/.
+#   bash tools/run-st2.sh            (QA_PREVIEW / QA_LIVE point the scripts at other builds)
+cd "$(dirname "$0")/.."
+L=testlogs/st2; mkdir -p $L; OUT=testlogs/st2.txt; : > $OUT
+r(){ local name=$1; shift
+  ( timeout 420 node "$@" > $L/$name.log 2>&1; echo "exit $?" >> $L/$name.log )
+  echo "$name: $(grep -v '^exit' $L/$name.log | tail -1 | cut -c1-120) | $(tail -1 $L/$name.log)" >> $OUT
+  grep -a "FAIL" $L/$name.log | grep -v "passed, " | cut -c1-240 | head -6 >> $OUT; }
+for a in "" "--live"; do
+  r copies-01-stress$a tools/qa-st2-copies-01-stress.mjs --n=500 $a
+  r copies-02-fullphone$a tools/qa-st2-copies-02-fullphone.mjs $a
+  r copies-03-oldcopies$a tools/qa-st2-copies-03-oldcopies.mjs $a
+  r copies-04-rubbish$a tools/qa-st2-copies-04-rubbish.mjs $a
+done
+for f in tools/qa-st2-copies-0[5-9]*.mjs; do [ -f "$f" ] && r "$(basename $f .mjs | sed 's/qa-st2-//')" $f; done
+# copies-05-twotabs keeps its one FAIL line: two tabs that each make a copy within about 10 ms of each other still
+# write over one another (accepted and documented, docs/DESIGN.md section 8); from 20 ms apart nothing is lost
+echo "  (copies-05-twotabs: 1 failed is the accepted limit, see docs/DESIGN.md section 8)" >> $OUT
+for c in undo noprior full rubbish drop; do r handover-01-$c tools/qa-st2-handover-01-switch.mjs $c; done
+for c in use restore stale newphone; do r handover-02-$c tools/qa-st2-handover-02-firstuse.mjs $c; done
+for c in use restore; do r handover-02-preview-$c tools/qa-st2-handover-02-firstuse.mjs --preview $c; done
+for c in trip others counts pristine; do r handover-03-$c tools/qa-st2-handover-03-import.mjs $c; done
+for c in tabs full finishfull corrupt reset copy recopy; do r handover-04-$c tools/qa-st2-handover-04-normal.mjs $c; done
+r handover-05-public tools/qa-st2-handover-05-public.mjs
+echo "ST2 DONE" >> $OUT

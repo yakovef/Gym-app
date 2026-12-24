@@ -223,8 +223,10 @@ A fourth audit attacked the storage fixes themselves (13 findings, four of them 
 All are fixed; the rules are in `docs/CONTRACT.md` under "Data safety rules". The decisions:
 
 - **Safety copies are exact, never merged.** Each one is the log as it was at one moment and restoring it replaces the
-  log with exactly that (the present log is kept as a copy first). The newest five are always kept, so each of the last
-  imports, resets and restores can be undone by itself; older ones stay only while they hold something no other copy has. The earlier design folded older copies into one
+  log with exactly that (the present log is kept as a copy first). Copies are not thinned out behind the owner's back:
+  one goes only when a newer copy is the very same log, or when the owner deletes them on the Data screen (which says
+  what only they hold). They are cheap, because all copies share one store of workouts, and they only come into being
+  by the owner's own imports, resets, restores and bring-overs. The earlier design folded older copies into one
   another to save room, and that is where an owner's own edit could fall out after three imports in a row. Room is now
   saved another way (every distinct workout is stored once, the copies share it). To combine two copies: restore one,
   export a backup, restore the other, import the backup with Merge.
@@ -242,3 +244,22 @@ All are fixed; the rules are in `docs/CONTRACT.md` under "Data safety rules". Th
   takes it whole, shows the workout in progress that was stored with it, and leaves the first screen; setup answers
   given on that screen are dropped. Known limit: storage that still reads as empty (without an error) at the moment
   of the first save looks exactly like a new phone.
+
+A fifth audit (two independent reviewers, `tools/qa-st2-*`, runner `tools/run-st2.sh`) attacked the rewritten storage
+once more: 13 findings, 12 fixed, one accepted. What it changed:
+
+- **A refusal changes nothing, to the byte.** A restore or a Replace that the phone has no room for puts back the log
+  in memory, the stored log and every copy key exactly as they were, and says "Nothing was changed"; the earlier code
+  could say "Data restored" while the old log was still what was stored.
+- **Undoing a bring-over brings the offer back.** The remembered decisions are tied to the log they were made on.
+- **The app knows on which side something was edited** (the record above), and the question at the switch says so:
+  "edited in the preview", "and here too" (the preview's version would replace an edit made here), or "in one of the
+  two; which one was not recorded".
+- **"Delete the preview's data" counts what only the preview's safety copies hold** and says how to get it back first.
+- **A stored workout in progress is never written over unseen.** Two workouts with ticked sets (one on screen, one in
+  storage that the app had not read yet): the one on screen stays, the stored one goes into a safety copy.
+- **A Replace chosen on an empty-looking first screen is stopped when the log turns up**; the owner chooses again
+  with the log in front of them.
+- Accepted: two tabs of the app that each make a safety copy within a few milliseconds can write over one another
+  (the window was narrowed; a person cannot tap in two tabs that close together, and nothing makes a copy by itself).
+

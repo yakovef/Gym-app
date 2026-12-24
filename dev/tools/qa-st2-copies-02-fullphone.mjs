@@ -122,7 +122,7 @@ ok(count(/workout in progress in memory/) === 0 && count(/threw/) === 0, 'the wo
     await t.confirm(true); await t.wait(1200);
     const toasts = await t.toasts(), dlg = await t.dialogText();
     const mem = await t.eval(() => S.sessions.length), stored = await t.eval((k) => JSON.parse(localStorage.getItem(k)).sessions.length, OWN);
-    await t.eval(() => window.__cap(null));
+    // the phone stays full while the page goes away (the app saves once more on pagehide), as on a real phone
     await t.page.reload(); await t.wait(1800);
     const afterReload = await t.eval(() => S.sessions.length), copies = await t.eval(() => Store.getSnapshots().map(c => c.reason + ':' + c.sessions));
     console.log(`  through the screen, room ${first.slack}: before ${small} workouts; toasts ${JSON.stringify(toasts)}; dialog ${JSON.stringify(dlg)}; on screen ${mem}, stored ${stored}; after a relaunch ${afterReload}; copies ${JSON.stringify(copies)}`);

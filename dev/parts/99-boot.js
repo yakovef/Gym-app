@@ -14,8 +14,6 @@
     Router.render('fade');
     Tick.on(() => App.updateChrome());
     document.body.classList.remove('booting');
-    /* preview: note what this log and the app's log have in common right now (see Store._baseSync); not in the way of the first paint */
-    if(CHANNEL === 'preview') setTimeout(() => { try{ Store._baseSync(); }catch(e){ logError(e, 'boot.base'); } }, 900);
     if(migrated && migrated.sessions){
       setTimeout(() => UI.toast((CHANNEL === 'preview' ? 'Copied ' : 'Imported ') + plural(migrated.sessions, 'workout') + ' from your previous Gym Log', {type:'ok', ms:4500}), 600);
     }

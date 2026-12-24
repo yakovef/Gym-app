@@ -465,6 +465,7 @@
     const pvBytes = CHANNEL === 'live' ? safe(() => Store.previewBytes(), 0) : 0;
     const pvInfo = pvBytes ? safe(() => Store.previewInfo(), null) : null;
     const pvOpen = pvInfo ? (pvInfo.extra || 0) + (pvInfo.more || 0) + (pvInfo.changed || 0) : 0;
+    const pvKept = pvBytes ? safe(() => (Store.previewCopiesInfo() || {}).only || 0, 0) : 0;      /* workouts only its safety copies hold */
     let h = previewHtml();
     h += `<div class="card pf-bk${due ? ' due' : ''}">
       <div class="pf-bk-top">
@@ -494,7 +495,7 @@
         <span class="lr-right num">${esc(bytesLabel(bytes))}</span>
       </span></div>
       ${(full && snapBytes) || badCopies ? row({icon:'trash', title:'Delete safety copies', sub:'Frees ' + bytesLabel(snapBytes) + (badCopies ? ' · some cannot be read' : ''), chev:true, act:'pf:dropSnaps'}) : ''}
-      ${pvBytes ? row({icon:'trash', title:'Delete the preview’s data', sub:'Frees ' + bytesLabel(pvBytes) + (pvOpen ? ' · ' + pvOpen + ' not brought over yet' : ' · its own copy of your log'), chev:true, act:'pf:dropPreview'}) : ''}
+      ${pvBytes ? row({icon:'trash', title:'Delete the preview’s data', sub:'Frees ' + bytesLabel(pvBytes) + (pvOpen ? ' · ' + pvOpen + ' not brought over yet' : pvKept ? ' · ' + plural(pvKept, 'workout') + ' only in its safety copies' : ' · its own copy of your log'), chev:true, act:'pf:dropPreview'}) : ''}
       ${row({icon:'trash', title:'Reset all data', sub:'Delete everything on this phone', cls:'danger', act:'pf:reset'})}
     </div>`;
     if(!Store.storageOk) h += `<div class="pf-warn">${ic('warn', 16)}<span>This browser is blocking storage (private mode?). Nothing you log will be kept. Export a backup before closing.</span></div>`;
@@ -826,11 +827,18 @@
     scanCache = null;
     safe(() => markQuietly(), 0);
     safe(() => syncGoals(), false);
-    Store.commit(); Store.flush();
+    Store.commit();
+    const stored = Store.flush();
     const added = (res && res.added) || 0;
-    const msg = mode === 'replace' ? 'Restored ' + plural(S.sessions.length, 'workout') : added ? 'Added ' + plural(added, 'workout') : 'Already up to date, nothing new to add';
+    const others = res ? (res.routines || 0) + (res.body || 0) + (res.goals || 0) + (res.own || 0) + (res.prefs || 0) : 0;
+    const msg = mode === 'replace' ? 'Restored ' + plural(S.sessions.length, 'workout')
+      : added ? 'Added ' + plural(added, 'workout') + (others ? ' and ' + plural(others, 'other entry', 'other entries') : '')
+      : others ? 'Added ' + plural(others, 'entry', 'entries') + ' (routines, body log, goals or exercises); no new workouts'
+      : 'Already up to date, nothing new to add';
     Router.tab('home');
-    UI.toast(msg, {type:'ok', ms:3500});
+    /* on a phone that is full the log is in the app but not stored: say that, not a success line */
+    if(stored === false && Store.quotaHit) UI.toast('Storage is full, so this is not saved yet. Free some space under Backup and data.', {type:'err', ms:7000});
+    else UI.toast(msg, {type:'ok', ms:3500});
   }
   function pasteSheet(){
     return UI.sheet({title:'Paste backup text', cls:'pf-sheet', body: `
@@ -1571,7 +1579,7 @@
       }
       const ok = await UI.confirm({title:'Restore this safety copy?', msg:(snap.absorbed ? 'Brings back the safety copy saved ' : 'Brings back your data as it was ') + (snap.at ? snapWhen(snap, ' at ') : 'when this copy was made (its date cannot be read)') + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + (snap.absorbed ? ', ' + snap.absorbed + ' of them kept from an earlier copy' : '') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
-      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'A safety copy of how things are now could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'}); return; }
+      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'There is not enough room on this phone to bring this copy back safely' + (snap.state && snap.state.active ? ' (it holds a workout in progress, which must not be lost on the way)' : '') + '. Your log and every safety copy are as they were. Export a backup, free some space, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null;
       Router.tab('home');
@@ -1598,8 +1606,13 @@
       const open = info ? (info.extra || 0) + (info.more || 0) + (info.changed || 0) : 0;
       let draft = false; try{ draft = !!localStorage.getItem(PREVIEW_KEY + '.active'); }catch(e){}
       const what = info ? [info.extra ? plural(info.extra, 'workout') : '', info.more ? plural(info.more, 'other new entry', 'other new entries') : '', info.changed ? plural(info.changed, 'change') : ''].filter(Boolean).join(', ') : '';
+      /* its safety copies go too: say what only they still hold (a workout set aside there by "Copy my log again", a reset or an import) */
+      const kept = safe(() => Store.previewCopiesInfo(), null);
+      const only = kept ? kept.only || 0 : 0;
       const ok = await UI.confirm({title:'Delete the preview’s data?',
-        msg: (!info ? 'It cannot be read any more. ' : open ? 'It still holds ' + what + ' that ' + (open === 1 ? 'is' : 'are') + ' not in this log. Bring ' + (open === 1 ? 'it' : 'them') + ' over first on the Forest screen, or ' + (open === 1 ? 'it is' : 'they are') + ' deleted with it. ' : 'Nothing in it is waiting to be brought over. ')
+        msg: (!info ? 'It cannot be read any more. ' : open ? 'It still holds ' + what + ' that ' + (open === 1 ? 'is' : 'are') + ' not in this log. Bring ' + (open === 1 ? 'it' : 'them') + ' over first on the Forest screen, or ' + (open === 1 ? 'it is' : 'they are') + ' deleted with it. ' : 'Nothing in its log is waiting to be brought over. ')
+          + (only ? 'Its safety copies hold ' + plural(only, 'workout') + ' that ' + (only === 1 ? 'is' : 'are') + ' in neither log (set aside there by a reset, an import or “Copy my log again”). To keep ' + (only === 1 ? 'it' : 'them') + ', open the preview, restore that safety copy there, and bring ' + (only === 1 ? 'it' : 'them') + ' over; otherwise ' + (only === 1 ? 'it is' : 'they are') + ' deleted too. '
+            : kept && kept.unreadable ? 'Some of its safety copies cannot be read; they are deleted too. ' : '')
           + (draft ? 'A workout in progress there is deleted too. ' : '') + 'Your log here is not touched.', ok:'Delete', danger:true});
       if(!ok) return;
       Store.dropPreview();

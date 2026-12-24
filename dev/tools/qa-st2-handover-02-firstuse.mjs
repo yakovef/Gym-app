@@ -135,7 +135,15 @@ if (run('restore')) {
     const toast = await B.evaluate(() => Array.from(document.querySelectorAll('.toast')).map(x => x.innerText));
     console.log('     toast: ' + JSON.stringify(toast) + '; stored now: ' + (d && d.sessions ? d.sessions.length : d) + ' workouts; workout in progress stored: ' + (a && a.id));
     ok(d && d.sessions && k.all, `${mode}: the stored log lost nothing and nothing in it changed`, k);
-    ok(d && d.sessions && d.sessions.some(s => s.id === 'only_in_backup'), `${mode}: the workout that was only in the backup was added`);
+    if (mode === 'merge') ok(d && d.sessions && d.sessions.some(s => s.id === 'only_in_backup'), `${mode}: the workout that was only in the backup was added`);
+    else {
+      // since this review the app stops a Replace that was chosen on a screen that showed an empty app, when the log
+      // turns up: the owner chooses again with the log in front of them (the finding was the lost workout in progress)
+      const said = await B.evaluate(() => Array.from(document.querySelectorAll('.dialog')).map(x => x.innerText.replace(/\s+/g, ' ')).join(' | '));
+      console.log('     the app says: ' + said.slice(0, 260));
+      ok(d && d.sessions && !d.sessions.some(s => s.id === 'only_in_backup') && /Nothing was replaced/.test(said) && /found on this phone/.test(said),
+        'replace: stopped; the owner is told that the log was found on this phone, and nothing of the backup is in the log', said.slice(0, 200));
+    }
     ok(a && a.id === 'w_draft', `${mode}: the workout in progress on this phone wins over the one inside the backup`, a && { id: a.id, name: a.name });
     const inApp = await B.evaluate(() => ({ active: S.active && S.active.id, n: S.sessions.length, route: Router.cur().name }));
     ok(inApp.active === (a && a.id), 'the app shows the workout in progress that is stored', inApp);

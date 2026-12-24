@@ -73,8 +73,13 @@ const res = await t.eval((id) => ShareCard.session(id), id);      /* the card wa
 const d = await dl;
 check('ShareCard.session from the log: the ready card is saved as a PNG (no native share in this browser)', res === 'downloaded' && !!d && /\.png$/.test(d.suggestedFilename()), [res, d && d.suggestedFilename()]);
 await t.eval(() => { S.settings.accent = S.settings.accent === 'autumn' ? 'evergreen' : 'autumn'; });      /* another look → not drawn yet */
-const res2 = await t.eval((id) => ShareCard.session(id), id); await wait(t, 2000);
-const sh = await t.eval(() => { const img = document.querySelector('.su-sheet .su-prev-cv'); return { open: !!document.querySelector('.su-sheet'), w: img ? img.naturalWidth : 0, h: img ? img.naturalHeight : 0 }; });
+const res2 = await t.eval((id) => ShareCard.session(id), id);
+let sh = null;      /* drawing the card takes a moment (longer on a busy machine): look until it is there, 15 s at most */
+for (let i = 0; i < 30; i++) {
+  await wait(t, 500);
+  sh = await t.eval(() => { const img = document.querySelector('.su-sheet .su-prev-cv'); return { open: !!document.querySelector('.su-sheet'), w: img ? img.naturalWidth : 0, h: img ? img.naturalHeight : 0 }; });
+  if (sh.w) break;
+}
 check('ShareCard.session with no card ready: preview sheet with the 1080×1350 card', res2 === 'preview' && sh.open && sh.w === 1080 && sh.h === 1350, [res2, sh]);
 await t.shot('summary/full/05-share-from-log');
 check('the live app’s storage is untouched', (await t.eval(() => localStorage.getItem('gymlog.v2'))) === v2 && (await t.eval(() => Object.keys(localStorage).every(k => /^gymlog\.next/.test(k) || k === 'gymlog.v2' || k === '__seeded'))));

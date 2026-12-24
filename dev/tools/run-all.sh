@@ -1,7 +1,8 @@
 #!/bin/bash
 # Everything, against the builds in dev/dist (dist/next.html and dist/index.html, or QA_PREVIEW / QA_LIVE):
 # the 33 screen suites, the data audit's scripts, the storage re-audit's scripts, safety copies on both builds,
-# the backup path from today's app, the seams, and the navigation / parity / phone guards.
+# the safety-copy and hand-over rules, the backup path from today's app, the seams, and the navigation / parity /
+# phone guards.
 # Result: testlogs/all-checks.txt, last line "ALL CHECKS DONE". Takes 30 to 45 minutes. Never rebuild dist/ while it runs.
 #   bash tools/run-all.sh
 #   FROM=datafix bash tools/run-all.sh     # carry on after an interruption (steps: suites data datafix safety backup guards)
@@ -28,7 +29,11 @@ for step in $STEPS; do
     echo "== storage re-audit scripts: $(grep -c ' 0 FAIL' testlogs/datafix.txt) of 8 runs clean" >> $OUT
     grep -v ' 0 FAIL\|DATAFIX DONE' testlogs/datafix.txt | cut -c1-200 >> $OUT ;;
   safety)
-    for a in "" "--live"; do node tools/test-safety-copies.mjs $a > testlogs/safety$a.log 2>&1; echo "== safety copies $a: $(tail -1 testlogs/safety$a.log)" >> $OUT; grep FAIL testlogs/safety$a.log | cut -c1-260 >> $OUT; done ;;
+    for a in "" "--live"; do
+      node tools/test-safety-copies.mjs $a > testlogs/safety$a.log 2>&1; echo "== safety copies $a: $(tail -1 testlogs/safety$a.log)" >> $OUT; grep FAIL testlogs/safety$a.log | cut -c1-260 >> $OUT
+      node tools/test-copies-rules.mjs $a > testlogs/copies-rules$a.log 2>&1; echo "== safety-copy rules $a: $(tail -1 testlogs/copies-rules$a.log)" >> $OUT; grep FAIL testlogs/copies-rules$a.log | cut -c1-260 >> $OUT
+    done
+    node tools/test-handover-rules.mjs > testlogs/handover-rules.log 2>&1; echo "== hand-over rules: $(tail -1 testlogs/handover-rules.log)" >> $OUT; grep FAIL testlogs/handover-rules.log | cut -c1-260 >> $OUT ;;
   backup)
     node tools/test-v2-backup.mjs --file $P > testlogs/v2-backup.log 2>&1; echo "== backup from today's app: exit $? $(tail -1 testlogs/v2-backup.log | cut -c1-120)" >> $OUT
     node tools/test-lead-seams.mjs > testlogs/seams.log 2>&1; echo "== seams: exit $? $(tail -1 testlogs/seams.log | cut -c1-120)" >> $OUT ;;

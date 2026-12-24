@@ -115,16 +115,19 @@ Store: `Store.commit()`, `Store.saveActiveSoon()`, `Store.flush()`, `Store.flush
 `Store.snapshot(reason)` → bool (**check it** before anything that replaces or deletes: false = change nothing and say so),
 `Store.getSnapshots()` → `[{key, at, reason, sessions, older, state}]` newest first (`key` is the copy's id, not a storage
 key; find a copy by `reason`), `Store.getSnapshot(key?)`, `Store.restoreSnapshot(key?)` → bool (false = nothing changed),
-`Store.snapshotBytes()`, `Store.dropSnapshots()`, `Store.replace(state)`, `Store.usageBytes()`, `Store.rev` (a number that grows with every
+`Store.snapshotBytes()`, `Store.dropSnapshots()`, `Store.copiesUnreadable()` → bool, `Store.replace(state)` → bool (false: in
+memory but not stored), `Store.usageBytes()`, `Store.rev` (a number that grows with every
 `commit()`; use it as a cache key), `Store.persist()`, `Store.recopyLive()` → bool, `Store.liveInfo()` → `{sessions, newer}|null`
 and `Store.liveState()` → `'ok'|'missing'|'unreadable'` (preview channel only),
-`Store.previewInfo()` → `{sessions, extra, more, last, changed, fresh, diff, changedSessions:[id], changedTemplates:[id],
-changedBody:[date], changedGoals:[id]}|null` and `Store.adoptPreview({takeChanged})` →
-`{added, routines, body, goals, own, prefs, taken, left}|null` (live channel only: what was made in the preview and is not
+`Store.previewInfo()` → `{sessions, extra, more, last, changed, both, unsure, fresh, diff, changedSessions:[id],
+changedTemplates:[id], changedBody:[date], changedGoals:[id]}|null` (`both` = of the changed ones, edited here too;
+`unsure` = no record of where it was edited), `Store.previewCopiesInfo()` → `{copies, only, unreadable}|null` and
+`Store.adoptPreview({takeChanged})` →
+`{added, routines, body, goals, own, prefs, taken, left, stored}|null` (live channel only: what was made in the preview and is not
 here yet is merged in; what is in both logs with different content stays as it is here unless `takeChanged`, which needs a
 safety copy and throws without one), `Store.previewBytes()`, `Store.dropPreview()` (live channel only; see "Data safety
 rules"), `Store.exportObject()`, `Store.parseImport(text)` → `{kind, summary:{sessions,from,to,templates}}` (throws Error with
-friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added, routines, body, goals, own, prefs}` for a Merge,
+friendly message), `Store.applyImport(parsed, 'merge'|'replace')` → `{added, routines, body, goals, own, prefs, stored}` for a Merge,
 `Store.storageOk`, `defaultState()`.
 
 Exercises `Ex`: `get(id)` (never null; `.missing` if unknown), `exists(id)`, `name(id)`, `type(id)`, `all()`,
@@ -253,13 +256,18 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
 - **Safety copies are exact and are never merged or written over.** They live in one key (`<STORE_KEY>.snapshots`):
   `{v, pool, gens}`. Every distinct workout, routine, body entry, goal and settings block is stored once in `pool`; a copy
   (`gens[i]`: `{id, at, reason, lists, one, meta}`) is a list of references into it, so ten copies of a log take little more
-  room than one (600 workouts: six copies 1.3 MB; it was 3.6 MB for four). **The newest five are always kept**, so each of
-  the last imports, resets and restores can be undone by itself; an older copy is dropped only when everything in it is
-  also in another copy (`_copiesPrune`), or when the owner deletes the copies. A log that is the same as the newest copy
-  is not copied again (that copy takes the new date and reason), so trying something twice cannot push real undo points
-  out. So no version of anything that was once protected can fall out, whatever the order of imports, resets and
-  restores, and what the chooser calls "your data as it was" is always a state that existed. A log with nothing in it
-  but a workout in progress is copied too. `Store.getSnapshots()` → newest first
+  room than one (600 workouts: six copies 1.3 MB; it was 3.6 MB for four; every further copy costs its list of
+  references, about 28,000 characters at 600 workouts, plus what is new in it). **A copy goes only when a newer one
+  stands for exactly the same log, and never one of the newest five** (`_copiesPrune`), or when the owner deletes the
+  copies; so every import, reset, restore and bring-over stays undoable, also after many more of them. A log that is
+  the same as the newest copy is not copied again (that copy takes the new date and reason). So no version of anything
+  that was once protected can fall out, whatever the order of imports, resets and restores, and what the chooser calls
+  "your data as it was" is always a state that existed. A log with nothing in it but a workout in progress is copied
+  too. The copies only grow by the owner's own imports, resets, restores and bring-overs; when storage gets full the
+  Data screen offers to delete them and says what only they hold.
+  Known limit: two tabs of the app that each make a copy within a few milliseconds of each other can write over one
+  another (`_copiesWrite` looks again just before it writes and builds anew on what is there, which narrows the moment
+  but cannot close it; nothing makes a copy without a tap, so it takes two taps in two tabs at the same instant). `Store.getSnapshots()` → newest first
   `[{key (the copy's id), at, reason, sessions, older, state (built when first read)}]`; `getSnapshot(key?)`,
   `restoreSnapshot(key?)`, `snapshotBytes()`, `dropSnapshots()`. Copies written by earlier builds (one key per copy:
   `.snapshot`, `.snapshot.reset`, each with `.prev`) are read as they are and move into the shared key with the next copy
@@ -269,9 +277,16 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   "Delete safety copies" whatever the room left, because text that cannot even be put aside blocks every new copy.
 - **A restore never loses the copy it restores.** The present log is saved as a copy first. With no room for both, the copy
   being put back gives up its place only once its content is safely stored as the log; if the log cannot be stored, the
-  copies and the log are put back as they were and the restore is refused (`restoreSnapshot` → false: the stored log is
-  byte for byte what it was, every copy is still there, at most a copy of the present log was added). A copy that holds
-  a workout in progress never gives up its place (that workout would have no other home until it is stored).
+  restore is refused and everything is put back (`restoreSnapshot` → false: the log in memory, the stored log and every
+  copy key are byte for byte what they were; the Data screen says "Nothing was changed"). A copy that holds a workout
+  in progress never gives up its place (that workout would have no other home until it is stored). A copy write that
+  fails leaves nothing behind either (`_copiesWrite` takes back the text it had put aside).
+- **A Replace that cannot be stored changes nothing.** `applyImport` in replace mode (and a backup taken whole on a new
+  phone) holds on to what is in memory and in storage first (`Store._hold`); when the phone has no room for the new
+  log, everything is put back, safety copies and half-written forms included, and it throws "not enough room …
+  nothing was changed". `Store.replace()` returns whether the log was stored. A Merge on a full phone keeps what it
+  added in memory like any other change made there, returns `stored:false`, and the Data screen says "not saved yet"
+  instead of a success line. (With storage blocked altogether the app works in memory only, as before.)
 - **The workout in progress on this phone always wins** over a draft inside a backup or a safety copy.
 - **Restore into an empty app = the whole backup** (`applyImport` treats Merge as Replace while nothing is on the phone and
   setup has not been done), so pinned lifts and the forest's shape come back too. The file's envelope
@@ -298,7 +313,10 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   They are stored only after the log itself is (`adoptPreview` → `stored:false` when it could not be: the Forest says so
   and everything is offered again after a relaunch).
   `Store.previewBytes()` / `Store.dropPreview()`: the Data screen of the live build offers to delete the preview's own
-  data whenever there is any (`pf:dropPreview`; the row and the confirm say what is still only there).
+  data whenever there is any (`pf:dropPreview`; the row and the confirm say what is still only there). That includes
+  what only the preview's SAFETY COPIES hold: `Store.previewCopiesInfo()` → `{copies, only, unreadable}`, `only` =
+  workouts that are in those copies and in neither log (set aside there by "Copy my log again", a reset or an
+  import). The confirm names them and says how to get them back first.
 - A damaged log is kept aside once (`<key>.unreadable.<time>`), not once per launch.
 - **An instance that started without a stored log looks before every write until its first one has gone through**
   (`Store._unread`, in `flush` and `flushActive`). A log that is in storage by then was never read here, so it is taken in
@@ -306,7 +324,9 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   otherwise the stored log wins wherever both have something and what was logged here is added (a starter program picked on
   that first screen only when it was trained with). The workout in progress stored with it is taken in too
   (`Store._adoptDraft`), the app leaves the first screen (`Store._foundLog`; a workout screen that shows another
-  workout than the one now in memory is drawn again), and finishing setup then adds nothing (`obFinish`). An import
+  workout than the one now in memory is drawn again), and finishing setup then adds nothing (`obFinish`). When a
+  workout with ticked sets is on screen AND another one with ticked sets is in storage, the one on screen stays and
+  the stored one goes into a safety copy ("a workout in progress found in storage") instead of being written over. An import
   looks first too (`applyImport`): a Merge then adds to the log that was found, and a Replace that was chosen on the
   empty-looking screen is stopped with "nothing was replaced" (the owner chooses again with the log in front of them). When storage cannot be read at all (it throws), nothing is written. A first screen nobody has used yet is
   **not stored at all** until setup is finished or something is logged or imported. Reason: a phone can hand over empty

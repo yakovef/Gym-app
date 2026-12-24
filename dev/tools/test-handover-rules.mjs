@@ -13,7 +13,14 @@ import { boot, ok, done, seedOf, PREVIEW, LIVE, diffKeys } from './qa-data-lib.m
 const seed = seedOf('demo');
 const demo = JSON.parse(seed['gymlog.v2']);
 const dump = async (t) => { const d = await t.dump(); delete d.__seeded; return d; };
-const info = (t) => t.eval(() => { const i = Store.previewInfo(); return i && { extra: i.extra, more: i.more, changed: i.changed, diff: i.diff }; });
+const info = (t) => t.eval(() => { const i = Store.previewInfo(); return i && { extra: i.extra, more: i.more, changed: i.changed, both: i.both, unsure: i.unsure, diff: i.diff }; });
+// the question the Forest's strip opens: its text, then closed again without choosing
+const question = async (t) => {
+  await t.eval(() => { Router.tab('home'); document.querySelector('.hm-banner [data-act="hm:adopt"]').click(); }); await t.wait(700);
+  const txt = await t.eval(() => { const all = [...document.querySelectorAll('.sheet, .ov, [role="dialog"]')].filter(e => /Keep what is here/.test(e.innerText || '')); const e = all[all.length - 1]; return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; });
+  await t.page.keyboard.press('Escape'); await t.wait(500);
+  return txt;
+};
 const strip = (t) => t.eval(() => { Router.tab('home'); const b = document.querySelector('.hm-banner'); return b && b.querySelector('[data-act="hm:adopt"]') ? b.innerText.replace(/\s+/g, ' ').trim() : null; });
 // edits as today's app would store them: straight into the log text
 const edit = (store, key, fn) => { const o = JSON.parse(store[key]); fn(o); return { ...store, [key]: JSON.stringify(o) }; };
@@ -61,6 +68,11 @@ console.log('H3. edits made in the preview are asked about, exactly those');
   const t = await boot({ seed: store, file: LIVE });
   const i = await info(t);
   ok(i && i.changed === 2 && i.diff.templates.join() === demo.templates[1].id && i.diff.sessions.join() === demo.sessions[5].id, 'only the routine and the workout that were edited in the preview are in the question', i && i.diff);
+  ok(i && i.both === 0 && i.unsure === 0, 'and it is known that they were edited there, and only there', i && { both: i.both, unsure: i.unsure });
+  const q = await question(t);
+  console.log('     question: ' + q);
+  ok(!!q && /Edited in the preview since it copied your log\./.test(q) && !/one of the two/.test(q), 'the question says they were edited in the preview', q);
+  ok((await info(t)).changed === 2, 'closing the question without choosing changes nothing');
   const s = await strip(t);
   console.log('     strip: ' + s);
   ok(!!s && /2 changes in the preview/.test(s), 'the Forest says "2 changes in the preview"', s);
@@ -77,6 +89,10 @@ console.log('H3. edits made in the preview are asked about, exactly those');
   const t = await boot({ seed: store, file: LIVE });
   const i = await info(t);
   ok(i && i.changed === 1 && i.diff.templates.join() === demo.templates[0].id, 'a routine edited on both sides is asked about', i && i.diff);
+  ok(i && i.both === 1 && i.unsure === 0, 'and it is known that it was edited on both sides', i && { both: i.both, unsure: i.unsure });
+  const q = await question(t);
+  console.log('     question: ' + q);
+  ok(!!q && /Edited in the preview, and here too, so the preview.s version would replace an edit made here\./.test(q), 'the question warns that an edit made here would be replaced', q);
   await t.close();
 }
 
@@ -88,6 +104,10 @@ console.log('H4. preview data of an earlier build (no record of what was in comm
   const i = await info(t);
   const n = 2 + (demo.body.length ? 1 : 0) + (demo.goals.length ? 1 : 0);
   ok(i && i.changed === n, 'without the record everything that differs is asked about (' + n + '), as before: it cannot be known where it was edited', i);
+  ok(i && i.unsure === n && i.both === 0, 'and all of it counts as "not known on which side"', i && { both: i.both, unsure: i.unsure });
+  const q = await question(t);
+  console.log('     question: ' + q);
+  ok(!!q && /Edited in one of the two since the preview copied your log; which one was not recorded\./.test(q), 'the question says that it is not known where they were edited', q);
   await t.close();
   // the new preview is opened once: what is the same by then is recorded, what differs is not
   t = await boot({ seed: edited, file: PREVIEW });
@@ -131,5 +151,36 @@ console.log('H5. "Copy my log again", who writes the record, and deleting it');
   ok(Object.keys(await dump(t)).filter(k => k.startsWith('gymlog.next')).length === 0, 'deleting the preview\'s data removes the record too', Object.keys(await dump(t)).filter(k => k.startsWith('gymlog.next')));
   ok(t.errors.length === 0, 'no errors', t.errors.slice(0, 3));
   await t.close();
+}
+console.log('H6. a record that cannot be trusted (rubbish, another shape, odd names): everything that differs is asked about, nothing breaks');
+{
+  let store = edit(afterCopy, 'gymlog.v2', liveEdits);
+  store = edit(store, 'gymlog.next', (o) => { o.templates[1].name = 'Renamed in the preview'; });
+  const n = 3 + (demo.body.length ? 1 : 0) + (demo.goals.length ? 1 : 0);      /* 2 + body + goal edited in the app, 1 routine edited in the preview */
+  const good = JSON.parse(afterCopy['gymlog.next.base']);
+  const cases = [
+    ['not JSON', '{{{ not json', n], ['a list', '[1,2,3]', n], ['a number', '5', n], ['null', 'null', n], ['empty text', '', n],
+    ['lists of the wrong type', JSON.stringify({ sessions: 5, templates: 'x', body: null, goals: [] }), n],
+    ['fingerprints of the wrong type', JSON.stringify({ sessions: Object.fromEntries(Object.keys(good.sessions).map(k => [k, 7])), templates: Object.fromEntries(Object.keys(good.templates).map(k => [k, null])), body: {}, goals: {} }), n],
+    ['fingerprints that fit nothing', JSON.stringify({ sessions: Object.fromEntries(Object.keys(good.sessions).map(k => [k, '1:zz'])), templates: Object.fromEntries(Object.keys(good.templates).map(k => [k, '1:zz'])), body: {}, goals: {} }), n],
+    ['odd names beside the real ones', JSON.stringify(Object.assign({}, good, { constructor: { a: 1 }, toString: 'x', sessions: Object.assign({ constructor: 'x', toString: 'y' }, good.sessions) })).replace('{', '{"__proto__":{"x":1},'), 1],
+  ];
+  for (const [name, text, want] of cases) {
+    const t = await boot({ seed: { ...store, 'gymlog.next.base': text }, file: LIVE });
+    const i = await info(t);
+    ok(i && i.changed === want && i.diff.templates.includes(demo.templates[1].id), name + ': ' + want + ' asked about, the preview\'s own edit among them', i && { changed: i.changed, diff: i.diff });
+    ok(t.errors.length === 0, name + ': no errors', t.errors.slice(0, 2));
+    await t.close();
+  }
+  // the preview meets such a record: it writes a proper one and breaks nothing
+  for (const [name, text] of cases.slice(0, 7)) {
+    const t = await boot({ seed: { ...afterCopy, 'gymlog.next.base': text }, file: PREVIEW });
+    await t.wait(900);
+    const d = await dump(t);
+    let b = null; try { b = JSON.parse(d['gymlog.next.base']); } catch (e) {}
+    ok(!!b && b.sessions && Object.keys(b.sessions).length === demo.sessions.length && Object.values(b.sessions).every(v => typeof v === 'string' && /^\d+:/.test(v)), name + ': the preview writes a proper record over it', b && Object.keys(b.sessions || {}).length);
+    ok(d['gymlog.v2'] === afterCopy['gymlog.v2'] && t.errors.length === 0, name + ': the app\'s log untouched, no errors', t.errors.slice(0, 2));
+    await t.close();
+  }
 }
 done('test-handover-rules');

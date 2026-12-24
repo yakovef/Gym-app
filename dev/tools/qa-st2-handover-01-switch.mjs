@@ -43,7 +43,7 @@ if (run('undo')) {
     await t.eval(() => { S.meta.previewAdopted = S.meta.previewAdopted || 1; });   // (the row shows after a bring-over or when storage is filling up)
     await t.eval(() => { Act.run('pf:dropPreview', document.body); }); await t.wait(900);
     const dlg = await t.dialogText();
-    ok(dlg && !/Nothing in it is waiting/.test(dlg), 'UNDO: "Delete the preview\'s data?" does not say that nothing is waiting while 2 workouts exist only there', dlg && dlg.replace(/\n+/g, ' | '));
+    ok(dlg && !/Nothing in it(s log)? is waiting/.test(dlg), 'UNDO: "Delete the preview\'s data?" does not say that nothing is waiting while 2 workouts exist only there', dlg && dlg.replace(/\n+/g, ' | '));
     if (await t.page.$('.dialog [data-dv="0"]')) await t.confirm(false);
     // reload: same answer from a fresh instance
     await t.page.reload(); await t.wait(1400);

@@ -171,15 +171,28 @@ console.log('R4. copies that cannot be read');
   ok(Object.keys(d2).filter(k => /snapshot/.test(k)).length === 0 && await row(t, 'pf:dropSnaps') === null, 'after Delete every copy key is gone and the row with it', Object.keys(d2).filter(k => /snapshot/.test(k)));
   await t.close();
 }
-{ // so much unreadable text that it cannot even be put aside: every new copy is blocked until the owner deletes it
+{ // a lot of unreadable text and little room: it cannot be held twice, so the copies take its place first and it goes aside after
   const s = { ...seed, [OWN + '.snapshots']: '{"v":1,"pool":{' + 'x'.repeat(400000) };
   if (!live) s[OWN] = seed['gymlog.v2'];
   const t = await boot({ seed: s, file: FILE });
   await fullPhone(t, 150000);
-  const logBefore = (await dump(t))[OWN];
   const res = await imp(t, backupOf(clones('only', 1)), 'replace');
-  ok(res && res.err && (await dump(t))[OWN] === logBefore && (await ids(t)).split(',').length === 63, 'no room to put it aside: a Replace is refused and the log is untouched', res);
-  ok((await dump(t))[OWN + '.snapshots'] === s[OWN + '.snapshots'], 'the unreadable text was not written over');
+  const d = await dump(t);
+  ok(!res.err && d[OWN + '.snapshots.unreadable'] === s[OWN + '.snapshots'] && (await copies(t)).some(x => x.n === 63) && (await ids(t)).split(',').length === 1,
+    'room for it once but not twice: the Replace goes through, its safety copy holds the 63, and the unreadable text is kept aside unchanged', { res, aside: (d[OWN + '.snapshots.unreadable'] || '').length });
+  ok(t.errors.length === 0, 'no errors', t.errors.slice(0, 3));
+  await t.close();
+}
+{ // no room at all to move it: every new copy is refused, nothing changes, and the owner can delete it
+  const s = { ...seed, [OWN + '.snapshots']: '{"v":1,"pool":{' + 'x'.repeat(400000) };
+  if (!live) s[OWN] = seed['gymlog.v2'];
+  const t = await boot({ seed: s, file: FILE });
+  await fullPhone(t, 0);
+  const before = await dump(t);
+  const res = await imp(t, backupOf(clones('only', 1)), 'replace');
+  const after = await dump(t);
+  ok(res && res.err && (await ids(t)).split(',').length === 63, 'no room to move it aside: a Replace is refused and the log is untouched', res);
+  ok(Object.keys({ ...before, ...after }).filter(k => before[k] !== after[k]).length === 0, 'and every storage key is exactly as it was (the unreadable text too)', Object.keys({ ...before, ...after }).filter(k => before[k] !== after[k]));
   await toData(t);
   const r = await row(t, 'pf:dropSnaps');
   ok(!!r && /cannot be read/.test(r), 'the Data screen offers the way out: "Delete safety copies"', r);
@@ -242,6 +255,30 @@ console.log('R6. copies of earlier builds with the same date, or without one');
   ok(!((OWN + '.snapshot.reset') in d) && c.some(x => x.ids.split(',').includes('only_in_d_4')) && c.some(x => x.ids.split(',').includes('only_in_b_0')), 'and it is taken in with the next copy, beside the earlier one (nothing of either is lost)', c.map(x => x.key + ':' + x.n));
   const dKey = c.find(x => x.n === 5).key;
   ok(await t.eval((k) => Store.restoreSnapshot(k), dKey) === true && (await ids(t)).split(',').length === 5, 'it can be restored: 5 workouts');
+  ok(t.errors.length === 0, 'no errors', t.errors.slice(0, 3));
+  await t.close();
+}
+console.log('R7. two workouts in progress with sets ticked (one on screen, one in storage that this instance never read)');
+{
+  const t = await boot({ seed, file: FILE });
+  await t.eval(() => Workout.start({ tplId: S.templates[0].id })); await t.wait(700);
+  await tick(t, 2);
+  const stored = await t.eval(() => { Store.flushActive(); return { id: S.active.id, done: S.active.ex.reduce((n, e) => n + e.sets.filter(x => x.done).length, 0) }; });
+  // this instance now behaves like one that started without seeing storage, with another workout on screen
+  const r = await t.eval(() => {
+    const other = JSON.parse(JSON.stringify(S.active)); other.id = 'w_on_screen'; other.name = 'On screen';
+    S.active = other; Store._unread = true; Store._lastJson = null;
+    Store.flush();
+    return { onScreen: S.active && S.active.id, copies: Store.getSnapshots().map(c => ({ key: c.key, reason: c.reason, draft: c.state.active && c.state.active.id, n: c.sessions })), toasts: [...document.querySelectorAll('.toast')].map(x => x.innerText) };
+  });
+  const kept = r.copies.find(c => /workout in progress found in storage/.test(c.reason));
+  ok(r.onScreen === 'w_on_screen', 'the workout on screen stays', r.onScreen);
+  ok(!!kept && kept.draft === stored.id && kept.n === 63, 'the stored one is not written over unseen: it is in a safety copy, with the whole log', r.copies);
+  ok(r.toasts.some(x => /Another workout in progress was found/.test(x)), 'the owner is told where it is', r.toasts);
+  // the one on screen is finished with (discarded here), then the kept one is brought back
+  await t.eval(() => { S.active = null; Store.commit(); Store.flush(true); Store.flushActive(); }); await t.wait(300);
+  const back = await t.eval((k) => { const ok = Store.restoreSnapshot(k); return { ok, id: S.active && S.active.id, done: S.active ? S.active.ex.reduce((n, e) => n + e.sets.filter(x => x.done).length, 0) : 0, n: S.sessions.length, storedId: (JSON.parse(localStorage.getItem(STORE_KEY + '.active') || 'null') || {}).id }; }, kept && kept.key);
+  ok(back.ok === true && back.id === stored.id && back.done === stored.done && back.n === 63 && back.storedId === stored.id, 'restoring that copy brings the workout back in progress with its ticked sets, and stores it', back);
   ok(t.errors.length === 0, 'no errors', t.errors.slice(0, 3));
   await t.close();
 }
