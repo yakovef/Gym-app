@@ -2810,6 +2810,9 @@ const App = {
   scrollHeader(){
     const h = document.querySelector('#view .hdr');
     if(h) h.classList.toggle('scrolled', window.scrollY > 4);
+    /* the strip of Progress and the Log (UI.hub in .pg-segbar) sticks under the title: mark it when it is stuck */
+    const bar = document.querySelector('#view .pg-segbar');
+    if(bar){ const top = parseFloat(getComputedStyle(bar).top) || 0; bar.classList.toggle('pg-stuck', window.scrollY > 4 && bar.getBoundingClientRect().top <= top + 0.5); }
   },
 };
 Act.on({

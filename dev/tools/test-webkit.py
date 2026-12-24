@@ -102,6 +102,14 @@ try:
                  rows=js("return document.querySelectorAll('[data-act=\"bd:swap\"]').length"), figure=js("var s=document.querySelector('.sheet.show')||document.querySelector('.sheet'); return s ? s.querySelectorAll('svg path').length : 0"),
                  errs=js("var e=__errs.slice(); __errs.length=0; return e"))
             js("var o=Router.overlays(); for(var i=0;i<o.length;i++) history.back();"); time.sleep(0.6)
+        # the monthly recap (a sheet of the Log), if this build has it
+        if js("return typeof HistoryUI!=='undefined' && !!HistoryUI.recap"):
+            js("Router.tab('history'); HistoryUI.recap();"); time.sleep(1.2)
+            d.save_screenshot(os.path.join(OUT, '11-recap.png'))
+            step('recap', sheet=js("var s=[].slice.call(document.querySelectorAll('.sheet')).pop(); return s ? s.innerText.replace(/\\s+/g,' ').slice(0,110) : null"),
+                 figure=js("var s=[].slice.call(document.querySelectorAll('.sheet')).pop(); return s ? s.querySelectorAll('svg path').length : 0"),
+                 errs=js("var e=__errs.slice(); __errs.length=0; return e"))
+            js("var o=Router.overlays(); for(var i=0;i<o.length;i++) history.back();"); time.sleep(0.6)
         js("localStorage.setItem('__probe','1'); return 1"); d.get(url); time.sleep(1.6)
         step('reload', sessions=js("return S.sessions.length"), route=js("return Router.cur().name"), errs=js("return __errs.slice()"))
     except Exception as e:

@@ -764,9 +764,9 @@
     if(cells.length < 4) cells.push({l: x.exCount === 1 ? 'Exercise' : 'Exercises', v: F.int(x.exCount)});
     /* the date appears once on this screen — here (the header carries only the name) */
     const meta = [];
-    meta.push(`<span class="hi-hm">${esc(longDate(s.date))}</span>`);
-    if(tr) meta.push(`<span class="hi-hm num">${esc(tr)}</span>`);
-    else if(!s.legacyDay && !s.bonus && !isNum(s.end)) meta.push(`<span class="hi-hm">Logged afterwards</span>`);
+    meta.push(`<span class="hi-hm"><i class="hi-dot"></i>${esc(longDate(s.date))}</span>`);
+    if(tr) meta.push(`<span class="hi-hm hi-hm2 num">${ic('clock', 14)}${esc(tr)}</span>`);
+    else if(!s.legacyDay && !s.bonus && !isNum(s.end)) meta.push(`<span class="hi-hm hi-hm2">${ic('edit', 14)}Logged afterwards</span>`);
     const chips = [];
     /* x.prs = exercises with a record = the PR badges below = the list card's badge */
     if(x.prs > 0) chips.push(`<span class="hi-prpill">${ic('trophy')}${esc(x.prs === 1 ? '1 new PR' : x.prs + ' new PRs')}</span>`);
@@ -775,7 +775,7 @@
     if(t && norm(t.name) !== norm(sName(s))) chips.push(`<span class="tag">${ic('list')}${esc(t.name)}</span>`);
     if(isNum(s.bw) && s.bw > 0) chips.push(`<span class="tag">${ic('scale')}Body ${esc(U.fmt(s.bw))}</span>`);
     return `<section class="hi-hero" style="--rc:${colorOf(s)}">
-      <div class="hi-hero-meta"><i class="hi-dot"></i>${meta.join('')}</div>
+      <div class="hi-hero-meta">${meta.join('')}</div>
       <div class="hi-hstats c${cells.length}">${cells.map(c => `<div class="hi-hs"><div class="hi-hsv num">${esc(c.v)}${c.u ? `<small>${esc(c.u)}</small>` : ''}</div><div class="hi-hsl">${esc(c.l)}</div></div>`).join('')}</div>
       ${chips.length ? `<div class="hi-hero-tags">${chips.join('')}</div>` : ''}
     </section>`;
@@ -994,7 +994,7 @@
     bits.push(plural(x.sets, 'set'));
     return `<button class="hi-drow" data-act="hi:open"${attrs({id: s.id})} style="--rc:${colorOf(s)}">
       <span class="hi-drow-ic">${ic(s.bonus ? 'zzz' : 'dumbbell')}</span>
-      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}</span><span class="hi-drow-s num">${isHome(s) ? homeTag() : ''}${bits.map(b => `<span class="hi-nw">${esc(b)}</span>`).join(' · ')}</span></span>
+      <span class="hi-drow-m"><span class="hi-drow-tl"><span class="hi-drow-t">${esc(sName(s))}</span>${x.prs || isHome(s) ? `<span class="hi-drow-tags">${x.prs ? UI.prBadge(x.prs === 1 ? 'PR' : x.prs + ' PRs') : ''}${isHome(s) ? homeTag() : ''}</span>` : ''}</span><span class="hi-drow-s num"><span class="hi-bits">${bits.map(b => `<span>${esc(b)}</span>`).join('')}</span></span></span>
       ${ic('chev-r', 18, 'hi-drow-chev')}
     </button>`;
   }

@@ -319,9 +319,13 @@
       return {r, rows, extra, vals, any: rows.some(x => x.v > 0)};
     });
   }
+  /* "Traps 5.6 · Abs 2.5": the dot rides at the end of an item, so a wrapped line never starts with one */
+  function inlineList(rows){
+    return rows.map((x, i) => '<span class="nowrap">' + esc(Ex.muscleName(x.k)) + ' <b class="num">' + esc(setsN(x.v)) + '</b>' + (i < rows.length - 1 ? ' <span class="pg-sep">·</span>' : '') + '</span>').join(' ');
+  }
   function extraLine(d){
     if(!d.extra.length) return '';
-    return `<div class="pg-mb-extra">Not on the figure: ${d.extra.map(x => '<span class="nowrap">' + esc(Ex.muscleName(x.k)) + ' <b class="num">' + esc(setsN(x.v)) + '</b></span>').join(' <span class="pg-sep">·</span> ')}</div>`;
+    return `<div class="pg-mb-extra">Not on the figure: ${inlineList(d.extra)}</div>`;
   }
   function figureHtml(d, h){
     return `<div class="pg-fig">${BodyMap.svg(d.vals, {h, act:'pg:muscle', label:'Hard sets per muscle. Tap a muscle for details.'})}
@@ -337,7 +341,7 @@
     if(d.r.none) rest = '';
     else if(!d.any) rest = `<div class="pg-mb-rest">${esc(st.mb === 'week' ? 'No sets logged this week yet.' : 'No sets logged in these weeks.')}</div>`;
     else {
-      if(on.length > 6) rest += `<div class="pg-mb-rest">Also: ${on.slice(6).map(x => '<span class="nowrap">' + esc(Ex.muscleName(x.k)) + ' <b class="num">' + esc(setsN(x.v)) + '</b></span>').join(' <span class="pg-sep">·</span> ')}</div>`;
+      if(on.length > 6) rest += `<div class="pg-mb-rest">Also: ${inlineList(on.slice(6))}</div>`;
       if(off.length) rest += `<div class="pg-mb-rest">${esc((d.r.full ? 'Not trained: ' : 'Not yet this week: ') + off.map(x => Ex.muscleName(x.k)).join(', '))}</div>`;
     }
     return `${UI.seg('pg:mb', MB_SEG, st.mb)}
@@ -442,6 +446,8 @@
   }
 
   /* ---- month: the running month (or the last one with a workout) → the recap sheet ---- */
+  /* a month or an all-time total: whole hours from 10 h up ("56 h"), else "9h 40m" */
+  function durBrief(sec){ return sec >= 36000 ? esc(F.int(Math.round(sec / 3600))) + '<small>h</small>' : esc(F.dur(sec)); }
   function monthCard(){
     let m = null;
     try{
@@ -451,7 +457,7 @@
     if(!m) return '';
     const v = volParts(m.vol);
     const cells = [`<div><div class="pg-mo-v num">${esc(F.int(m.workouts))}</div><div class="pg-lbl">${m.workouts === 1 ? 'Workout' : 'Workouts'}</div></div>`];
-    if(m.dur > 0) cells.push(`<div><div class="pg-mo-v num">${esc(F.dur(m.dur))}</div><div class="pg-lbl">Time</div></div>`);
+    if(m.dur > 0) cells.push(`<div><div class="pg-mo-v num">${durBrief(m.dur)}</div><div class="pg-lbl">Time</div></div>`);
     cells.push(`<div><div class="pg-mo-v num">${esc(v.n)}<small>${esc(v.u)}</small></div><div class="pg-lbl">Volume</div></div>`);
     cells.push(`<div><div class="pg-mo-v num${m.prCount ? ' pg-sun' : ''}">${esc(F.int(m.prCount || 0))}</div><div class="pg-lbl">${m.prCount === 1 ? 'Record' : 'Records'}</div></div>`);
     let vs = '';
@@ -548,6 +554,36 @@
     slot.outerHTML = heatHtml(heatData());
     $$('.pg-heat .hm-scroll').forEach(el => { el.scrollLeft = el.scrollWidth; heatH = el.offsetHeight || heatH; });
   }
+  /* the habits the old all-time card listed, as one quiet line: usual weekday, usual hour, most used routine */
+  function isSyntheticStart(x){
+    if(isNum(x.end) || isNum(x.dur)) return false;
+    const d = new Date(x.start);
+    return d.getHours() === 12 && d.getMinutes() === 0 && d.getSeconds() === 0;
+  }
+  function hourLabel(h){ try{ return new Date(2020, 0, 1, h).toLocaleTimeString(undefined, {hour:'numeric'}); }catch(e){ return h + ':00'; } }
+  function habitLine(){
+    return cached('habits', () => {
+      const ss = Calc.sessions();
+      if(ss.length < 4) return '';
+      const cnt = new Map(), hours = new Array(24).fill(0), dows = new Array(7).fill(0);
+      for(const x of ss){
+        if(validKey(x.date)) dows[D.dow(x.date)]++;
+        if(isNum(x.start) && !isSyntheticStart(x)) hours[new Date(x.start).getHours()]++;
+        if(x.bonus) continue;
+        const key = x.tplId ? 't:' + x.tplId : 'n:' + (x.name || 'Workout');
+        const c = cnt.get(key) || {n:0, tplId: x.tplId || null, name: x.name || 'Workout'};
+        c.n++; cnt.set(key, c);
+      }
+      let ph = -1; hours.forEach((c, h) => { if(c > 0 && (ph < 0 || c > hours[ph])) ph = h; });
+      let pd = -1; dows.forEach((c, d) => { if(c > 0 && (pd < 0 || c > dows[pd])) pd = d; });
+      let fav = null; cnt.forEach(c => { if(!fav || c.n > fav.n) fav = c; });
+      const parts = [];
+      if(pd >= 0) parts.push(D.dayName(pd, 'long') + 's');
+      if(ph >= 0) parts.push('around ' + hourLabel(ph));
+      if(fav && fav.n > 1){ const tpl = fav.tplId ? Tpl.get(fav.tplId) : null; parts.push((tpl ? tpl.name : fav.name) + '\u00a0' + fav.n + '×'); }
+      return parts.length ? 'Most often: ' + parts.join(' · ') : '';
+    });
+  }
   function heatCard(){
     const h = heatData();
     let grid;
@@ -568,10 +604,11 @@
           <div class="pg-tot-hd"><span class="pg-eyebrow">All time</span><span class="pg-tot-since">${esc('Since ' + D.monthName(sk, true) + (light ? ' · ' + plural(light, 'light session') + ' included' : ''))}</span></div>
           <div class="pg-mo-grid n4">
             <div><div class="pg-mo-v num">${esc(F.int(tot.sessions))}</div><div class="pg-lbl">${tot.sessions === 1 ? 'Workout' : 'Workouts'}</div></div>
-            <div><div class="pg-mo-v num">${tot.dur ? esc(F.dur(tot.dur)) : '<span class="faint">—</span>'}</div><div class="pg-lbl">Time</div></div>
+            <div><div class="pg-mo-v num">${tot.dur ? durBrief(tot.dur) : '<span class="faint">—</span>'}</div><div class="pg-lbl">Time</div></div>
             <div><div class="pg-mo-v num">${esc(v.n)}<small>${esc(v.u)}</small></div><div class="pg-lbl">Volume</div></div>
             <div><div class="pg-mo-v num${prs ? ' pg-sun' : ''}">${esc(F.int(prs))}</div><div class="pg-lbl">${prs === 1 ? 'Record' : 'Records'}</div></div>
           </div>
+          ${habitLine() ? `<div class="pg-foot">${esc(habitLine())}</div>` : ''}
         </div>
       </section>`;
   }

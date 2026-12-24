@@ -146,7 +146,7 @@ button.pg-ins:active{background:var(--surface-2);}
 .pg-month-top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .pg-month-go{display:inline-flex;align-items:center;gap:2px;color:var(--accent-ink);font-size:14px;font-weight:700;margin-right:-4px;}
 .pg-mo-grid{display:grid;gap:10px;margin-top:12px;}
-.pg-mo-grid.n4{grid-template-columns:minmax(0,.8fr) minmax(0,1.15fr) minmax(0,1.1fr) minmax(0,.8fr);}
+.pg-mo-grid.n4{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.3fr) minmax(0,.9fr);}
 .pg-mo-grid.n3{grid-template-columns:repeat(3,minmax(0,1fr));}
 .pg-mo-grid > div{min-width:0;display:block;}
 .pg-mo-v{font-size:20px;font-weight:800;letter-spacing:-.015em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}

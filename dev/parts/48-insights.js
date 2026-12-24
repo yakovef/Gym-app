@@ -315,7 +315,8 @@
         if(typeof Grove !== 'undefined' && Grove.week){
           let w = D.weekStart(k0);
           if(w < k0) w = D.add(w, 7);
-          for(; w <= k1; w = D.add(w, 7)){ try{ weeks.push(Grove.week(w)); }catch(e){ logError(e, 'insights.weeks'); } }
+          const tk = D.today();
+          for(; w <= k1 && w <= tk; w = D.add(w, 7)){ try{ weeks.push(Grove.week(w)); }catch(e){ logError(e, 'insights.weeks'); } }   /* no weeks that have not begun */
         }
 
         const p0 = D.addMonths(k0, -1), p1 = D.add(k0, -1);
