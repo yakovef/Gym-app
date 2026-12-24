@@ -84,9 +84,10 @@ const open = async () => { const t = await boot({ seed, file: PREVIEW }); await 
   console.log('   replace, main write fails, says:', JSON.stringify(s).slice(0, 400));
   ok(await t.eval(() => localStorage.getItem('gymlog.next')) === mainBefore, 'Replace, main write fails: the stored log is still the old one (63)');
   ok(await t.eval(() => S.sessions.length) === N0 || s.toasts.some(x => /storage is full|not be saved|n.t saved/i.test(x)) || s.banner.some(x => /storage/i.test(x)), 'Replace, main write fails: the owner is told the replacement is not stored', { mem: await t.eval(() => S.sessions.length), toasts: s.toasts, banner: s.banner });
-  // the copies share one key now; the one made for this import must be in storage (not only in memory)
-  const snap = await t.eval(() => { const c = localStorage.getItem('gymlog.next.snapshots') && Store.getSnapshots().find(x => /before import/.test(x.reason)); return c ? { state: { sessions: c.state.sessions } } : null; });
-  ok(snap && snap.state.sessions.length === N0, 'Replace: the safety copy holds the 63 workouts', snap && snap.state.sessions.length);
+  // a refused Replace changes nothing: the log in the app is the old one, and the safety copy that was made first is
+  // taken back too (there is nothing to undo, and a full phone must not get fuller with every attempt)
+  const after = await t.eval(() => ({ mem: S.sessions.length, copy: Store.getSnapshots().some(x => /before import/.test(x.reason)) }));
+  ok(after.mem === N0 && after.copy === false, 'Replace, main write fails: the log in the app is the old one (63) and no safety copy is left behind', after);
   await t.close();
 }
 { // d. "Copy my log again" when the safety copy cannot be written

@@ -454,17 +454,28 @@ const Store = {
   },
   /* Preview channel only: throw the preview data away and copy the live app's data again. */
   recopyLive(){
+    this.recopyWhy = 'nolog';
     if(CHANNEL !== 'preview') return false;
     let obj = null;
     try{ const live = localStorage.getItem(LIVE_KEY); obj = live ? JSON.parse(live) : null; }catch(e){ obj = null; }
     if(!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    /* all or nothing: the safety copy of the preview's log, the fresh copy, the workout in progress, half-written
+       forms and the record of what both logs have in common either all change or are all put back (see _hold) */
+    this.recopyWhy = 'nocopy';
+    let back = null;
+    try{ back = this._hold(this._snapKeys().concat([STORE_KEY, ACTIVE_KEY, BASE_KEY], this._draftKeys())); }catch(e){ return false; }
+    const hadActive = this._hadActive;
+    if(!this.snapshot('before copying again')){ back(); return false; }
     const keepTheme = S.settings.theme, keepSeason = S.settings.accent;
-    this.replace(obj);
+    this.replace(obj, true);
     S.settings.theme = keepTheme; S.settings.accent = keepSeason;
     S.meta.preview = {copiedAt: Date.now(), sessions: S.sessions.length};
-    S.active = null; this._hadActive = true; this.flushActive();
-    this.commit(); this.flush(true);
+    S.active = null; this.rev++;
+    if(!this.flush(true, true)){ back(); this._hadActive = hadActive; this.emit('change'); this.recopyWhy = 'noroom'; return false; }
+    this._hadActive = true; this.flushActive();
+    this.emit('change');
     this._baseSync();
+    this.recopyWhy = '';
     return true;
   },
   /* Preview channel: for every workout, routine, body entry and goal, a fingerprint of the content this log and the
@@ -474,11 +485,15 @@ const Store = {
      the preview's own key is written. */
   _baseSync(){
     if(CHANNEL !== 'preview' || !S) return false;
+    /* only a log that is stored counts: one that is in memory but could not be written is not what a relaunch finds */
+    if(this.loadFailed || this._unread || !this.lastWriteOk) return false;
     try{
       const raw = localStorage.getItem(LIVE_KEY); if(!raw) return false;
       let o = null; try{ o = JSON.parse(raw); }catch(e){ return false; }        /* the app's log cannot be read: nothing to compare with, and not this build's error to note */
       if(!o || typeof o !== 'object' || Array.isArray(o)) return false;
       const live = normalizeState(o);
+      /* the bring-over the app's log carries: an entry says "in common while the app's log carried this one" */
+      const cur = (o.meta && isNum(o.meta.previewAdopted) && o.meta.previewAdopted > 0) ? o.meta.previewAdopted : 0;
       let base = null; try{ base = JSON.parse(localStorage.getItem(BASE_KEY) || 'null'); }catch(e){ base = null; }
       if(!base || typeof base !== 'object' || Array.isArray(base)) base = {};
       let dirty = false;
@@ -487,10 +502,18 @@ const Store = {
         const theirs = new Map(live[list].filter(x => x && x[key] != null).map(x => [x[key], x]));
         for(const x of S[list]){
           if(!x || x[key] == null || !theirs.has(x[key])) continue;
+          const k = x[key], had = Object.prototype.hasOwnProperty.call(base[list], k) && typeof base[list][k] === 'string';
+          const old = had ? base[list][k] : '', cut = old.indexOf('@'), oldAt = cut < 0 ? 0 : (+old.slice(cut + 1) || 0);
           const t = this._content(x);
-          if(t !== this._content(theirs.get(x[key]))) continue;        /* the content itself, not its fingerprint */
+          if(t !== this._content(theirs.get(k))){        /* the content itself, not its fingerprint */
+            /* recorded under a bring-over that the app's log no longer carries (it was undone there): what was in
+               common then says nothing about the log the app has now */
+            if(had && oldAt > cur){ delete base[list][k]; dirty = true; }
+            continue;
+          }
           const fp = t.length + ':' + this._hash(t);
-          if(base[list][x[key]] !== fp){ base[list][x[key]] = fp; dirty = true; }
+          if(had && (cut < 0 ? old : old.slice(0, cut)) === fp && oldAt <= cur) continue;
+          base[list][k] = cur ? fp + '@' + cur : fp; dirty = true;
         }
       }
       if(dirty) localStorage.setItem(BASE_KEY, JSON.stringify(base));
@@ -550,6 +573,10 @@ const Store = {
       if(o && typeof o === 'object' && !Array.isArray(o) && Array.isArray(o.sessions)){
         const p = normalizeState(o), seen = this._pvSeen(), base = this._pvBase(baseRaw);
         const open = (was, k, x) => was[k] === undefined || was[k] !== this._fp(x);      /* not decided on in this form */
+        /* what the preview recorded as in common, as far as it holds for THIS log: an entry made under a bring-over
+           that this log does not carry (it was undone here) says nothing about it */
+        const cur = (isNum(S.meta.previewAdopted) && S.meta.previewAdopted > 0) ? S.meta.previewAdopted : 0;
+        const rec = (v) => { if(typeof v !== 'string') return undefined; const i = v.indexOf('@'); return i < 0 ? v : ((+v.slice(i + 1) || 0) > cur ? undefined : v.slice(0, i)); };
         info = {sessions: p.sessions.length, extra: 0, last: '', more: 0, changed: 0, both: 0, unsure: 0, fresh: {}, diff: {}};
         for(const [list, key] of this._PV_LISTS){
           const mine = new Map(S[list].map(x => [x[key], x])), was = seen[list] || {};
@@ -562,11 +589,15 @@ const Store = {
               fresh++;
               if(list === 'sessions' && x.date && x.date > info.last) info.last = x.date;
             } else if(this._content(mine.get(x[key])) !== this._content(x) && open(was, x[key], x)){
+              const was0 = Object.prototype.hasOwnProperty.call(common, x[key]) ? rec(common[x[key]]) : undefined;
+              /* decided on before in another form: the preview has changed it since then, whatever the record says
+                 (the record is only brought up to date when the preview starts) */
+              const again = Object.prototype.hasOwnProperty.call(was, x[key]) && typeof was[x[key]] === 'string';
               /* the preview still holds what both logs last had in common: the edit was made here, nothing to ask */
-              const was0 = Object.prototype.hasOwnProperty.call(common, x[key]) ? common[x[key]] : undefined;
-              if(typeof was0 === 'string' && was0 === this._fp(x)) continue;
+              if(!again && typeof was0 === 'string' && was0 === this._fp(x)) continue;
               diff.push(x[key]);
-              if(typeof was0 !== 'string') info.unsure++;
+              if(again){ if(was[x[key]] !== this._fp(mine.get(x[key]))) info.both++; }
+              else if(typeof was0 !== 'string') info.unsure++;
               else if(was0 !== this._fp(mine.get(x[key]))) info.both++;
             }
           }
@@ -624,7 +655,9 @@ const Store = {
       }
     }
     /* everything the preview holds right now counts as decided on */
-    const stamp = Date.now(), now = {'@': stamp};
+    /* later than the one this log carries, whatever the phone's clock says: the record of what both logs have in
+       common is read by it (see _baseSync) */
+    const stamp = Math.max(Date.now(), (isNum(S.meta.previewAdopted) ? S.meta.previewAdopted : 0) + 1), now = {'@': stamp};
     for(const [list, key] of this._PV_LISTS){ now[list] = {}; p[list].forEach(x => { if(x && x[key] != null) now[list][x[key]] = this._fp(x); }); }
     for(const m of this._PV_MAPS){ now[m] = {}; Object.keys(p[m] || {}).forEach(k => { now[m][k] = this._fp(p[m][k]); }); }
     this._pvCache = null;
@@ -654,8 +687,9 @@ const Store = {
         const x = Object.prototype.hasOwnProperty.call(c.pool, r) ? c.pool[r] : null;
         if(x && typeof x === 'object' && x.id != null && !here.has(String(x.id)) && !there.has(String(x.id))) only.add(String(x.id));
       }
-      let aside = false; try{ aside = localStorage.getItem(sk + 's.unreadable') != null; }catch(e){}
-      return {copies: c.gens.length, only: only.size, unreadable: !!c.bad || aside};
+      let aside = false; try{ aside = this._asideKeys(sk + 's').some(k => localStorage.getItem(k) != null); }catch(e){}
+      let damaged = 0; try{ for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if(k && k.indexOf(PREVIEW_KEY + '.unreadable.') === 0) damaged++; } }catch(e){}
+      return {copies: c.gens.length, only: only.size, unreadable: !!c.bad || aside, damaged};
     }catch(e){ logError(e, 'preview.copies'); return null; }
   },
   previewBytes(){ if(CHANNEL !== 'live') return 0; let n = 0; for(const k of this._pvKeys()){ try{ n += (k.length + (localStorage.getItem(k) || '').length) * 2; }catch(e){} } return n; },
@@ -673,15 +707,18 @@ const Store = {
   /* for modules that mutate S without commit (e.g. while typing): schedule a save */
   markDirty(){ this.saveSoon(); },
   saveSoon: null, /* assigned below (debounced) */
-  _write(key, value, quiet){
+  /* soft: a write the owner's data does not depend on (a safety copy): a failure is told by whoever asked for it
+     and does not turn on the "storage is full, new data isn't being saved" state */
+  _write(key, value, quiet, soft){
     try{ localStorage.setItem(key, value); if(key === STORE_KEY){ this.quotaHit = false; this.storageOk = true; } return true; }
     catch(e){
+      if(soft) return false;
       if(!quiet) logError(e, 'store.write');
       const quota = !!(e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || /quota/i.test(e.message || '')));
       if(quota) this.quotaHit = true; else this.storageOk = false;
       if(!quiet && (!this._warnedAt || Date.now() - this._warnedAt > 60000)){
         this._warnedAt = Date.now();
-        try{ UI.toast(quota ? 'Storage is full — your latest changes may not be saved. Export a backup in Profile › Backup & data.' : 'This browser is blocking storage — nothing can be saved here.', {type:'err', ms:7000}); }catch(_){}
+        try{ UI.toast(quota ? 'Storage is full — your latest changes may not be saved. Export a backup under Backup and data.' : 'This browser is blocking storage — nothing can be saved here.', {type:'err', ms:7000}); }catch(_){}
       }
       try{ App.updateChrome(); }catch(_){}
       return false;
@@ -694,18 +731,28 @@ const Store = {
      one is not written over unseen: it goes into a safety copy (the log as it is now, with that workout in
      progress), from where it can be brought back once the one on screen is finished.
      Returns true (the workout in memory is another one now), 'kept' (the stored one went into a safety copy) or false. */
-  _adoptDraft(){
+  /* A workout in progress with ticked sets is in storage, unseen by this instance, and another one is on screen: the
+     stored one goes into a safety copy ('kept') before the one on screen may be written in its place. With no room
+     for that copy it stays where it is ('held'), and flushActive does not store the one on screen until there is.
+     false: nothing in storage needs keeping. */
+  _keepStoredDraft(){
     const done = (a) => (a && Array.isArray(a.ex)) ? a.ex.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.filter(s => s && s.done).length : 0), 0) : 0;
-    if(S.active && done(S.active)){
-      try{
-        const raw = localStorage.getItem(ACTIVE_KEY), a = raw ? sanitizeActive(JSON.parse(raw)) : null;
-        if(!a || a.id === S.active.id || !done(a)) return false;
-        const c = this._copiesRead(); if(c.blocked) return false;
+    try{
+      const raw = localStorage.getItem(ACTIVE_KEY), a = raw ? sanitizeActive(JSON.parse(raw)) : null;
+      if(!a || !S.active || a.id === S.active.id || !done(a)){ this._draftHeld = false; return false; }
+      const c = this._copiesRead();
+      if(!c.blocked){
         c.gens.push(this._genOf(c.pool, {at: Date.now(), reason: 'a workout in progress found in storage', state: Object.assign({}, S, {active: a})}));
         this._copiesPrune(c);
-        return this._copiesWrite(c) === true ? 'kept' : false;
-      }catch(e){ logError(e, 'store.active.kept'); return false; }
-    }
+        if(this._copiesWrite(c) === true){ this._draftHeld = false; return 'kept'; }
+      }
+      this._draftHeld = true;
+      return 'held';
+    }catch(e){ logError(e, 'store.active.kept'); this._draftHeld = false; return false; }
+  },
+  _adoptDraft(){
+    const done = (a) => (a && Array.isArray(a.ex)) ? a.ex.reduce((n, e) => n + (Array.isArray(e.sets) ? e.sets.filter(s => s && s.done).length : 0), 0) : 0;
+    if(S.active && done(S.active)) return this._keepStoredDraft();
     try{
       const raw = localStorage.getItem(ACTIVE_KEY); if(!raw) return false;
       const a = sanitizeActive(JSON.parse(raw)); if(!a) return false;
@@ -723,6 +770,7 @@ const Store = {
       else if(cur && cur.name === 'workout' && draft === true){ try{ if(ae && ae.blur) ae.blur(); }catch(e){} Router.refresh(); }
       else if(cur && !Router.overlays().length && !(ae && /INPUT|TEXTAREA/.test(ae.tagName))) Router.refresh();
       if(draft === 'kept') UI.toast('Another workout in progress was found in storage. It is kept as a safety copy under Backup and data.', {ms:7000});
+      else if(draft === 'held') UI.toast('Another workout in progress is stored on this phone, and there is no room to keep both. Until some space is freed under Backup and data, the workout on screen is not being saved.', {type:'err', ms:10000});
       else if(whole) UI.toast('Your log was found and loaded', {type:'ok', ms:4000});
       else if(draft) UI.toast('Your workout in progress was found', {type:'ok', ms:4000});
       App.updateChrome();
@@ -776,17 +824,24 @@ const Store = {
   },
   saveActiveSoon: null,
   /* Persist (or clear) the in-progress workout. The draft is only removed once the main data is safely saved. */
-  flushActive(){
+  flushActive(quiet){
     if(!S) return false;
     try{
       if(S.active){
         /* an instance that has not seen the stored log yet looks first (flush), so that a workout in progress which
            is in storage unseen is found before another one is written over it */
-        if(this._unread){ const ok = this.flush(); if(!ok && this._unread && !this.storageOk) return false; if(!S.active) return true; }
-        const ok = this._write(ACTIVE_KEY, JSON.stringify(S.active)); if(ok) this._hadActive = true; return ok;
+        if(this._unread){ const ok = this.flush(false, quiet); if(!ok && this._unread && !this.storageOk) return false; if(!S.active) return true; }
+        /* another workout in progress is in storage and could not be kept as a safety copy yet: try again; until
+           that works it stays where it is and this one is not stored (the warning at the top says so) */
+        if(this._draftHeld){
+          const r = this._keepStoredDraft();
+          if(r === 'held'){ try{ App.updateChrome(); }catch(e){} return false; }
+          if(r === 'kept'){ try{ App.updateChrome(); UI.toast('The other workout in progress is now kept as a safety copy under Backup and data. This one is being saved again.', {ms:7000}); }catch(e){} }
+        }
+        const ok = this._write(ACTIVE_KEY, JSON.stringify(S.active), quiet); if(ok) this._hadActive = true; return ok;
       }
       if(!this._hadActive) return true;          /* never delete another tab's draft */
-      if(!this.flush()) return false;            /* finished workout not stored yet → keep the draft */
+      if(!this.flush(false, quiet)) return false;            /* finished workout not stored yet → keep the draft */
       localStorage.removeItem(ACTIVE_KEY); this._hadActive = false; return true;
     }catch(e){ logError(e, 'store.active'); return false; }
   },
@@ -806,7 +861,10 @@ const Store = {
   _SNAP_LISTS: [['sessions', 'id', 's'], ['templates', 'id', 't'], ['body', 'date', 'b'], ['goals', 'id', 'g']],
   _snapLegacyKeys(){ return [SNAP_KEY, SNAP_KEY + '.reset', SNAP_KEY + '.prev', SNAP_KEY + '.reset.prev']; },
   /* every key that holds safety copies (for the room they take, and for deleting them) */
-  _snapKeys(){ return [COPIES_KEY, COPIES_KEY + '.unreadable'].concat(this._snapLegacyKeys()); },
+  /* where text from the shared key that cannot be read is put aside: three places, so that a second and a third
+     different text do not write over the first */
+  _asideKeys(ck){ const a = (ck || COPIES_KEY) + '.unreadable'; return [a, a + '.2', a + '.3']; },
+  _snapKeys(){ return [COPIES_KEY].concat(this._asideKeys(), this._snapLegacyKeys()); },
   _snapRead(key){ try{ const r = localStorage.getItem(key); const o = r ? JSON.parse(r) : null; return (o && o.state && typeof o.state === 'object' && !Array.isArray(o.state)) ? o : null; }catch(e){ return null; } },
   /* put one value into the pool and return its reference; the same content always gets the same reference */
   _poolPut(pool, tag, key, val){
@@ -912,24 +970,31 @@ const Store = {
     /* text in the shared key that cannot be read is put aside, never thrown away. A failure is told by whoever
        asked for the copy (a Replace or a reset is refused with its own words), not by a general warning; and a
        write that fails leaves every key as it was. */
-    const json = JSON.stringify({v: 1, pool: c.pool, gens: c.gens}), AS = COPIES_KEY + '.unreadable';
+    const json = JSON.stringify({v: 1, pool: c.pool, gens: c.gens});
     /* another tab of the app wrote the key since it was read here: 'stale', and whoever asked builds again on
        what is there now (this narrows the moment in which two tabs can write over each other; it cannot close it) */
     let cur = null; try{ cur = localStorage.getItem(COPIES_KEY); }catch(e){ return false; }
     if(cur !== c.raw) return 'stale';
-    let had = null, aside = false;
+    /* the text goes to the first free place aside, unless it is there already; an older text stays where it is
+       (with all three places taken it goes behind the last one) */
+    let AK = null, had = null, keep = null, aside = false;
     if(c.bad){
-      try{ had = localStorage.getItem(AS); }catch(e){ return false; }
-      if(had !== c.bad) aside = this._write(AS, c.bad, true) ? 'first' : 'after';
+      const slots = this._asideKeys(); let vals = null;
+      try{ vals = slots.map(k => localStorage.getItem(k)); }catch(e){ return false; }
+      if(!vals.some(v => v === c.bad)){
+        let i = vals.indexOf(null);
+        if(i < 0 && vals[slots.length - 1].indexOf(c.bad) < 0) i = slots.length - 1;
+        if(i >= 0){ AK = slots[i]; had = vals[i]; keep = had === null ? c.bad : had + '\n' + c.bad; aside = this._write(AK, keep, true, true) ? 'first' : 'after'; }
+      }
     }
-    if(!this._write(COPIES_KEY, json, true)){
-      if(aside === 'first'){ try{ if(had === null) localStorage.removeItem(AS); else localStorage.setItem(AS, had); }catch(e){} }
+    if(!this._write(COPIES_KEY, json, true, true)){
+      if(aside === 'first'){ try{ if(had === null) localStorage.removeItem(AK); else localStorage.setItem(AK, had); }catch(e){} }
       return false;
     }
     /* there was no room to hold that text twice: now that the copies have taken its place it goes aside; and when it
        does not fit even so, it goes back where it was and no copy is made */
-    if(aside === 'after' && !this._write(AS, c.bad, true)){
-      if(!this._write(COPIES_KEY, c.bad, true)) logError(new Error('text that could not be read was not put back'), 'copies.aside');
+    if(aside === 'after' && !this._write(AK, keep, true, true)){
+      if(!this._write(COPIES_KEY, c.bad, true, true)) logError(new Error('text that could not be read was not put back'), 'copies.aside');
       return false;
     }
     c.bad = null;
@@ -941,7 +1006,22 @@ const Store = {
      opts.without = a copy to leave out of what is stored (see restoreSnapshot). */
   snapshot(reason, opts){
     if(!S) return false;
-    if(this._bare() && !S.active) return true;
+    if(this._bare() && !S.active){
+      if(!(opts && opts.without)) return true;
+      /* nothing here is worth a copy, but the copy that is about to be put back gives up its place all the same:
+         after a reset on a full phone that is the room its log needs */
+      try{
+        for(let tries = 0; tries < 4; tries++){
+          const c = this._copiesRead(); if(c.blocked) return false;
+          const n = c.gens.length; c.gens = c.gens.filter(g => g.id !== opts.without);
+          if(c.gens.length === n) return true;
+          this._copiesPrune(c);
+          const r = this._copiesWrite(c);
+          if(r !== 'stale') return r;
+        }
+        return false;
+      }catch(e){ logError(e, 'snapshot'); return false; }
+    }
     try{
       const at = Date.now();
       for(let tries = 0; tries < 4; tries++){
@@ -979,7 +1059,7 @@ const Store = {
   snapshotBytes(){ let n = 0; for(const k of this._snapKeys()){ try{ const v = localStorage.getItem(k); if(v) n += (k.length + v.length) * 2; }catch(e){} } return n; },
   dropSnapshots(){ let n = 0; for(const k of this._snapKeys()){ try{ if(localStorage.getItem(k) != null){ localStorage.removeItem(k); n++; } }catch(e){} } return n; },
   /* safety copies are in storage that this version cannot read (the owner may delete them on the Data screen) */
-  copiesUnreadable(){ try{ if(localStorage.getItem(COPIES_KEY + '.unreadable') != null) return true; const c = this._copiesRead(); return !!c.bad; }catch(e){ return false; } },
+  copiesUnreadable(){ try{ if(this._asideKeys().some(k => localStorage.getItem(k) != null)) return true; const c = this._copiesRead(); return !!c.bad; }catch(e){ return false; } },
   getSnapshot(key){ const all = this.getSnapshots(); return (key ? all.find(x => x.key === key) : all[0]) || null; },
   /* What is in memory and in the given storage keys right now. Returns a function that puts all of it back exactly:
      for something that replaces the log and then cannot be completed. Only for operations that put a NEW object
@@ -1038,7 +1118,8 @@ const Store = {
     this.loadFailed = null;
     S = this.s = st; S.active = active;
     this.rev++;
-    const ok = this.flush(true, quiet); this.flushActive(); this.emit('change');
+    /* the workout in progress in storage belongs to the stored log: it is only touched once the new log is stored */
+    const ok = this.flush(true, quiet); if(ok) this.flushActive(quiet); this.emit('change');
     return ok;                    /* false: the log is in memory but could not be stored */
   },
   /* Drop the unreadable-data block and start using the (fresh) in-memory state. */
@@ -1097,7 +1178,10 @@ const Store = {
        was (see _hold) and the owner is told, instead of a log that is on screen but not on the phone */
     const pristine = parsed.kind === 'v2' && !S.profile.onboarded && !S.sessions.length && !S.templates.length && !S.body.length;
     let back = null;
-    if(parsed.kind === 'v2' && (mode === 'replace' || pristine)){ try{ back = this._hold(this._snapKeys().concat([STORE_KEY, ACTIVE_KEY], this._draftKeys())); }catch(e){ back = null; } }
+    if(mode === 'replace' || pristine){ try{ back = this._hold(this._snapKeys().concat([STORE_KEY, ACTIVE_KEY], this._draftKeys())); }catch(e){ back = null; } }
+    const NOROOM = 'There is not enough room on this phone for this backup, so nothing was changed. Free some space under Backup and data (safety copies you no longer need, the preview’s data), then try again.';
+    /* storage blocked altogether: the app works in memory, as everywhere else in that state; say so once */
+    const blocked = () => { if(!this._warnedAt || Date.now() - this._warnedAt > 60000){ this._warnedAt = Date.now(); try{ UI.toast('This browser is blocking storage — nothing can be saved here.', {type:'err', ms:7000}); }catch(e){} } };
     const snapOk = (opts && typeof opts.snapOk === 'boolean') ? opts.snapOk : this.snapshot('before import');
     if(mode === 'replace' && !snapOk) throw new Error('Couldn’t make a safety copy first (storage may be full). Export a backup, free some space and try again.');
     this.loadFailed = null;
@@ -1107,12 +1191,8 @@ const Store = {
       if(mode === 'replace' || pristine){
         const act = S.active;
         const stored = this.replace(parsed.state, true);
-        if(!stored && this.quotaHit && back){
-          back(); this.emit('change');
-          throw new Error('There is not enough room on this phone for this backup, so nothing was changed. Free some space under Backup and data (safety copies you no longer need, the preview’s data), then try again.');
-        }
-        /* storage blocked altogether: the app works in memory, as everywhere else in that state; say so once */
-        if(!stored && !this.quotaHit && (!this._warnedAt || Date.now() - this._warnedAt > 60000)){ this._warnedAt = Date.now(); try{ UI.toast('This browser is blocking storage — nothing can be saved here.', {type:'err', ms:7000}); }catch(e){} }
+        if(!stored && this.quotaHit && back){ back(); this.emit('change'); throw new Error(NOROOM); }
+        if(!stored && !this.quotaHit) blocked();
         if(act){ S.active = act; this.flushActive(); }
         return {added: parsed.state.sessions.length, stored};
       }
@@ -1139,14 +1219,24 @@ const Store = {
       this.commit();
       return {added, routines, body, goals, own, prefs, stored: this.flush()};
     }
-    /* legacy */
+    /* legacy (a backup in the first version's format) */
     if(mode === 'replace'){
-      const fresh = defaultState(); fresh.profile = S.profile; fresh.settings = S.settings; fresh.meta = S.meta; fresh.active = S.active;
-      S = this.s = normalizeState(fresh); S.active = sanitizeActive(fresh.active);
+      /* built from copies of the profile, the settings and the notes of the log, so that the log of before stays
+         exactly what it was: it is put back when the new one cannot be stored */
+      const fresh = defaultState(), dup = (x) => JSON.parse(JSON.stringify(x)), act = S.active;
+      fresh.profile = dup(S.profile); fresh.settings = dup(S.settings); fresh.meta = dup(S.meta);
+      S = this.s = normalizeState(fresh); S.active = act;
+      const res = Legacy.mergeInto(S, parsed.raw.sessions || []);
+      this.rev++;
+      const stored = this.flush(true, true);
+      if(!stored && this.quotaHit && back){ back(); this.emit('change'); throw new Error(NOROOM); }
+      if(!stored && !this.quotaHit) blocked();
+      this.commit();
+      return Object.assign({}, res, {stored});
     }
     const res = Legacy.mergeInto(S, parsed.raw.sessions || []);
-    this.commit(); this.flush();
-    return res;
+    this.commit();
+    return Object.assign({}, res, {stored: this.flush()});
   },
 };
 Store.saveSoon = debounce(() => Store.flush(), 250);
@@ -2322,7 +2412,7 @@ const Router = {
     try{ html = def.render(r.params || {}); }
     catch(e){
       logError(e, 'render:' + r.name);
-      html = UI.hdr({title:'Something went wrong', back: true}) + UI.empty({icon:'warn', title:'This screen failed to load', text:'Your data is safe. Try again, or go back to Home.', cta:{label:'Go to Home', act:'nav:tab', data:{tab:'home'}}});
+      html = UI.hdr({title:'Something went wrong', back: true}) + UI.empty({icon:'warn', title:'This screen failed to load', text:'Your data is safe. Try again, or go back to the Forest.', cta:{label:'Back to the Forest', act:'nav:tab', data:{tab:'home'}}});
     }
     view.innerHTML = html;
     view.classList.remove('screen-enter', 'screen-back', 'screen-fade');
@@ -3331,10 +3421,10 @@ const App = {
   /* persistent warning when nothing can be saved */
   _sysBanner(){
     let el = document.getElementById('sys-banner');
-    const msg = !Store.storageOk ? 'Storage is blocked here (private browsing?) — workouts won’t be saved.' : (Store.quotaHit ? 'Storage is full — new data isn’t being saved.' : (Store.loadFailed ? 'Your saved data couldn’t be read — nothing is being saved until you choose what to do.' : ''));
+    const msg = !Store.storageOk ? 'Storage is blocked here (private browsing?) — workouts won’t be saved.' : ((Store.quotaHit || Store._draftHeld) ? 'Storage is full — new data isn’t being saved.' : (Store.loadFailed ? 'Your saved data couldn’t be read — nothing is being saved until you choose what to do.' : ''));
     if(!msg){ if(el) el.remove(); return; }
     if(!el){ el = document.createElement('div'); el.id = 'sys-banner'; el.className = 'sys-banner'; document.getElementById('app').prepend(el); }
-    const html = `${ic('warn')}<span>${esc(msg)}</span>${Store.loadFailed ? '<button data-act="app:recover">Fix</button>' : (Store.quotaHit ? '<button data-act="app:backup">Back up</button>' : '')}`;
+    const html = `${ic('warn')}<span>${esc(msg)}</span>${Store.loadFailed ? '<button data-act="app:recover">Fix</button>' : ((Store.quotaHit || Store._draftHeld) ? '<button data-act="app:backup">Back up</button>' : '')}`;
     if(el.innerHTML !== html) el.innerHTML = html;
   },
   /* shown when saved data could not be parsed at launch */
@@ -3361,11 +3451,18 @@ Act.on({
   'app:resume': () => Workout.resume(),
   'app:backup': () => Backup.run(),
   'app:recover': () => App.recover(),
-  'app:recoverSnap': async (el) => { const ov = UI._ovFor(el); if(Store.restoreSnapshot()){ if(ov) ov.close(); UI.toast('Safety copy restored', {type:'ok'}); Router.tab('home'); } else UI.toast('No safety copy found', {type:'err'}); },
+  'app:recoverSnap': async (el) => {
+    const ov = UI._ovFor(el);
+    if(!Store.getSnapshot()){ UI.toast('No safety copy found', {type:'err'}); return; }
+    if(Store.restoreSnapshot()){ if(ov) ov.close(); UI.toast('Safety copy restored', {type:'ok'}); Router.tab('home'); }
+    else UI.alert({title:'Nothing was changed', msg: Store.storageOk ? 'There is not enough room on this phone to bring the safety copy back. Copy the damaged data first if you want to keep it, free some space, then try again.' : 'This browser is blocking storage, so the safety copy cannot be brought back here.', icon:'warn'});
+  },
   'app:recoverImport': async (el) => {
     const text = await Files.pickText(); if(!text) return;
     let parsed; try{ parsed = Store.parseImport(text); }catch(e){ UI.alert({title:'Can’t import this', msg: e.message, icon:'warn'}); return; }
-    try{ Store.applyImport(parsed, 'replace'); }catch(e){ Store.loadFailed = null; Store.applyImport(parsed, 'merge'); }
+    /* a backup that cannot be stored changes nothing (applyImport puts everything back): say why and stay here */
+    try{ Store.applyImport(parsed, 'replace'); }
+    catch(e){ UI.alert({title:'Nothing was imported', msg: (e && e.message) || 'The backup could not be imported.', icon:'warn'}); return; }
     const ov = UI._ovFor(el); if(ov) ov.close();
     UI.toast('Backup imported — ' + plural(S.sessions.length, 'workout'), {type:'ok'}); Router.tab('home');
   },

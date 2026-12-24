@@ -263,3 +263,22 @@ once more: 13 findings, 12 fixed, one accepted. What it changed:
 - Accepted: two tabs of the app that each make a safety copy within a few milliseconds can write over one another
   (the window was narrowed; a person cannot tap in two tabs that close together, and nothing makes a copy by itself).
 
+A sixth check (one verifier, `tools/qa-st3-*`, run by `tools/run-st2.sh`) attacked only the code that the fifth audit's
+fixes had added: 8 findings, one of them possible in ordinary use, seven far-fetched (a full phone at exactly the
+wrong tap, two tabs, a backup from the first version). All eight are fixed:
+
+- **Undoing a bring-over brings the offer back even when the preview was opened in between.** The preview had by then
+  recorded the brought-over versions as "in common". The record now carries the bring-over it was made under, and an
+  entry from a bring-over that the app's log no longer carries is ignored.
+- **A decision comes before the record.** An item the owner decided on before, whose preview version has changed
+  since, is asked about whatever the record says (a rename made back in a preview tab that was never reloaded).
+- **"Copy my log again", a Replace with a first-version backup and the recovery sheet's import are all or nothing**,
+  like every other Replace: no "Copied 93 workouts" for a copy that is not on the phone.
+- **Two workouts in progress and no room to keep both:** the stored one stays where it is and the one on screen is
+  not stored until there is room (the app says so), instead of the stored one being written over.
+- **Undoing a reset works on a full phone**, a second unreadable copies text does not write over the first, and a
+  safety copy that cannot be made no longer leaves "Storage is full — new data isn't being saved" on screen.
+
+Still not covered by any of this: a real phone's quota (every "full phone" here is a counted limit in a test browser),
+Safari itself, and two tabs at the same instant.
+

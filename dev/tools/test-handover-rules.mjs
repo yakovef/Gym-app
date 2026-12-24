@@ -7,6 +7,9 @@
 //  H4 preview data of an earlier build (no record): everything that differs is asked about, as before; opening the
 //     new preview once records what is the same by then, and never what differs
 //  H5 "Copy my log again" brings the record up to date; the app never writes it; it goes with "Delete the preview's data"
+//  H7 a bring-over undone after the preview was opened in between: offered again (the record carries the bring-over)
+//  H8 a decision comes before the record (a rename made back in the preview after the bring-over is asked about)
+//  H9 "Copy my log again" with no room for the fresh copy changes nothing, the record included
 //   node tools/test-handover-rules.mjs
 import { boot, ok, done, seedOf, PREVIEW, LIVE, diffKeys } from './qa-data-lib.mjs';
 
@@ -182,5 +185,91 @@ console.log('H6. a record that cannot be trusted (rubbish, another shape, odd na
     ok(d['gymlog.v2'] === afterCopy['gymlog.v2'] && t.errors.length === 0, name + ': the app\'s log untouched, no errors', t.errors.slice(0, 2));
     await t.close();
   }
+}
+console.log('H7. a bring-over, the preview opened once more, then the bring-over undone: the edits are offered again');
+{
+  // the preview: a routine renamed, a note on an old workout
+  let store = edit(afterCopy, 'gymlog.next', (o) => { o.templates[1].name = 'Renamed in the preview'; o.sessions[5].notes = 'note written in the preview'; });
+  // the app also edited something of its own after the copy (must never be asked about, before or after the undo)
+  store = edit(store, 'gymlog.v2', (o) => { o.templates[0].name = 'Renamed in the app'; });
+  const t = await boot({ seed: store, file: LIVE });
+  const r = await t.eval(() => Store.adoptPreview({ takeChanged: true }));
+  ok(r && r.taken === 2 && r.stored === true && (await info(t)).changed === 0, 'the app takes the two edits; nothing is left to ask', r);
+  const afterAdopt = await dump(t); await t.close();
+  // the preview is opened once more: it records what is in common now, under the bring-over the app's log carries
+  const p = await boot({ seed: afterAdopt, file: PREVIEW });
+  const afterLook = await dump(p); await p.close();
+  const base = JSON.parse(afterLook['gymlog.next.base']), stamp = JSON.parse(afterLook['gymlog.v2']).meta.previewAdopted;
+  ok(typeof stamp === 'number' && base.templates[demo.templates[1].id].endsWith('@' + stamp) && !/@/.test(base.templates[demo.templates[2].id]),
+    'the record of the renamed routine carries that bring-over; an untouched routine keeps its plain entry', { stamp, renamed: base.templates[demo.templates[1].id], untouched: base.templates[demo.templates[2].id] });
+  // the app: the safety copy made before the bring-over is put back
+  const t2 = await boot({ seed: afterLook, file: LIVE });
+  const undone = await t2.eval(() => { const c = Store.getSnapshots().find(x => /before bringing over/.test(x.reason)); return c ? Store.restoreSnapshot(c.key) : null; });
+  const st = await t2.eval(() => ({ t0: S.templates[0].name, t1: S.templates[1].name, n5: S.sessions[5].notes || '' }));
+  ok(undone === true && st.t1 !== 'Renamed in the preview' && st.n5 === '' && st.t0 === 'Renamed in the app', 'the bring-over is undone in the app (its own rename is still there)', { undone, st });
+  const i = await info(t2);
+  ok(i && i.changed === 2 && i.diff.templates.join() === demo.templates[1].id && i.diff.sessions.join() === demo.sessions[5].id, 'the two edits made in the preview are offered again, and only those', i);
+  await t2.eval(() => { Router.tab('home'); Router.refresh(); }); await t2.wait(900);       // the Forest draws its strip again
+  const q = await question(t2);
+  console.log('     question: ' + q);
+  ok(!!q && /which one was not recorded/.test(q), 'the question says that the record cannot tell on which side they were edited', q);
+  const r2 = await t2.eval(() => Store.adoptPreview({ takeChanged: true }));
+  const st2 = await t2.eval(() => ({ t0: S.templates[0].name, t1: S.templates[1].name, n5: S.sessions[5].notes }));
+  ok(r2 && r2.taken === 2 && st2.t1 === 'Renamed in the preview' && st2.n5 === 'note written in the preview' && st2.t0 === 'Renamed in the app', 'bringing over again takes them, and leaves the app\'s own rename alone', { r2, st2 });
+  const afterAgain = await dump(t2); await t2.close();
+  // the preview once more: the entries dropped or renewed, then an edit in the app is not asked about
+  const p2 = await boot({ seed: afterAgain, file: PREVIEW }); const afterLook2 = await dump(p2); await p2.close();
+  const store3 = edit(afterLook2, 'gymlog.v2', (o) => { o.templates[1].name = 'Renamed once more in the app'; });
+  const t3 = await boot({ seed: store3, file: LIVE });
+  ok((await info(t3)).changed === 0, 'afterwards an edit made in the app to that routine is not taken for a change in the preview', await info(t3));
+  ok(t3.errors.length === 0, 'no errors', t3.errors.slice(0, 3));
+  await t3.close();
+}
+
+console.log('H8. a decision comes before the record: the preview changes an item back after it was brought over');
+{
+  let store = edit(afterCopy, 'gymlog.next', (o) => { o.templates[1].name = 'Renamed in the preview'; });
+  const t = await boot({ seed: store, file: LIVE });
+  await t.eval(() => Store.adoptPreview({ takeChanged: true }));
+  const afterAdopt = await dump(t); await t.close();
+  // the preview (its page was never reloaded, so the record still holds the first name) renames it back
+  const store2 = edit(afterAdopt, 'gymlog.next', (o) => { o.templates[1].name = demo.templates[1].name; });
+  const t2 = await boot({ seed: store2, file: LIVE });
+  const i = await info(t2);
+  ok(i && i.changed === 1 && i.diff.templates.join() === demo.templates[1].id, 'the rename back, made in the preview, is asked about', i);
+  // and an edit made in the app after the bring-over still is not
+  const store3 = edit(afterAdopt, 'gymlog.v2', (o) => { o.templates[1].name = 'Renamed later in the app'; });
+  const t3 = await boot({ seed: store3, file: LIVE });
+  ok((await info(t3)).changed === 0, 'an edit made in the app after the bring-over is not asked about', await info(t3));
+  await t2.close(); await t3.close();
+}
+
+console.log('H9. "Copy my log again" with no room for the fresh copy changes nothing, the record included');
+{
+  // the app went on after the first copy: more workouts, a rename
+  const more = Array.from({ length: 30 }, (_, k) => Object.assign(JSON.parse(JSON.stringify(demo.sessions[10])), { id: 'later_' + k, date: '2026-12-' + String(1 + (k % 20)).padStart(2, '0') }));
+  const store = edit(afterCopy, 'gymlog.v2', (o) => { o.templates[0].name = 'Renamed in the app'; o.sessions.push(...more); });
+  const p = await boot({ seed: store, file: PREVIEW });
+  const before = await dump(p);
+  // room for the safety copy of the preview's log, not for the bigger log
+  await p.eval(() => {
+    const total = () => { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } return n; };
+    const cap = total() + 66000, orig = Storage.prototype.setItem;
+    window.__room = () => { Storage.prototype.setItem = orig; };
+    Storage.prototype.setItem = function (k, v) { if (this !== localStorage) return orig.call(this, k, v); const old = this.getItem(k), after = total() - (old === null ? 0 : k.length + old.length) + k.length + String(v).length; if (after > cap) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; } return orig.call(this, k, v); };
+  });
+  const r = await p.eval(() => ({ ok: Store.recopyLive(), why: Store.recopyWhy, n: S.sessions.length, name: S.templates[0].name, quota: Store.quotaHit }));
+  const after = await dump(p);
+  ok(r.ok === false && r.why === 'noroom' && r.n === 63 && r.name === demo.templates[0].name, 'refused: the preview still shows its 63 workouts and the old name', r);
+  ok(diffKeys(before, after).length === 0, 'no key changed: the log, the safety copies and the record are as they were', diffKeys(before, after));
+  ok(r.quota === false, 'no storage warning is left behind');
+  await p.eval(() => window.__room());
+  const r2 = await p.eval(() => ({ ok: Store.recopyLive(), n: S.sessions.length, name: S.templates[0].name, copy: Store.getSnapshots().some(x => /before copying again/.test(x.reason) && x.sessions === 63) }));
+  ok(r2.ok === true && r2.n === 93 && r2.name === 'Renamed in the app' && r2.copy, 'with room it goes through: 93 workouts, the new name, and a safety copy of the 63', r2);
+  const after2 = await dump(p); await p.close();
+  const t = await boot({ seed: after2, file: LIVE });
+  const i = await info(t);
+  ok(i && i.changed === 0 && i.extra === 0, 'and the app has nothing to ask afterwards', i);
+  await t.close();
 }
 done('test-handover-rules');

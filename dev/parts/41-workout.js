@@ -2141,9 +2141,9 @@
     return b.start + skip;
   }
   function storageProblem(){
-    if(Store.loadFailed) return 'Your saved data couldn’t be read, so nothing new can be saved yet. Your workout is still open — fix the data problem from Home, then tap Finish again.';
-    if(!Store.storageOk) return 'This browser is blocking storage (private browsing?), so the workout can’t be saved here. It’s still open — nothing is lost while this screen stays open. Export a backup in Profile › Backup & data.';
-    return 'Your phone has run out of storage for ' + APP_NAME + ', so this workout wasn’t saved. It’s still open — nothing is lost. Export a backup in Profile › Backup & data, free up some space, then tap Finish again.';
+    if(Store.loadFailed) return 'Your saved data couldn’t be read, so nothing new can be saved yet. Your workout is still open — tap Fix in the warning at the top, then tap Finish again.';
+    if(!Store.storageOk) return 'This browser is blocking storage (private browsing?), so the workout can’t be saved here. It’s still open — nothing is lost while this screen stays open. Export a backup under Backup and data.';
+    return 'Your phone has run out of storage for ' + APP_NAME + ', so this workout wasn’t saved. It’s still open — nothing is lost. Export a backup under Backup and data, free up some space, then tap Finish again.';
   }
   async function finish(o){
     o = o || {};

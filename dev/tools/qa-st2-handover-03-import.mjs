@@ -97,12 +97,14 @@ if (run('counts')) {
     const r = await imp(t, JSON.stringify(bk), 'merge'); await t.wait(400);
     const after = await t.eval(() => ({ s: S.sessions.length, t: S.templates.length, b: S.body.length, g: S.goals.length, o: Object.keys(S.customEx).length, p: Object.keys(S.exPrefs).length, note3: S.sessions[3].notes, t1: S.templates[1].name, b0: S.body[0].w }));
     const real = { added: after.s - before.s, routines: after.t - before.t, body: after.b - before.b, goals: after.g - before.g, own: after.o - before.o, prefs: after.p - before.p };
-    ok(r && !r.err && JSON.stringify(r) === JSON.stringify(real), `${name}: the counts are what was really added`, { returned: r, real });
+    // (the answer also says whether the log was stored: `stored`; the counts are everything else)
+    const counts = (o) => { const c = Object.assign({}, o); delete c.stored; return c; };
+    ok(r && !r.err && r.stored === true && JSON.stringify(counts(r)) === JSON.stringify(real), `${name}: the counts are what was really added`, { returned: r, real });
     ok(real.added === 2 && real.routines === 1 && real.body === 3 && real.goals === 1 && real.own === 2, `${name}: 2 workouts, 1 routine, 3 body entries, 1 goal, 2 own exercises were added`, real);
     ok(after.note3 !== 'edited in the backup' && after.t1 !== 'renamed in the backup' && after.b0 !== 1, `${name}: nothing that is on the phone was changed by the Merge`, after);
     // a second Merge of the same file adds nothing and says so
     const r2 = await imp(t, JSON.stringify(bk), 'merge');
-    ok(r2 && Object.values(r2).every(v => v === 0), `${name}: the same file again: all counts 0`, r2);
+    ok(r2 && r2.stored === true && Object.values(counts(r2)).every(v => v === 0), `${name}: the same file again: all counts 0`, r2);
     await t.close();
     // through the screens: a backup that adds no workout but a routine, 2 body entries and a goal
     const t2 = await boot({ seed: { 'gymlog.v2': JSON.stringify(demo) }, file });

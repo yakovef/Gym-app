@@ -1579,7 +1579,7 @@
       }
       const ok = await UI.confirm({title:'Restore this safety copy?', msg:(snap.absorbed ? 'Brings back the safety copy saved ' : 'Brings back your data as it was ') + (snap.at ? snapWhen(snap, ' at ') : 'when this copy was made (its date cannot be read)') + (snap.reason ? ' (' + snap.reason + ')' : '') + ', with ' + plural(snap.sessions || 0, 'workout') + (snap.absorbed ? ', ' + snap.absorbed + ' of them kept from an earlier copy' : '') + '. How things are now is saved as a safety copy first, so you can come back to it.', ok:'Restore', icon:'refresh'});
       if(!ok) return;
-      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg:'There is not enough room on this phone to bring this copy back safely' + (snap.state && snap.state.active ? ' (it holds a workout in progress, which must not be lost on the way)' : '') + '. Your log and every safety copy are as they were. Export a backup, free some space, then try again.', icon:'warn'}); return; }
+      if(!Store.restoreSnapshot(snap.key)){ await UI.alert({title:'Nothing was changed', msg: !Store.storageOk ? 'This browser is blocking storage, so the copy cannot be brought back here. Your log is as it was.' : 'There is not enough room on this phone to bring this copy back safely' + (snap.state && snap.state.active ? ' (it holds a workout in progress, which must not be lost on the way)' : '') + '. Your log and every safety copy are as they were. Export a backup, free some space, then try again.', icon:'warn'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null;
       Router.tab('home');
@@ -1613,6 +1613,7 @@
         msg: (!info ? 'It cannot be read any more. ' : open ? 'It still holds ' + what + ' that ' + (open === 1 ? 'is' : 'are') + ' not in this log. Bring ' + (open === 1 ? 'it' : 'them') + ' over first on the Forest screen, or ' + (open === 1 ? 'it is' : 'they are') + ' deleted with it. ' : 'Nothing in its log is waiting to be brought over. ')
           + (only ? 'Its safety copies hold ' + plural(only, 'workout') + ' that ' + (only === 1 ? 'is' : 'are') + ' in neither log (set aside there by a reset, an import or “Copy my log again”). To keep ' + (only === 1 ? 'it' : 'them') + ', open the preview, restore that safety copy there, and bring ' + (only === 1 ? 'it' : 'them') + ' over; otherwise ' + (only === 1 ? 'it is' : 'they are') + ' deleted too. '
             : kept && kept.unreadable ? 'Some of its safety copies cannot be read; they are deleted too. ' : '')
+          + (info && kept && kept.damaged ? 'An earlier log of the preview that could not be read was kept aside; it is deleted too. ' : '')
           + (draft ? 'A workout in progress there is deleted too. ' : '') + 'Your log here is not touched.', ok:'Delete', danger:true});
       if(!ok) return;
       Store.dropPreview();
@@ -1658,12 +1659,15 @@
       if(!info){ UI.toast('No log from the main app was found on this phone'); return; }
       const ok = await UI.confirm({title:'Copy my log again?', msg:'Everything in this preview is replaced by a fresh copy of your real log (' + plural(info.sessions, 'workout') + '). Your real log is not changed. A safety copy of the preview is kept so you can undo.', ok:'Copy again', danger:true, icon:'refresh'});
       if(!ok) return;
-      /* never replace the preview's log without a safety copy to undo from */
-      if(!Store.snapshot('before copying again')){
-        await UI.alert({title:'Nothing was changed', msg:'A safety copy of the preview could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'});
+      /* all or nothing (Store.recopyLive): never without a safety copy to undo from, and never a fresh copy that is
+         on screen but not on the phone */
+      if(!Store.recopyLive()){
+        const why = Store.recopyWhy;
+        if(why === 'nocopy') await UI.alert({title:'Nothing was changed', msg:'A safety copy of the preview could not be saved first. Storage may be full. Export a backup, then try again.', icon:'warn'});
+        else if(why === 'noroom') await UI.alert({title:'Nothing was changed', msg:'There is not enough room on this phone to store the fresh copy, so the preview is as it was. Free some space under Backup and data, then try again.', icon:'warn'});
+        else UI.toast('The log could not be copied', {type:'err'});
         return;
       }
-      if(!Store.recopyLive()){ UI.toast('The log could not be copied', {type:'err'}); return; }
       try{ Theme.apply(); }catch(e){}
       scanCache = null; selAnimal = null;
       if(safe(() => markQuietly(), 0)) Store.commit();

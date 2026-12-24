@@ -24,4 +24,12 @@ for c in use restore; do r handover-02-preview-$c tools/qa-st2-handover-02-first
 for c in trip others counts pristine; do r handover-03-$c tools/qa-st2-handover-03-import.mjs $c; done
 for c in tabs full finishfull corrupt reset copy recopy; do r handover-04-$c tools/qa-st2-handover-04-normal.mjs $c; done
 r handover-05-public tools/qa-st2-handover-05-public.mjs
+# the third check: one verifier on the code written after the second review (docs/DESIGN.md section 8)
+for a in "" "--live"; do
+  r st3-01-restore-bare$a tools/qa-st3-01-restore-bare.mjs $a
+  r st3-02-replace-room$a tools/qa-st3-02-replace-room.mjs $a
+  r st3-04-copies-write$a tools/qa-st3-04-copies-write.mjs $a
+  r st3-05-replace-oldformat$a tools/qa-st3-05-replace-oldformat.mjs $a
+done
+r st3-03-handover-record tools/qa-st3-03-handover-record.mjs
 echo "ST2 DONE" >> $OUT

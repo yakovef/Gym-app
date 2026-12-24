@@ -76,6 +76,8 @@ Playwright with Chromium must be importable as `playwright` (in a Claude Code cl
     node tools/test-copies-rules.mjs [--live]       # the rules of the safety copies (newest five kept, no twins, refusals change nothing, old keys, unreadable text)
     node tools/test-handover-rules.mjs              # the switch asks only about what was changed in the preview (the common-content record)
     node tools/test-drop-preview.mjs                # "Delete the preview's data" deletes only the preview's keys and says what is still only there
+    node tools/test-import-full.mjs [--live]        # an import on a phone with no room: a refused Replace changes nothing, a Merge says "not saved yet"
+    node tools/test-recover-full.mjs [--live]       # the sheet for a stored log that cannot be read, on a phone with no room
     for f in tools/qa-data-[0-9F]*.mjs; do node $f; done   # the data-safety audit's 16 attack scripts (09 takes --strict)
     node tools/test-lead-seams.mjs                  # the places where two screens meet (22 checks)
     node tools/test-routes.mjs                      # every screen name that is navigated to exists and opens
@@ -87,9 +89,10 @@ Everything at once (about 45 minutes; never rebuild `dist/` while it runs):
 
 It runs, in this order: `run-suites.sh` (the 33 screen suites), `run-data.sh` (the first data audit's 16
 scripts), `run-datafix.sh` (the storage re-audit's six scripts, eight runs), the safety copies and their rules on
-both builds, the hand-over rules, the backup path, the seams, and `run-guards.sh` (navigation, parity and phone
-guards). Each of them can be run alone. `bash tools/run-st2.sh` (not part of run-all, about 15 minutes) runs the
-reproductions of the second storage review one after the other; result in `testlogs/st2.txt`. One of them keeps a
+both builds, the hand-over rules, imports and the recovery sheet on a full phone, the backup path, the seams, and
+`run-guards.sh` (navigation, parity and phone guards). Each of them can be run alone. `bash tools/run-st2.sh` (not
+part of run-all, about 20 minutes) runs the reproductions of the second storage review and of the third check
+(`qa-st3-*`) one after the other; result in `testlogs/st2.txt`. One of them keeps a
 FAIL line by design: `copies-05-twotabs` (two tabs making a safety copy within about 10 ms of each other, an
 accepted limit). `QA_PREVIEW=dist/wip.html QA_LIVE=dist/wip-live.html` in front of any of them (or of a single script)
 points everything that names the two standard builds at other builds, so a work in progress can be tested
@@ -97,7 +100,9 @@ without touching `dist/next.html` and `dist/index.html`.
 
 The independent audits left their scripts here: `qa-data-*` (data safety), `qa-datafix-*` (the re-audit of
 the storage fixes), `qa-st2-*` (the second storage review: safety copies under stress and on a full phone, copies
-of earlier builds, rubbish in storage, the hand-over, the first write), `qa-parity-*` (nothing lost against
+of earlier builds, rubbish in storage, the hand-over, the first write), `qa-st3-*` (the third check, on the code the
+second review's fixes added: roll-back at every room value, the hand-over record across undo and two tabs, writing
+copies, a first-version backup), `qa-parity-*` (nothing lost against
 today's app), `qa-phone-*` (phone sizes, Hebrew names, touch targets, contrast). Their notes are in each script's first lines. Known, accepted leftovers the
 guards still print: `qa-phone-12-touch` 2 lines (the Reps number field, whose tap target is its full-width
 label), `qa-phone-08-contrast` 4 lines (the "A" chip and emoji), `qa-phone-10-short` "only N px left for the

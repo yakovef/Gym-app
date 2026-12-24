@@ -33,7 +33,11 @@ for step in $STEPS; do
       node tools/test-safety-copies.mjs $a > testlogs/safety$a.log 2>&1; echo "== safety copies $a: $(tail -1 testlogs/safety$a.log)" >> $OUT; grep FAIL testlogs/safety$a.log | cut -c1-260 >> $OUT
       node tools/test-copies-rules.mjs $a > testlogs/copies-rules$a.log 2>&1; echo "== safety-copy rules $a: $(tail -1 testlogs/copies-rules$a.log)" >> $OUT; grep FAIL testlogs/copies-rules$a.log | cut -c1-260 >> $OUT
     done
-    node tools/test-handover-rules.mjs > testlogs/handover-rules.log 2>&1; echo "== hand-over rules: $(tail -1 testlogs/handover-rules.log)" >> $OUT; grep FAIL testlogs/handover-rules.log | cut -c1-260 >> $OUT ;;
+    node tools/test-handover-rules.mjs > testlogs/handover-rules.log 2>&1; echo "== hand-over rules: $(tail -1 testlogs/handover-rules.log)" >> $OUT; grep FAIL testlogs/handover-rules.log | cut -c1-260 >> $OUT
+    for a in "" "--live"; do
+      node tools/test-import-full.mjs $a > testlogs/import-full$a.log 2>&1; echo "== import on a full phone $a: $(tail -1 testlogs/import-full$a.log)" >> $OUT; grep FAIL testlogs/import-full$a.log | cut -c1-260 >> $OUT
+      node tools/test-recover-full.mjs $a > testlogs/recover-full$a.log 2>&1; echo "== damaged log on a full phone $a: $(tail -1 testlogs/recover-full$a.log)" >> $OUT; grep FAIL testlogs/recover-full$a.log | cut -c1-260 >> $OUT
+    done ;;
   backup)
     node tools/test-v2-backup.mjs --file $P > testlogs/v2-backup.log 2>&1; echo "== backup from today's app: exit $? $(tail -1 testlogs/v2-backup.log | cut -c1-120)" >> $OUT
     node tools/test-lead-seams.mjs > testlogs/seams.log 2>&1; echo "== seams: exit $? $(tail -1 testlogs/seams.log | cut -c1-120)" >> $OUT ;;
