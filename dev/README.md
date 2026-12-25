@@ -103,7 +103,10 @@ the storage fixes), `qa-st2-*` (the second storage review: safety copies under s
 of earlier builds, rubbish in storage, the hand-over, the first write), `qa-st3-*` (the third check, on the code the
 second review's fixes added: roll-back at every room value, the hand-over record across undo and two tabs, writing
 copies, a first-version backup), `qa-st4-*` (the fourth: long hand-over sequences with undos, two workouts in
-progress with no room, "Copy my log again" at every room value, the recovery sheet on a full phone), `qa-parity-*` (nothing lost against
+progress with no room, "Copy my log again" at every room value, the recovery sheet on a full phone), `qa-st5-*` (the
+last: decisions kept across bring-overs, the held workout with two tabs, the recovery sheet with real taps, and
+`qa-st5-04-fuzz-handover.mjs`, random hand-over sequences judged by an independent oracle; `--old` runs a script
+against the builds named in its first lines), `qa-parity-*` (nothing lost against
 today's app), `qa-phone-*` (phone sizes, Hebrew names, touch targets, contrast). Their notes are in each script's first lines. Known, accepted leftovers the
 guards still print: `qa-phone-12-touch` 2 lines (the Reps number field, whose tap target is its full-width
 label), `qa-phone-08-contrast` 4 lines (the "A" chip and emoji), `qa-phone-10-short` "only N px left for the

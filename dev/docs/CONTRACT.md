@@ -329,6 +329,9 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   (`Store._pvSeen()`), and exactly what the undone bring-over brought is offered again. When the log is stored but
   the decisions cannot be (no room, first tried with `prev`, then without): `adoptPreview` → `remembered:false`, and
   the Forest says that the choices could not be remembered and may be asked again. Nothing is decided silently then.
+  Known limits, all on the asking side: after two or more bring-overs undone in a row, and after an undone
+  bring-over whose `prev` did not fit, the app asks about more than that bring-over brought (also the app's own
+  edits, as "which one was not recorded") and offers again a workout that was deleted here.
   `Store.previewBytes()` / `Store.dropPreview()`: the Data screen of the live build offers to delete the preview's own
   data whenever there is any (`pf:dropPreview`; the row and the confirm say what is still only there). That includes
   what only the preview's SAFETY COPIES hold: `Store.previewCopiesInfo()` → `{copies, only, unreadable, damaged}`,
@@ -356,7 +359,9 @@ Cross-module interfaces (stubs in core; owner fills them with `Object.assign`):
   workout ON SCREEN that is not being stored): it goes when that workout is finished or discarded. `_draftHeld`
   itself stays set until the stored one has a safety copy, is taken in or is gone, so the NEXT workout started here
   is not written over it either. Another tab that ends or changes the stored workout neither ends nor replaces the
-  one held on screen (`storage` listener); once the stored one is gone, the one on screen is stored. An import
+  one held on screen (`storage` listener); once the stored one is gone, the one on screen is stored. Known limit:
+  a reset or a restore made while `_draftHeld` is set and no workout is on screen leaves that stored workout in
+  its key (in no safety copy); it is the workout in progress again after a relaunch. An import
   looks first too (`applyImport`): a Merge then adds to the log that was found, and a Replace that was chosen on the
   empty-looking screen is stopped with "nothing was replaced" (the owner chooses again with the log in front of them). When storage cannot be read at all (it throws), nothing is written. A first screen nobody has used yet is
   **not stored at all** until setup is finished or something is logged or imported. Reason: a phone can hand over empty

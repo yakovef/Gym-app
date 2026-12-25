@@ -299,8 +299,27 @@ a patch:
 - **"Copy my log again" includes the record**: a copy whose record does not fit is refused whole.
 - **The recovery sheet asks before "Restore" or "Import" writes over a damaged log that could not be kept aside.**
 
-What this round showed about the method: each review of new storage code found less (13, 13, 8, 6) and further from
-ordinary use, and the last one found nothing that one person on one phone with free space can reach. The code that
-came out of it is larger than a personal gym log needs; the line was drawn here. A further round would be checking
-fixes to situations that need two undone bring-overs.
+An eighth and last check (one verifier, `tools/qa-st5-*`) attacked only the seventh's fixes, about 60 lines, and was
+asked to say for every problem whether the change had introduced it. Verdict: no regression and nothing on the
+dangerous side. Its strongest evidence is `qa-st5-04-fuzz-handover.mjs`: random sequences of edits on both sides,
+bring-overs and undos, judged by an oracle that reads neither of the app's two bookkeeping keys. The build before the
+change fails it (an item changed in the preview is not offered after an undo, four seeds out of four); the final
+build passes every seed. It found two rough spots, both far-fetched, both on the safe side, both already there
+before, and both left as they are and written down here instead of patched:
+
+- **Only the newest decisions fitted.** A bring-over on a phone so full that the decisions of the bring-over before
+  it could not be kept beside the new ones says nothing about that. If THAT bring-over is undone later, the app asks
+  about more than it brought (the app's own edits, as "which one was not recorded") and offers a workout again that
+  was deleted here. Nothing is lost and nothing is taken without a tap.
+- **A stored workout in progress that this tab was holding back from** (two in progress, no room) **outlives
+  "Reset all data" and a restored copy** when the workout on screen was discarded first: it stays in its key, is in
+  no safety copy, and is the workout in progress again after a relaunch. Nothing is lost; "All data deleted" is not
+  quite true for that one workout.
+- Seen while reading, not scripted: a preview that could not store its first copy of the log (phone full from the
+  start, the warning at the top says so) does not show a workout in progress again after a relaunch.
+
+What these rounds showed about the method: each review of new storage code found less (13, 13, 8, 6, then 2 rough
+ones and no regression) and further from ordinary use; the last two found nothing that one person on one phone with
+free space can reach. The code that came out of it is larger than a personal gym log needs. The line is drawn here:
+a further round would be checking fixes to situations that need two undone bring-overs on a full phone.
 

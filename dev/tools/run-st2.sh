@@ -39,4 +39,12 @@ r st4-02-held-draft--preview tools/qa-st4-02-held-draft.mjs --preview
 r st4-03-recopy-room tools/qa-st4-03-recopy-room.mjs
 r st4-04-aside-legacy-recover tools/qa-st4-04-aside-legacy-recover.mjs
 r st4-04-aside-legacy-recover--live tools/qa-st4-04-aside-legacy-recover.mjs --live
+# the last check: one verifier on the fourth check's fixes; st5-04 is random hand-over sequences against an oracle
+r st5-01-generations tools/qa-st5-01-generations.mjs
+r st5-02-held tools/qa-st5-02-held.mjs
+r st5-02-held--preview tools/qa-st5-02-held.mjs --preview
+r st5-03-recover-sheet tools/qa-st5-03-recover-sheet.mjs
+r st5-03-recover-sheet--preview tools/qa-st5-03-recover-sheet.mjs --preview
+r st5-04-fuzz-handover tools/qa-st5-04-fuzz-handover.mjs --seeds 1,2,3,4 --steps 220
+r st5-05-recopy-between tools/qa-st5-05-recopy-between.mjs
 echo "ST2 DONE" >> $OUT
